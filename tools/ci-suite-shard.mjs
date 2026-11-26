@@ -39,6 +39,7 @@ const WEIGHTS = {
   'test:first:wrong:step': 40,
   'test:marking:mutation:g': 107, 'test:marking:mutation:m': 4, 'test:marking:mutation:b': 117, 'test:marking:mutation:s': 156,
   'test:page:proofs3:mutation': 62, 'test:page:proofs3': 6,
+  'test:page:proofs4:mutation': 45, 'test:page:proofs4': 6,
   // measured locally (26 Nov 2026): the annotation-coverage gate marks every Years 11-12 generator form and every bank part twice, about 25 s
   'test:annotation:coverage': 30
 };

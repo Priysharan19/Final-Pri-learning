@@ -231,13 +231,13 @@ export function markPage(q, answer, lines, latex = null) {
   let cards = null;
   try {
     const model = buildAnnotatedWorking({ lines, stepReport: rep, page: true });
-    if (model) { const page = buildMarkedPage({ model }); cards = page.lines.map(l => ({ status: l.status, cls: classOf(l.card), tick: l.card?.tickClass || null, text: l.card?.text ?? null })); }
+    if (model) { const page = buildMarkedPage({ model }); cards = page.lines.map(l => ({ status: l.status, cls: classOf(l.card), tick: l.card?.tickClass || null, stated: l.card?.stated === true, text: l.card?.text ?? null })); }
   } catch { cards = null; }
   if (!cards) {
     // Fewer than two judged lines are not a page model: the same statuses read straight from the report line.
     cards = rep.lines.map(l => {
       const status = l.status === 'ok' ? 'checked' : l.status === 'break' ? 'first-error' : l.context === true ? 'condition' : 'not-verified';
-      return { status, cls: status === 'checked' ? classOf({ ...l, status: 'checked' }) : null, tick: l.tickClass || null, text: l.text ?? null };
+      return { status, cls: status === 'checked' ? classOf({ ...l, status: 'checked' }) : null, tick: l.tickClass || null, stated: l.context === true && l.tickClass === 'stated-value', text: l.text ?? null };
     });
   }
   return { correct: r.result?.correct === true, cards, answerLine: Number.isInteger(rep.answerLine) ? rep.answerLine : -1, report: rep };
@@ -295,11 +295,13 @@ export function trueHalf(q, lines, answer, { unreadable = 0, worked = false, fir
   const noPhrase = m.cards.findIndex(c => c.status === 'checked' && !phraseOf(c.cls));
   if (noPhrase >= 0) return out(`tick without a phrase (${m.cards[noPhrase].tick || 'no class'})`, noPhrase, { statuses });
   const weak = m.cards.filter(c => c.status === 'checked' && c.cls === 'trueAsWritten').length;
+  // lines the page shows as "a value stated without working": neutral, never a tick. A unit that passes the true half with any of them is counted on its own.
+  const stated = m.cards.filter(c => c.stated === true).length;
   // the lines half is met; now the answer. A worked-solution question has no key and no mark, so there is no answer line to recognise: that half does not apply.
-  if (worked) return { ok: true, cause: null, at: -1, text: null, linesHalf: true, answerHalf: true, answerNA: true, statuses, weak };
-  if (m.correct !== true) return { ok: false, cause: 'the key typed is not marked correct', at: lines.length - 1, text: lines[lines.length - 1], linesHalf: true, answerHalf: false, statuses, weak };
-  if (m.answerLine !== lines.length - 1) return { ok: false, cause: `answer line not recognised (${q.answerType})`, at: lines.length - 1, text: lines[lines.length - 1], linesHalf: true, answerHalf: false, statuses, weak, answerLine: m.answerLine };
-  return { ok: true, cause: null, at: -1, text: null, linesHalf: true, answerHalf: true, statuses, weak };
+  if (worked) return { ok: true, cause: null, at: -1, text: null, linesHalf: true, answerHalf: true, answerNA: true, statuses, weak, stated };
+  if (m.correct !== true) return { ok: false, cause: 'the key typed is not marked correct', at: lines.length - 1, text: lines[lines.length - 1], linesHalf: true, answerHalf: false, statuses, weak, stated };
+  if (m.answerLine !== lines.length - 1) return { ok: false, cause: `answer line not recognised (${q.answerType})`, at: lines.length - 1, text: lines[lines.length - 1], linesHalf: true, answerHalf: false, statuses, weak, stated, answerLine: m.answerLine };
+  return { ok: true, cause: null, at: -1, text: null, linesHalf: true, answerHalf: true, statuses, weak, stated };
 }
 
 const squash = s => String(s).replace(/\s+/g, '').toLowerCase();
@@ -539,13 +541,13 @@ const pct = (n, d) => (d ? Math.round((n / d) * 10000) / 100 : 0);
 
 export function summarise(records) {
   const total = blank(), byKind = {}, byTopic = {}, byDotpoint = {}, causes = {}, wrongCauses = {}, notApplicable = { multipleChoice: 0, byKind: {} };
-  let trueOk = 0, wrongOk = 0, linesOk = 0, answerOk = 0, answerNA = 0, weakTicks = 0;
+  let trueOk = 0, trueStated = 0, wrongOk = 0, linesOk = 0, answerOk = 0, answerNA = 0, weakTicks = 0;
   // A multiple-choice question has no working page: it is not-applicable, counted here and in no denominator below.
   for (const r of records.filter(x => x.status === STATUS.notApplicable)) { notApplicable.multipleChoice++; bump(notApplicable.byKind, r.kind); }
   records = records.filter(x => x.status !== STATUS.notApplicable);
   for (const r of records) {
     add(total, r); add(byKind[r.kind] ||= blank(), r); add(byTopic[`${r.kind === 'generated' ? 'gen' : 'bank'}:${r.topic}`] ||= blank(), r); add(byDotpoint[`${r.kind === 'generated' ? 'gen' : 'bank'}:${r.dp}`] ||= blank(), r);
-    if (r.t.ok) trueOk++; if (r.w.ok) wrongOk++; if (r.t.linesHalf) linesOk++; if (r.t.answerNA) answerNA++; else if (r.t.answerHalf) answerOk++;
+    if (r.t.ok) { trueOk++; if (r.t.stated > 0) trueStated++; } if (r.w.ok) wrongOk++; if (r.t.linesHalf) linesOk++; if (r.t.answerNA) answerNA++; else if (r.t.answerHalf) answerOk++;
     if (r.t.weak) weakTicks += r.t.weak;
     const c = causeOf(r);
     if (c) { const e = causes[c] || (causes[c] = { count: 0, example: null, byKind: {} }); e.count++; bump(e.byKind, r.kind); if (!e.example && (r.t.text || r.w.text)) e.example = { id: r.id, line: r.t.ok ? r.w.text : r.t.text }; }
@@ -561,7 +563,7 @@ export function summarise(records) {
     units: 'a generated unit is a form (answer type and step headings) of a generator at a difficulty; a bank unit is one part',
     notApplicable: { ...notApplicable, note: 'multiple-choice questions have no working page (not-applicable: multiple choice): counted here, in no denominator and in no baseline' },
     total: rate(total),
-    halves: { trueHalfPasses: trueOk, trueHalfPassPct: pct(trueOk, total.total), wrongHalfPasses: wrongOk, wrongHalfPassPct: pct(wrongOk, total.total), allLinesTickedAndNoneCrossed: linesOk, allLinesPct: pct(linesOk, total.total), answerLineRecognisedAndKeyCorrect: answerOk, answerLineOfKeyedUnits: total.total - answerNA, answerLinePct: pct(answerOk, total.total - answerNA), answerHalfNotApplicableNoKey: answerNA, linesTickedOnlyAsTrueAsWritten: weakTicks },
+    halves: { trueHalfPasses: trueOk, trueHalfPassesWithUnverifiableStatedValues: trueStated, trueHalfPassesWithoutThem: trueOk - trueStated, trueHalfPassPct: pct(trueOk, total.total), wrongHalfPasses: wrongOk, wrongHalfPassPct: pct(wrongOk, total.total), allLinesTickedAndNoneCrossed: linesOk, allLinesPct: pct(linesOk, total.total), answerLineRecognisedAndKeyCorrect: answerOk, answerLineOfKeyedUnits: total.total - answerNA, answerLinePct: pct(answerOk, total.total - answerNA), answerHalfNotApplicableNoKey: answerNA, linesTickedOnlyAsTrueAsWritten: weakTicks },
     byKind: sortKeys(byKind),
     causes: Object.fromEntries(rank.map(([k, v]) => [k, v])),
     wrongHalfFailures: Object.fromEntries(Object.entries(wrongCauses).sort((a, b) => b[1] - a[1])),
@@ -632,7 +634,7 @@ export const printable = s => {
   lines.push(`units ${t.total}: fully covered ${t.full} (${t.fullPct}%), true half only ${t.trueOnly} (${t.trueOnlyPct}%), uncovered ${t.uncovered} (${t.uncoveredPct}%)`);
   for (const [k, v] of Object.entries(s.byKind)) lines.push(`  ${k}: ${v.total} units, fully covered ${v.full} (${v.fullPct}%), true half only ${v.trueOnly} (${v.trueOnlyPct}%), uncovered ${v.uncovered} (${v.uncoveredPct}%)`);
   const h = s.halves;
-  lines.push(`halves: true half ${h.trueHalfPasses} (${h.trueHalfPassPct}%), wrong half ${h.wrongHalfPasses} (${h.wrongHalfPassPct}%), all lines ticked and none crossed ${h.allLinesTickedAndNoneCrossed} (${h.allLinesPct}%), answer line recognised and key correct ${h.answerLineRecognisedAndKeyCorrect} of ${h.answerLineOfKeyedUnits} keyed units (${h.answerLinePct}%; ${h.answerHalfNotApplicableNoKey} worked-solution units have no key)`);
+  lines.push(`halves: true half ${h.trueHalfPasses} (${h.trueHalfPassPct}%; ${h.trueHalfPassesWithUnverifiableStatedValues} of them only with values stated without working, ${h.trueHalfPassesWithoutThem} without any), wrong half ${h.wrongHalfPasses} (${h.wrongHalfPassPct}%), all lines ticked and none crossed ${h.allLinesTickedAndNoneCrossed} (${h.allLinesPct}%), answer line recognised and key correct ${h.answerLineRecognisedAndKeyCorrect} of ${h.answerLineOfKeyedUnits} keyed units (${h.answerLinePct}%; ${h.answerHalfNotApplicableNoKey} worked-solution units have no key)`);
   return lines.join('\n');
 };
 

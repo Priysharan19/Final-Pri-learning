@@ -424,7 +424,7 @@ export const openNote = l => !!l && l.status === 'note' && !l.candidate && !l.sl
  * @param report  a line report whose lines are the page's lines, in order
  * @returns the same report with each provable note line ticked, or `report` itself when none is
  */
-export function provedLines(q, meta, report) {
+export function provedLines(q, meta, report, ctx = null) {
   if (!report || !Array.isArray(report.lines)) return report;
   const brk = report.lines.findIndex(l => l?.status === 'break');
   const limit = brk >= 0 ? brk : report.lines.length;
@@ -459,7 +459,7 @@ export function provedLines(q, meta, report) {
   // The third page pass (pageProofs3.js): chains of exact values (trigonometric, logarithmic, exponential, factorial and counting) the arithmetic check refuses.
   try { const p3 = pageProofs3(q, final, limit, (l, i) => openNote(l)); if (p3.n) { final = p3.lines; pageN += p3.n; } } catch { /* the earlier passes stand */ }
   // The fourth page pass (pageProofs4.js): a value or a short list of values stated with no relation to check.
-  try { const p4 = pageProofs4(q, final, limit, (l, i) => openNote(l)); if (p4.n) { final = p4.lines; pageN += p4.n; } } catch { /* the earlier passes stand */ }
+  try { const p4 = pageProofs4(q, final, limit, (l, i) => openNote(l), ctx); if (p4.n) { final = p4.lines; pageN += p4.n; } } catch { /* the earlier passes stand */ }
   if (!n && !pageN) return report;
   return withLines(report, final);
 }
@@ -468,7 +468,7 @@ export function provedLines(q, meta, report) {
  * The author's bank (a packed `qbank:` question): ONLY the second page pass (pageProofs2.js), on the page the marker made. The first pass and the older proofs
  * above are for the generated Years 11-12 banks and do not run here. Returns the same report when nothing is proved. (Train 8: the first pass's prompt-bound recognisers run here too, ahead of the second pass.) Display only: never a cross, never a mark.
  */
-export function provedLinesBank(q, report) {
+export function provedLinesBank(q, report, ctx = null) {
   if (!report || !Array.isArray(report.lines)) return report;
   const brk = report.lines.findIndex(l => l?.status === 'break');
   const limit = brk >= 0 ? brk : report.lines.length;
@@ -479,7 +479,7 @@ export function provedLinesBank(q, report) {
   const p2 = pageProofs2(q, lines, limit, (l, i) => openNote(l));
   if (p2.n) { lines = p2.lines; n += p2.n; }
   try { const p3 = pageProofs3(q, lines, limit, (l, i) => openNote(l)); if (p3.n) { lines = p3.lines; n += p3.n; } } catch { /* the earlier passes stand */ }
-  try { const p4 = pageProofs4(q, lines, limit, (l, i) => openNote(l)); if (p4.n) { lines = p4.lines; n += p4.n; } } catch { /* the earlier passes stand */ }
+  try { const p4 = pageProofs4(q, lines, limit, (l, i) => openNote(l), ctx); if (p4.n) { lines = p4.lines; n += p4.n; } } catch { /* the earlier passes stand */ }
   return n ? withLines(report, lines) : report;
 }
 

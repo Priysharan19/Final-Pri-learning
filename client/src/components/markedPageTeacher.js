@@ -244,8 +244,10 @@ export function tallyOf(page) {
   const right = lines.filter(l => l.status === 'checked').length;
   const wrong = lines.filter(l => l.status === 'first-error').length;
   const unchecked = lines.filter(l => !['checked', 'first-error', 'condition'].includes(l.status)).length;
+  const stated = lines.filter(l => l.card?.stated === true).length;
   const s = n => (n === 1 ? '' : 's');
-  return `${right} line${s(right)} correct. ${wrong} wrong. ${unchecked} not checked.`;
+  // a value stated with no working is neither correct nor hidden: it has its own count
+  return `${right} line${s(right)} correct. ${wrong} wrong. ${unchecked} not checked.${stated ? ` ${stated} value${s(stated)} without working.` : ''}`;
 }
 
 const rectsOverlap = (a, b) => a.x0 < b.x1 && b.x0 < a.x1 && a.y0 < b.y1 && b.y0 < a.y1;
@@ -462,7 +464,7 @@ export const DETAILS = Object.freeze({
   binomialCoefficient: 'The question names one expansion and one power of x; this line comes to the coefficient of that power, worked out from the expansion.',
   triangleValue: 'The triangle in the question is fixed by what it gives. Every value on this line comes to the same number for that triangle.',
   solutionsInInterval: 'The equation above has exactly these solutions in the interval the question gives, and this line lists them all.',
-  statedValue: 'This value is stated with no working and no relation to check, so Pri does not mark it right or wrong.',
+  statedValue: 'A value stated without working: Pri cannot check it.',
   exactValue: 'Every value on this line comes to the same number, worked out exactly. Only the numbers are checked.',
   conclusion: 'This is the answer the question asks for, and it is correct.',
   heading: 'A heading: nothing to check.',
