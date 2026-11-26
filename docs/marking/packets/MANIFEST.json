@@ -1,10 +1,10 @@
 {
   "status": "not yet reviewed by a human examiner",
   "generator": "node tools/examiner-packets.mjs",
-  "packetDigest": "d00686a9fa177f7e24e5d1ce37b94411d5d7f49a3c4536066210cdc0710c5000",
+  "packetDigest": "c3b04117e02de20e46ad7fef231298a5ae26932ef3c44507863bd52d14a04e9d",
   "dossierDigests": {
     "cbse": "4715cef638364ea4af48c4e42113f66f3d84b23f35a5a3e4f6b42b216e061c8c",
-    "nsw-hsc": "3a27e41aaba53acf05fb6e88b0a41e9eef9f4eeb96aaff0e348841cd40260fa9"
+    "nsw-hsc": "c35c07e1d6a77232b4260ec9f4fbba61eb6613fc8936d21c1e79104811e115f2"
   },
   "files": [
     {
@@ -29,11 +29,11 @@
     },
     {
       "file": "docs/marking/packets/hsc/README.md",
-      "sha256": "83ed1b2e598204c2b530d41dc18820da427cf49978db042ccc229910c4934f75"
+      "sha256": "de6261076d4a0ea966e3ec1f9e7860243b4ea8cf9b691fd1be238a9dc42914bb"
     },
     {
       "file": "docs/marking/packets/hsc/decision-form.md",
-      "sha256": "e9d6fd4e3ef876b5e329b63e870a1d39a0c93b54fd40004e545c0d16fe998636"
+      "sha256": "e1625c109d9bca86ef5b30f3a6c93a94f7bee87e34bcea2ae680eeea5ba4d2be"
     },
     {
       "file": "docs/marking/packets/hsc/independence-statement.md",
@@ -41,11 +41,11 @@
     },
     {
       "file": "docs/marking/packets/hsc/items.json",
-      "sha256": "6c6a13876427421bbea1fc3054d1389fa477b44f0a0e0af2724e859f8b1e3e05"
+      "sha256": "8c8a80d4241efc3bde1378b00ffa6ffcdea16d9c6d45d4d42f4677213bb22a77"
     },
     {
       "file": "docs/marking/packets/hsc/worked-cases.md",
-      "sha256": "20b8df3801d5de63f77b3764c2bef999f297eee1a06025096f8bf083609e0a6b"
+      "sha256": "8a1c27aa81dccca3773a93253909a5808dbd2849130839f8a933995f4c912af9"
     }
   ]
 }
