@@ -422,7 +422,7 @@ export function assessEquationLine({ ast, previousAst = null, previousTrusted = 
   if (variable && solutions.length) {
     for (const sol of solutions) {
       // a root the question states rounded (meta.tol) is held to within that rounding
-      if (!equationHoldsAt(ast, variable, sol) && !equationHoldsNear(ast, variable, sol, meta.tol > 0 ? Math.min(meta.tol, 0.05 * Math.max(1, Math.abs(sol))) : 0)) {
+      if (!equationHoldsAt(ast, variable, sol) && !equationHoldsNear(ast, variable, sol, meta.tol > 0 ? Math.min(meta.tol, 0.05 * Math.max(1, Math.abs(sol))) : 0, { degrees: meta.angle === 'deg' })) {
         return {
           status: 'break', trusted: false,
           note: `This is the line where it goes wrong: ${variable} = ${sol} solves the original problem but no longer satisfies this equation.`,

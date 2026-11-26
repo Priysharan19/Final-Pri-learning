@@ -6,7 +6,7 @@
 // ─────────────────────────────────────────────────────────────────────────────
 
 import en from '../i18n/strings.en.js';
-import { normalize, parse, evaluate, exprEquivalent, ambiguousReadings, ambiguousForms, numsClose, variablesOf, withEvaluationBudget } from './expr.js';
+import { normalize, parse, evaluate, exprEquivalent, ambiguousReadings, ambiguousForms, numsClose, variablesOf, withEvaluationBudget, equationHoldsNear } from './expr.js';
 
 // Every sum term and counting-loop turn spent while one answer or one page of
 // working is checked comes out of this — see "What an evaluation may cost" in expr.js.
@@ -27,6 +27,7 @@ import { assessEvaluationLine, assessPointLine } from './reason-v3.js';
 import { assessFormulaLine, bareNumbers, chainDiagnosis, cleanLine, evaluateChain, givensLine, isNumberText, labelKey, listsValues, matchesShape, readChain, sameValue, substitutionShapes, valueUnder } from './reason-chain.js';
 import { assessRelationChainLine, assessModulusInequalityLine, compareDomainAwareEquationClaims, equationSolutionSet, relateSolutionSets } from './reason-v4.js';
 import { assessAreaLine, AREA_STAGE_KINDS } from './reason-area.js';
+import { texToPlain } from './texToPlain.js';
 import { cleanInput, parseNumericInput, checkAnswer as coreCheckAnswer } from './checker-core.js';
 import { lostMarks, ruleKeyFor } from './lost-marks.js';
 import { expLogSolutionSet, isExpLogLine, domainAt, domainFreeRoot, sameReducedForm } from './reason-explog.js';
@@ -233,6 +234,67 @@ function readSolutionList(raw, meta) {
     catch { return { values: [], invalid: true }; }
   }
   return { values: uniqueNumeric(values), invalid: false };
+}
+
+
+// ── An angle written alone is not always a claim about the answer (true-lines-never-crossed) ───────────────────────────
+// A worked solution to a trigonometric equation writes angles that are not roots: the reference angle (`sin 45° = √2/2`, so `45°`), the half or full
+// turn it adds (`360°`), and the ends of the interval (`0° to 360°`). A line that is only such an angle, or a list of them, is a number in the working:
+// it is not crossed as a wrong root. Anything else still is: an angle that is no reference angle of a root, no end of the interval and no whole half
+// turn (`50°`, `225°` for sin θ = √2/2 on 180° to 540°, `135°` outside the reference range) is crossed exactly as before.
+// A list of angles under a question that asks for lengths (or any quantity but an angle) is a side calculation (`x + 2x + 3x = 180°`, so `30°, 60°, 90°`).
+const BARE_ANGLE = /^-?\d+(?:\.\d+)?\s*(?:°|º|˚|\^\s*\{?\s*\\?circ\s*\}?)$/;
+const ANGLE_CONTEXT = /°|\\circ|degrees?|radians?|π|\\pi|\\theta|θ|\b(?:sin|cos|tan|sec|csc|cosec|cot)\b|\\(?:sin|cos|tan|sec|csc|cot)\b/i;
+const ASKS_ANGLE = /\b(?:find|calculate|determine|state|solve|evaluate|show|what)\b[^.?!]*\bangles?\b/i;
+function intervalEnds(prompt) {
+  const t = String(prompt || '').replace(/\^\s*\{?\s*\\circ\s*\}?|\\circ|°/g, '').replace(/\s+/g, '');
+  const m = /(-?\d+(?:\.\d+)?)(?:\\leq?|\\geq?|≤|≥|<=|<)(?:\\theta|θ|\\alpha|\\beta|[A-Za-z])(?:\\leq?|\\geq?|≤|≥|<=|<)(-?\d+(?:\.\d+)?)/.exec(t);
+  return m ? [Number(m[1]), Number(m[2])] : [];
+}
+/** The values of a line that is only angles (`45°`, `30°, 60°, 90°`), or null when the line is anything else. */
+function bareAngleValues(line) {
+  const parts = String(line || '').trim().replace(/[−–—]/g, '-').replace(/[.;]$/, '').split(/\bor\b|\band\b|,|;/i).map(x => x.trim()).filter(Boolean);
+  if (!parts.length || !parts.every(x => BARE_ANGLE.test(x))) return null;
+  return parts.map(x => parseFloat(x));
+}
+/** True when the line is only angles and none of them can be a claim about the roots of the question. */
+function anglesInTheWorking(line, meta, prompt) {
+  const values = bareAngleValues(line);
+  if (!values) return false;
+  const p = String(prompt || '');
+  if (!ANGLE_CONTEXT.test(p) && !ASKS_ANGLE.test(p)) return true;
+  if (!/°|\\circ|degrees?/i.test(p)) return false;
+  const roots = uniqueNumeric(meta?.solutions);
+  const ends = intervalEnds(p);
+  const mod = (a, n) => ((a % n) + n) % n;
+  const near0 = x => Math.abs(x) < 1e-9 || Math.abs(x - 180) < 1e-9;
+  return values.every(v => mod(v, 180) < 1e-9 || ends.some(e => Math.abs(e - v) < 1e-9)
+    || (v > 0 && v <= 90 && roots.some(r => near0(mod(r - v, 180)) || near0(mod(r + v, 180)))));
+}
+
+/**
+ * The equation the question poses, in its own spans (`\sin\theta = -\frac{\sqrt3}{2}`), as a parsed equation; null when it states none or
+ * more than one. Used only to tell a value that is a root of the question's equation but outside its stated interval from one that is no root.
+ */
+function promptEquation(prompt) {
+  const found = [];
+  for (const m of String(prompt || '').matchAll(/\$([^$]+)\$/g)) {
+    let plain = ''; try { plain = texToPlain(m[1].replace(/\^\s*\{?\s*\\circ\s*\}?/g, '')) || ''; } catch { plain = ''; }
+    if (!plain.includes('=') || /[<>≤≥≠]/.test(plain)) continue;
+    let ast = null; try { ast = parse(normalize(plain)); } catch { ast = null; }
+    if (ast && ast.t === 'equation') found.push(ast);
+  }
+  return found.length === 1 ? found[0] : null;
+}
+/** A degree value the question's own equation holds at: `240°` for sin θ = -√3/2 asked on -180° to 180°. True of the equation, outside the interval. */
+function rootOutsideInterval(value, prompt) {
+  const p = String(prompt || '');
+  if (!/°|\\circ|degrees?/i.test(p) || /radians?|π|\\pi/i.test(p)) return false;
+  const ast = promptEquation(p);
+  if (!ast) return false;
+  const vars = [...variablesOf(ast)].filter(v => v !== 'e');
+  if (vars.length !== 1) return false;
+  try { return equationHoldsNear(ast, vars[0], value, 0, { degrees: true }); } catch { return false; }
 }
 
 // ── A proof's lines (items that state their sides) ──────────────────────────
@@ -901,6 +963,90 @@ function flagUnfinishedFinalLine(out, meta, lists = false) {
   }
 }
 
+
+// ── A factor of a polynomial is a part of it, and the function under d/dx is the question's own (true-lines-never-crossed) ─────────────
+/** The coefficients [c0, c1, ...] of a one-letter polynomial of degree <= 6, or null when the expression is not one. */
+function polyCoefficients(text) {
+  const ast = parseExpr(text);
+  if (!ast) return null;
+  const letters = [...variablesOf(ast)].filter(v => v !== 'e');
+  if (letters.length !== 1) return null;
+  const f = x => { const y = evaluate(ast, { [letters[0]]: x }); if (!Number.isFinite(y)) throw new Error('nf'); return y; };
+  try {
+    const xs = [0, 1, -1, 2, -2, 3, -3], ys = xs.map(f);
+    // Newton divided differences to a degree-6 interpolant, then the probes
+    const n = xs.length, c = ys.slice();
+    for (let j = 1; j < n; j++) for (let i = n - 1; i >= j; i--) c[i] = (c[i] - c[i - 1]) / (xs[i] - xs[i - j]);
+    let poly = [c[n - 1]];
+    for (let i = n - 2; i >= 0; i--) { const next = new Array(poly.length + 1).fill(0); poly.forEach((a, k) => { next[k + 1] += a; next[k] -= a * xs[i]; }); next[0] += c[i]; poly = next; }
+    const at = x => poly.reduce((acc, a, k) => acc + a * x ** k, 0);
+    for (const x of [0.37, -1.3, 2.9, 4.1, -2.6]) if (Math.abs(at(x) - f(x)) > 1e-8 * Math.max(1, Math.abs(f(x)))) return null;
+    while (poly.length > 1 && Math.abs(poly[poly.length - 1]) < 1e-9) poly.pop();
+    return { letter: letters[0], poly };
+  } catch { return null; }
+}
+/** `text` is a non-constant polynomial that divides `whole` exactly (60 - 2x into 60x - 2x^2): a factor written out of the line, a part of it. */
+function isPolynomialFactor(text, whole) {
+  const a = polyCoefficients(text), b = polyCoefficients(whole);
+  if (!a || !b || a.letter !== b.letter || a.poly.length < 2 || a.poly.length >= b.poly.length) return false;
+  const r = b.poly.slice(), d = a.poly, lead = d[d.length - 1];
+  for (let k = r.length - 1; k >= d.length - 1; k--) {
+    const q = r[k] / lead;
+    for (let j = 0; j < d.length; j++) r[k - (d.length - 1) + j] -= q * d[j];
+  }
+  return r.slice(0, d.length - 1).every(x => Math.abs(x) <= 1e-8 * Math.max(1, ...b.poly.map(Math.abs)));
+}
+
+/** Strip the brackets round a whole expression; the top-level quotient `top / bottom` of it, or null. */
+function quotientParts(text) {
+  let ast = parseExpr(text);
+  while (ast && ast.t === 'group') ast = ast.v;
+  return ast && ast.t === 'bin' && ast.op === '/' ? { top: ast.l, bottom: ast.r } : null;
+}
+/**
+ * `m` is the multiplier (or divisor) the line above becomes the line below by, on its top and its bottom: `2√(x+1)` between
+ * `(√(x+1) − x/(2√(x+1)))/(x+1)` and `(2(x+1) − x)/(2(x+1)^(3/2))`. Proved on both parts, so a slip between two true lines never passes.
+ */
+function isMultiplierOfNext(m, above, below) {
+  const a = quotientParts(above), b = quotientParts(below);
+  if (!a || !b || !parseExpr(m)) return false;
+  const mul = (x, y) => ({ t: 'bin', op: '*', l: { t: 'group', v: x }, r: { t: 'group', v: y } });
+  const M = parseExpr(m);
+  try {
+    const up = exprEquivalent(b.top, mul(a.top, M)) === true && exprEquivalent(b.bottom, mul(a.bottom, M)) === true;
+    const down = exprEquivalent(mul(b.top, M), a.top) === true && exprEquivalent(mul(b.bottom, M), a.bottom) === true;
+    return up || down;
+  } catch { return false; }
+}
+
+/** The `=` parts of a line of working, as expression text. */
+function partsOfLine(raw) {
+  if (raw === null || raw === undefined) return [];
+  return bareExpressionLine(normalize(String(raw).replace(/^∴\s*/, ''))).split('=').map(x => x.trim()).filter(Boolean);
+}
+/** `m` carries one part of the line above, or of the line below, to the next (or the last part above to the first below). */
+function isMultiplierBetween(m, above, below) {
+  const a = partsOfLine(above), b = partsOfLine(below);
+  const pairs = [];
+  for (let k = 0; k + 1 < a.length; k++) pairs.push([a[k], a[k + 1]]);
+  for (let k = 0; k + 1 < b.length; k++) pairs.push([b[k], b[k + 1]]);
+  if (a.length && b.length) pairs.push([a[a.length - 1], b[0]]);
+  return pairs.some(([x, y]) => isMultiplierOfNext(m, x, y));
+}
+/** The expression a question differentiates or integrates (`d/dx ln(...)`, `∫ ... dx`), as plain text, or null. */
+function operandOfPrompt(prompt) {
+  const out = [];
+  for (const m of String(prompt || '').matchAll(/\$([^$]+)\$/g)) {
+    const tex = m[1];
+    const d = /\\d?frac\s*\{\s*d\s*\}\s*\{\s*d[a-z]\s*\}\s*(.+?)(?:\s*=|$)/.exec(tex) || /(?:^|[^A-Za-z])(?:\\mathrm\{d\}|d)\s*\/\s*d[a-z]\s*(.+?)(?:\s*=|$)/.exec(tex);
+    const body = d ? d[1] : null;
+    if (!body) continue;
+    let plain = null; try { plain = texToPlain(body.replace(/\\left|\\right/g, '').replace(/\\!/g, '')); } catch { plain = null; }
+    if (plain && !plain.includes('=')) out.push(plain);
+  }
+  return out;
+}
+
 /** `x = 4` written on its own: a value line, as opposed to a respelling of one (`x/2 = 3`). */
 function statesPlainValue(text, variable) {
   if (typeof text !== 'string' || !variable) return false;
@@ -1064,7 +1210,7 @@ function functionValueVerdict(label, tail, functions) {
     return Math.abs(have - want) <= 1e-9 * Math.max(1, Math.abs(have)) ? 'true' : 'false';
   } catch { return null; }
 }
-function judgeExpressionLine(cleaned, meta, { reference = null, promptSpans = [], knownLetters = null, earlier = [], functions = null } = {}) {
+function judgeExpressionLine(cleaned, meta, { reference = null, promptSpans = [], knownLetters = null, earlier = [], functions = null, operandsOf = [], later = [] } = {}) {
   const text = bareExpressionLine(cleaned);
   // A trig function of a plain number is worked out in the unit the page states; with none stated, a pair is the same when it is the same in either unit
   const eq = (a, b) => exprEquivalent(a, b, { positiveOnly: meta.positiveOnly }) === true;
@@ -1154,6 +1300,13 @@ function judgeExpressionLine(cleaned, meta, { reference = null, promptSpans = []
       // (only with a line above that uses that letter: a lone `= 11p` on a page of its own is a claim about the answer)
       if (isAffineInOneLetter(tail) && !isAffineInOneLetter(reference || meta.canonical) && earlier.some(t => [...variablesOf(parseExpr(tail))].filter(v => v !== 'e').every(v => new RegExp(`(?<![A-Za-z])${v}(?![A-Za-z])`).test(String(t))))) return unread;
       if (promptSpans.some(span => isPartialProduct(tail, span) || isPartOf(tail, span))) return unread;
+      // a factor of the answer, written out on its own (`60 - 2x`, the third side, before `A = x(60 - 2x) = 60x - 2x^2`)
+      // (only a factor that a LATER line of the page writes in, so a wrong power or coefficient of a derivative is never taken for one)
+      if (isPolynomialFactor(tail, meta.canonical) && later.some(l => String(l).replace(/\s+/g, '').includes(String(tail).replace(/\s+/g, '')))) return unread;
+      // the function the question differentiates or integrates, rewritten (`d/dx ln(√(x²+4)/x)`, then `½ln(x²+4) − ln x`): true, and not the result
+      // the multiplier of the next step (`multiply top and bottom by 2√(x+1)`), proved on the top and the bottom of the lines either side of it
+      if (isMultiplierBetween(tail, earlier.length ? earlier[earlier.length - 1] : null, later.length ? later[0] : null)) return unread;
+      if (operandsOf.some(o => { try { return same(tail, o); } catch { return false; } })) return unread;
       // A line that only restates something the question writes is not a claim about the answer.
       if (promptSpans.some(span => { try { return same(tail, span); } catch { return false; } })) return unread;
       return { status: 'break', note: 'This line is no longer equivalent to the expression you started with: the slip is here.' };
@@ -1309,7 +1462,14 @@ function stepCheckSingle(meta, workingText, system = null, { loneBranches = fals
         } else {
           const extra = listed.values.find(v => !wanted.some(sol => numsClose(v, sol)));
           const missing = wanted.filter(sol => !listed.values.some(v => numsClose(v, sol)));
-          if (extra !== undefined) {
+          const outside = listed.values.filter(v => !wanted.some(sol => numsClose(v, sol)));
+          if (extra !== undefined && outside.length && outside.every(v => rootOutsideInterval(v, prompt))) {
+            status = 'note';
+            note = 'These values solve the equation but lie outside the interval the question asks for: they are not part of the answer, so they are not marked wrong.';
+          } else if (extra !== undefined && anglesInTheWorking(line, meta, prompt)) {
+            status = 'note';
+            note = 'These are angles in the working (a reference angle, a turn or an end of the interval), not a claim about the answer, so they are not marked right or wrong.';
+          } else if (extra !== undefined) {
             status = 'break';
             lineDiagnosis = extraListedRootDiagnosis(meta.variable, extra);
             note = lineDiagnosis.message;
@@ -1807,7 +1967,13 @@ function stepCheckSingle(meta, workingText, system = null, { loneBranches = fals
           const v = parseNumericInput(cleaned).value;
           const wanted = uniqueNumeric(meta.solutions);
           const near = wanted.some(sol => numsClose(v, sol));
-          if (!near) {
+          if (!near && rootOutsideInterval(v, prompt)) {
+            status = 'note';
+            note = 'This value solves the equation but lies outside the interval the question asks for: it is not part of the answer, so it is not marked wrong.';
+          } else if (!near && anglesInTheWorking(line, meta, prompt)) {
+            status = 'note';
+            note = 'This is an angle in the working (a reference angle, a turn or an end of the interval), not a claim about the answer, so it is not marked right or wrong.';
+          } else if (!near) {
             status = 'break';
             note = 'This value doesn’t satisfy the original equation.';
           } else if (wanted.length > 1) {
@@ -1885,6 +2051,8 @@ function stepCheckSingle(meta, workingText, system = null, { loneBranches = fals
             reference: expressionReference(meta, prompt, out, { lineAbove: /^\s*=/.test(bareExpressionLine(cleaned)) }),
             promptSpans: [...String(prompt || '').matchAll(/\$([^$]+)\$/g)].map(m => { try { return plainTex(m[1]); } catch { return ''; } }).filter(t => t && !/[=<>≤≥,]/.test(t) && parseExpr(t)),
             earlier: rawLines.slice(0, i),
+            operandsOf: operandOfPrompt(prompt),
+            later: rawLines.slice(i + 1),
             functions: AU_READING ? functionDefinitions(prompt) : null,
             knownLetters: prompt ? new Set((`${[...String(prompt).matchAll(/\$([^$]+)\$/g)].map(m => m[1]).join(' ')} ${meta.canonical || ''} ${meta.source || ''} ${out.map(l => l.text).join(' ')}`.replace(/\\[a-zA-Z]+/g, ' ').match(/[A-Za-z]/g) || [])) : null
           });
@@ -2869,7 +3037,15 @@ function plainRejection(tail) {
   return left.every(w => REJECT_FILLER.has(w));
 }
 function candidateValue(text) {
-  try { const v = parseNumericInput(String(text).trim().replace(/^[(\[]|[)\]]$/g, '').trim()).value; return Number.isFinite(v) ? v : null; } catch { return null; }
+  const t = String(text).trim();
+  // the brackets are taken off only as a pair that wraps the whole value: `(-3)` is -3, and `(-3+√17)/4` keeps its brackets
+  const wrapped = /^[(\[](.*)[)\]]$/.exec(t);
+  let depth = 0, wraps = !!wrapped;
+  if (wrapped) for (let k = 0; k < t.length - 1; k++) { if ('(['.includes(t[k])) depth++; else if (')]'.includes(t[k])) depth--; if (depth === 0) { wraps = false; break; } }
+  const forms = [wraps ? wrapped[1].trim() : t.replace(/^[(\[]|[)\]]$/g, '').trim()];
+  if (!wraps) forms.unshift(t);
+  for (const f of forms) { try { const v = parseNumericInput(f).value; if (Number.isFinite(v)) return v; } catch { /* next form */ } }
+  return null;
 }
 /** The values a line names as roots of the variable: `x = r`, `x = r1 or x = r2`, `x = r1, r2`; null when it is not only that. */
 function namedRoots(line, meta) {
@@ -2884,7 +3060,14 @@ function namedRoots(line, meta) {
     let body = part.replace(lead, '').trim();
     const both = body.startsWith('±');   // `x = ±3` names 3 and -3
     if (both) body = body.slice(1).trim();
-    else if (body.includes('±')) return null;
+    else if (body.includes('±')) {
+      // `x = (-3 ± √17)/4` names two values, one for each sign: both are read, and the line is only ever read when every one of them is
+      if ((body.match(/±/g) || []).length !== 1 || /[a-z]{2,}|=/i.test(body.replace(/sqrt|pi|π|e/gi, ''))) return null;
+      const two = [body.replace('±', '+'), body.replace('±', '-')].map(b => { try { const v = parseNumericInput(b.trim()).value; return Number.isFinite(v) ? v : null; } catch { return null; } });
+      if (two.some(v => v === null)) return null;
+      values.push(...two);
+      continue;
+    }
     if (!body || /[a-z]{2,}|=/i.test(body.replace(/sqrt|pi|π|e/gi, ''))) return null;
     const v = candidateValue(body);
     if (v === null) return null;
