@@ -50,6 +50,7 @@ try {
         const t = got.ticks[i + 1];
         if (l.status === 'ok') { ok(t && t.status === 'checked' && /is-right/.test(t.kind) && t.w > 8 && t.h > 8 && /^0(px)?$/.test(String(t.off)), `${tag}: engine-ticked line ${i + 1} has its solid tick drawn (${JSON.stringify(t)})`); }
         else if (l.status === 'break') ok(t && t.status === 'first-error' && /is-wrong/.test(t.kind) && t.w > 8, `${tag}: crossed line ${i + 1} has its cross`);
+        else if (l.status === 'note' && l.aiComment && !l.ai) ok(t && t.status === 'comment' && /is-comment/.test(t.kind) && t.w > 8, `${tag}: line ${i + 1} (not judged by the engine) has its comment mark`);
         else if (l.ai?.verdict === 'checked') ok(t && t.status === 'ai-checked' && /is-ai/.test(t.kind) && t.w > 8, `${tag}: AI-checked line ${i + 1} has its dotted tick`);
         if (size === 'desktop' && l.status === 'ok' && l.aiComment && !l.explain) ok(t && !/true as written/i.test(t.say || '') && !!t.say && t.say.startsWith(l.aiComment.comment.slice(0, 20)), `${tag}: engine tick ${i + 1} shows the accepted AI explanation on the page, not "True as written" (${t?.say})`);
         if (l.ai?.verdict === 'checked' && size === 'desktop') ok(t && t.say && t.say.startsWith('Checked by AI: ') && t.say.length > 'Checked by AI: '.length + 5, `${tag}: AI-checked line ${i + 1} shows its comment on the page (${t?.say})`);
@@ -71,6 +72,17 @@ try {
       }
       await ctx.close();
     }
+  }
+  // the page while the AI feedback is still loading: the engine's page at once, one quiet line in the panel, no AI text yet
+  {
+    const ctx = await browser.newContext({ viewport: { width: 1280, height: 900 }, colorScheme: 'light', deviceScaleFactor: 1 });
+    const page = await ctx.newPage();
+    await page.goto(`${url('ai-product', 'light')}&pending=1`, { waitUntil: 'domcontentloaded' });
+    await page.waitForSelector('.mp-t-sheet'); await page.click('[data-mp-view-option="marked"]'); await page.waitForSelector('.mp-t-tick'); await settle(page);
+    const got = await page.evaluate(() => { const sec = document.querySelector('[data-marked-page]'); return { loading: sec.querySelector('[data-mp-ai-loading]')?.textContent, note: !!sec.querySelector('[data-mp-examiner-note]'), ai: sec.querySelectorAll('.mp-t-glyph.is-ai').length, engine: sec.querySelectorAll('.mp-t-glyph.is-right').length, figure: sec.querySelector('[data-mp-figure]')?.getAttribute('data-mp-figure') }; });
+    ok(got.loading === 'AI feedback is being written.' && !got.note && got.ai === 0 && got.engine >= 4 && got.figure === '2/2', `loading: the engine's page and mark at once, a quiet line, no AI text (${JSON.stringify(got)})`);
+    if (shots) await page.screenshot({ path: `${shots}/ai-product-desktop-light-loading.png`, fullPage: true });
+    await ctx.close();
   }
 } finally { await browser.close(); await server.close(); }
 if (failures.length) { console.error(failures.join('\n')); console.error(`AI LINE CHECK TOUR: FAIL (${failures.length})`); process.exit(1); }

@@ -40,7 +40,7 @@ export const aiFeedbackOf = r => {
   const f = r?.aiFeedback;
   if (!f || typeof f !== 'object') return null;
   const note = typeof f.note === 'string' && f.note.trim() ? f.note.trim().slice(0, 900) : null;
-  const justification = (Array.isArray(f.markJustification) ? f.markJustification : []).filter(x => x && Number.isInteger(x.criterion) && typeof x.sentence === 'string').slice(0, 8).map(x => ({ criterion: x.criterion, sentence: x.sentence.slice(0, 260) }));
+  const justification = (Array.isArray(f.markJustification) ? f.markJustification : []).filter(x => x && Number.isInteger(x.criterion) && typeof x.sentence === 'string').slice(0, 8).map(x => ({ criterion: x.criterion, sentence: x.sentence.slice(0, 260), source: x.source === 'ai' ? 'ai' : 'engine' }));
   const steps = Array.isArray(f.fixSteps) && f.fixSteps.length >= 2 ? f.fixSteps.filter(t => typeof t === 'string').slice(0, 6).map(t => t.slice(0, 160)) : null;
   const fallback = f.fixFallback === true && !steps;
   return note || justification.length || steps || fallback ? { label: typeof f.label === 'string' ? f.label : null, note, justification, steps, fallback } : null;

@@ -192,3 +192,12 @@
 /* an accepted AI explanation written beside an engine tick: the tick stays green, the words are purple (AI-written) */
 .mp-t-say.is-aiwords, .mp-t-words.is-aiwords, .mp-t-list .is-aiwords { color: var(--mk-accent); }
 .mp-t-over .mp-t-say.is-aiwords { color: var(--pg-ai, #7654A5); }
+
+/* a comment mark on a line the engine did not judge (after the first cross, a restated question, a stated condition): a short quiet dash, the words in purple */
+.mp-t-glyph.is-comment { color: var(--mk-quiet); }
+.mp-t-glyph.is-comment path { stroke-dasharray: none; animation: none; }
+.mp-marker.mp-t-tick svg.mp-t-glyph.is-comment, .mp-marker.mp-t-tick.is-active svg.mp-t-glyph.is-comment { color: var(--pg-quiet, #5a5953); }
+.mp-t-leader.is-comment { color: var(--mk-quiet); }
+.mp-t-say.is-comment { color: var(--pg-ai, #7654A5); }
+.mp-t-just li.is-aiwords { color: var(--mk-accent); }
+.mp-t-ailoading { margin: var(--space-3) 0 0; color: var(--mk-quiet); font-size: 13px; }

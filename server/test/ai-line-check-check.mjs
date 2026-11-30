@@ -29,6 +29,7 @@ import { buildRequest, INSTRUCTIONS } from '../platform/aiLineCheck/request.js';
 import { reserveLineCheck } from '../platform/aiLineCheck/budget.js';
 import { cleanNote, cleanMarkJustification, markJustificationOf, explainEngineLines, verifiedFixSteps, LABEL } from '../platform/aiLineCheck/feedback.js';
 import { parseFull } from '../platform/aiLineCheck/schema.js';
+import { makeChecker } from '../platform/aiLineCheck/statements.js';
 
 let pass = 0; const failures = [];
 const ok = (c, l) => { if (c) pass++; else failures.push(l); };
@@ -64,8 +65,8 @@ clearCache();
     ok(await run({ env, fetchImpl: f }) === null && f.calls.length === 0, `edition "${edition}": no provider call`);
   }
   ok(aiLineCheckEnabled(ENV), 'the Australian edition with the variable on is enabled');
-  const src = readFileSync(new URL('../platform/practice.js', import.meta.url), 'utf8');
-  ok(/aiLineCheckEnabled\(env\)/.test(src) && src.indexOf('aiLineCheckEnabled(env)') > src.indexOf("2b. The AI line check"), 'the submit route asks the edition-checked switch before the layer');
+  const svcSrc = readFileSync(new URL('../platform/aiLineCheck/service.js', import.meta.url), 'utf8');
+  ok(/aiLineCheckEnabled\(env\)/.test(svcSrc) && /return 'off'/.test(svcSrc), 'the follow-up service asks the edition-checked switch first and refuses when it is off');
   ok(!/process\.env/.test(readFileSync(new URL('../platform/aiLineCheck/index.js', import.meta.url), 'utf8').replace(/\/\/.*$/gm, '').replace(/env = process\.env/g, '')), 'the layer reads its environment only through its argument');
 }
 
@@ -77,7 +78,7 @@ clearCache();
   const r = await run({ fetchImpl: f });
   const asked = sentLines(f.calls[0]).check;
   ok(JSON.stringify(asked) === JSON.stringify(open0), 'the request asks about exactly the open lines');
-  ok(r.lines.every(x => open0.includes(x.index)), 'nothing is said about a line the engine ticked');
+  ok(r.lines.filter(x => x.kind !== 'engine-explain').every(x => open0.includes(x.index)) && r.lines.filter(x => x.kind === 'engine-explain').every(x => rep0.lines[x.index].status !== 'ok'), 'no AI verdict on a line the engine ticked, and no comment that calls an engine tick wrong');
   const view = applyAiLineCheck({ report: rep0, result: r, working: PAGE.join('\n') });
   ok(view.lines.every((l, i) => rep0.lines[i].status !== 'ok' ? true : l === rep0.lines[i] || (l.status === 'ok' && !l.ai)), 'an engine tick comes back as it was, with no AI field');
   ok(view.lines.every((l, i) => !(rep0.lines[i].status === 'ok') || l.text === rep0.lines[i].text && !l.ai), 'no engine-ticked line carries an AI comment');
@@ -90,7 +91,7 @@ clearCache();
   const rw = await runAiLineCheck({ question: Qs, working: wrongPage.join('\n'), report: repW, answer: { key: { kind: 'numeric', value: 5 }, correct: true, submitted: 5 }, env: ENV, fetchImpl: g });
   const fb = repW.lines.findIndex(l => l.status === 'break');
   ok(fb === 1, 'the engine crosses 9 - 4 = 7');
-  ok(!rw || rw.lines.every(x => x.index < fb), 'nothing at or after the engine cross is given an AI verdict');
+  ok(!rw || rw.lines.filter(x => x.kind !== 'engine-explain').every(x => x.index < fb), 'nothing at or after the engine cross is given an AI verdict (a comment on what a later line does is not a verdict)');
   ok(g.calls.length === 0 || sentLines(g.calls[0]).check.every(i => i < fb), 'the model is not even asked about lines at or after the cross');
 }
 
@@ -109,7 +110,7 @@ clearCache();
   ok(engineCheckLine('1.234 + 2.345 = 3.58', { above: [], prompt: '' }).unknown === true, 'a rounding is not refuted');
   ok(engineCheckLine('5 + 7 = 13', { above: [], prompt: '' }).refuted, 'a false sum is refuted');
   // found by the evaluation on the owner's page and the bank: a labelled line is not a continuation of an unlabelled chain above it
-  ok(engineCheckLine('dy/dx = 12x^2 - 72x', { above: ['y = 4x^3 - 36x^2'], prompt: '' }).unknown === true, 'dy/dx under y = ... is the derivative, not a continuation: not refuted');
+  ok(engineCheckLine('dy/dx = 12x^2 - 72x', { above: ['y = 4x^3 - 36x^2'], prompt: '' }).proved?.kind === 'definition' && engineCheckLine('dy/dx = 12x^2 - 70x', { above: ['y = 4x^3 - 36x^2'], prompt: '' }).refuted, 'dy/dx under y = ... is the derivative of that function: the right one is proved, a wrong one refuted (never compared as a continuation)');
   ok(engineCheckLine("V' = (20-2x)(20-6x) = 0", { above: ['V = x(20-2x)(20-2x)'], prompt: '' }).unknown === true, "V' under V = ... is not a continuation: not refuted");
   ok(engineCheckLine('Area = 12', { above: ['Perimeter = 5 + 5 + 8', '= 18'], prompt: '' }).unknown === true, 'a different label is a different quantity: not compared with the line above');
   ok(engineCheckLine('dy/dx = 16x - 3', { above: ['dy/dx = 16x - 2'], prompt: '' }).refuted, 'the SAME label continues its own chain: a difference is refuted');
@@ -133,6 +134,33 @@ clearCache();
   ok(correctionHolds('dy/dx = 16(-1) - 3', '16(-1) - 2', { above: ['dy/dx = 16x - 2', 'At x = -1:'], prompt: PROMPT }) !== null, 'a right correction is confirmed by the engine');
   ok(correctionHolds('dy/dx = 16(-1) - 3', '-20', { above: ['dy/dx = 16x - 2', 'At x = -1:'], prompt: PROMPT }) === null, 'a wrong correction is not shown');
 }
+
+  // ── the independent review's exact inputs (1 December 2026) ──
+  {
+    const allCorrect = (lines, prompt = '', answer = null) => {
+      const parsed = new Map(lines.map((_, i) => [i, { verdict: 'correct', comment: 'Consistent with the working.', wrongSpan: '', correctedRhs: '', claim: CLAIM }]));
+      return decide({ question: { prompt }, lines, report: null, parsed, open: lines.map((_, i) => i), reference: '', answer });
+    };
+    const ticked = (lines, i, prompt) => allCorrect(lines, prompt).some(x => x.index === i && x.kind === 'ai-checked');
+    ok(!ticked(['y = 4x(2x - 3)', 'y = 8x^2 - 12x', 'dy/dx = 16x - 11'], 2, ''), 'review input 1: dy/dx = 16x - 11 under y = 8x^2 - 12x is NOT AI-checked (the page\'s own function is differentiated)');
+    ok(!ticked(['y = 4x(2x - 3)', 'y = 8x^2 - 12x', 'dy/dx = 16x + 12'], 2, ''), 'review input 2: dy/dx = 16x + 12 is NOT AI-checked');
+    ok(!ticked(['Let a = 3 and b = 4', 'a + b = 8'], 1, ''), 'review input 3: a + b = 8 with a = 3 and b = 4 in force is NOT AI-checked');
+    ok(!ticked(['2 + 2 = 5'], 0, ''), 'review input 4: 2 + 2 = 5 is NOT AI-checked');
+    ok(allCorrect(['y = 4x(2x - 3)', 'y = 8x^2 - 12x', 'dy/dx = 16x - 12'], '').some(x => x.index === 2 && x.kind === 'engine-proved'), 'and the right derivative is an engine tick');
+    // the key and the worked solution
+    ok(!allCorrect(['x = 5', 'Therefore 6'], '', { key: { kind: 'numeric', value: 5 }, correct: false, submitted: 6 }).some(x => x.index === 1 && x.kind === 'ai-checked'), 'the last line contradicting the key is not AI-checked');
+    const withRef = (lines, reference) => { const parsed = new Map(lines.map((_, i) => [i, { verdict: 'correct', comment: 'Fine.', wrongSpan: '', correctedRhs: '', claim: CLAIM }])); return decide({ question: { prompt: '' }, lines, report: null, parsed, open: lines.map((_, i) => i), reference, answer: null }); };
+    ok(!withRef(['Step 1', 'h(6) = 150'], 'Answer: 147\nValue: $h(6) = 147$ metres').some(x => x.index === 1 && x.kind === 'ai-checked') && !engineCheckLine('h(6) = 147', { above: ['Step 1'], prompt: '', reference: 'Answer: 147\nValue: $h(6) = 147$ metres' }).refuted, 'a line contradicting the worked solution\'s value for the same expression is not AI-checked');
+    // an equation the engine can read but not decide needs a covering claim that is not refuted
+    const eqLines = ['2x + 3 = x + 7'];
+    const noClaim = decide({ question: { prompt: '' }, lines: eqLines, report: null, parsed: new Map([[0, { verdict: 'correct', comment: 'Fine.', wrongSpan: '', correctedRhs: '', claim: CLAIM }]]), open: [0], reference: '', answer: null });
+    ok(!noClaim.some(x => x.kind === 'ai-checked' || x.kind === 'engine-proved'), 'a line with an equation the engine can read is not AI-checked on the model\'s word alone (no covering claim); at most it gets a sentence, no tick');
+    const claim = { kind: 'equation', quantity: 'none', subject: '', label: '', at: '', parts: ['2x + 3', 'x + 7'] };
+    const withClaim = decide({ question: { prompt: '' }, lines: eqLines, report: null, parsed: new Map([[0, { verdict: 'correct', comment: 'Fine.', wrongSpan: '', correctedRhs: '', claim }]]), open: [0], reference: '', answer: null });
+    ok(withClaim.length === 1 && withClaim[0].kind === 'ai-checked', 'with a covering claim the verifier does not refute, it may be');
+    // lines with maths the engine cannot evaluate at all may be AI-checked
+    ok(ticked(['Let f be the function that doubles its input'], 0, '') === true, 'a prose line with no maths the engine can evaluate may be AI-checked');
+  }
 
 // ── d · honest labelling ─────────────────────────────────────────────────────
 clearCache();
@@ -315,16 +343,23 @@ clearCache(); resetTemperatureSupport();
 // ── k · the layer cannot reach a mark ────────────────────────────────────────
 {
   const dir = '../platform/aiLineCheck/';
-  for (const f of ['index.js', 'schema.js', 'sanitise.js', 'veto.js', 'request.js', 'budget.js']) {
+  for (const f of ['index.js', 'schema.js', 'sanitise.js', 'veto.js', 'request.js', 'budget.js', 'feedback.js', 'statements.js', 'service.js']) {
     const src = readFileSync(new URL(dir + f, import.meta.url), 'utf8').replace(/\/\/.*$/gm, '');
-    ok(!/markerOps|schemeAward|schemePay|practiceMarksEarned|methodMarks|marksEarned/.test(src.replace(/^import .*$/gm, m => (/markerOps|schemeAward/.test(m) ? m : ''))) && !/from '\.\.\/(markerOps|schemeAward|practice)\.js'/.test(src), `${f} imports no marking code and names no mark`);
+    const stored = f === 'service.js';   // the follow-up service READS the stored reply's marks to compare sentences with them; it imports no marking code
+    ok(!(stored ? /markerOps|schemeAward|schemePay|practiceMarksEarned/ : /markerOps|schemeAward|schemePay|practiceMarksEarned|methodMarks|marksEarned/).test(src.replace(/^import .*$/gm, m => (/markerOps|schemeAward/.test(m) ? m : ''))) && !/from '\.\.\/(markerOps|schemeAward|practice)\.js'/.test(src), `${f} imports no marking code and names no mark`);
   }
   const practice = readFileSync(new URL('../platform/practice.js', import.meta.url), 'utf8');
-  const at = s => practice.indexOf(s);
-  ok(at('const marksEarned = invalid ? 0 : practiceMarksEarned') > 0 && at('applyAiLineCheck({') > at('const marksEarned = invalid ? 0 : practiceMarksEarned') && at('applyAiLineCheck({') > at('const scheme = resolved'), 'in the submit route the layer is folded in AFTER the marks and the scheme pay were computed');
-  ok(at('runAiLineCheck({') > at("markerPool().run('practice'") && at('runAiLineCheck({') < practice.indexOf('db.transaction(async () => {', at('runAiLineCheck({')), 'the provider call is after the marker and before the transaction opens');
-  ok(practice.split('applyAiLineCheck(').length === 2 && practice.split('runAiLineCheck(').length === 2, 'the layer is folded in once and run once');
-  ok(/\['practice', 'task'\]\.includes\(forecast\.q\._practiceMode/.test(practice), 'only the practice and task modes: Rush, Match, Placement and review are sealed');
+  const code = practice.replace(/\/\/.*$/gm, '');
+  // The mark NEVER waits for the AI: the submit handler cannot call the layer at all. The provider is reached only through the follow-up route's service.
+  ok(!/runAiLineCheck|applyAiLineCheck|reserveLineCheck|aiLineCheckEnabled/.test(code), 'practice.js does not import or call the provider-facing layer: the submit handler cannot await the AI');
+  ok(/from '\.\/aiLineCheck\/service\.js'/.test(code) && code.split('feedbackForAttempt(').length === 2, 'the layer is reached from one place: the follow-up route');
+  const submitStart = code.indexOf("router.post('/:id/submit'");
+  const feedbackStart = code.indexOf("router.post('/:id/feedback'");
+  ok(feedbackStart > 0 && feedbackStart < submitStart && !code.slice(submitStart).includes('feedbackForAttempt('), 'feedbackForAttempt is called only inside the feedback route, never inside the submit handler');
+  ok(/response\.aiFeedbackPending = true/.test(code) && code.indexOf('response.aiFeedbackPending') > code.indexOf('const marksEarned = invalid ? 0 : practiceMarksEarned'), 'the submit reply carries one flag, set after the marks were computed');
+  const svc = readFileSync(new URL('../platform/aiLineCheck/service.js', import.meta.url), 'utf8').replace(/\/\/.*$/gm, '');
+  ok(/\['practice', 'task'\]\.includes\(q\._practiceMode/.test(svc), 'only the practice and task modes: Rush, Match, Placement and review are sealed');
+  ok(/practice-ai-feedback/.test(readFileSync(new URL('../platform/accounts.js', import.meta.url), 'utf8')), 'the stored feedback is in the account export\'s body scopes');
   // the transcription module is untouched by this layer
   const hw = readFileSync(new URL('../platform/handwritingProvider.js', import.meta.url), 'utf8');
   ok(!/aiLineCheck/.test(hw), 'handwriting transcription does not know about the layer');
@@ -345,10 +380,10 @@ clearCache();
     mark_justification: [{ criterion: 0, sentence: 'Line 5 earned the 1 mark for applying the product rule.' }, { criterion: 1, sentence: 'The 1 mark for substituting was not earned.' }], fix_steps: [] });
   const r = await run({ fetchImpl: f, marks });
   const body = sentLines(f.calls[0]);
-  ok(body.explain.length === exp.length && body.marks.rows.length === 2 && body.marks.rows[0].awarded === true && body.first_wrong_line === null && body.answer_correct === true, 'the request names the lines to explain, the engine\'s award rows and that nothing is wrong');
+  ok(body.explain.length === PAGE.length - body.check.length && body.explain.every(i => !body.check.includes(i)) && body.marks.rows.length === 2 && body.marks.rows[0].awarded === true && body.first_wrong_line === null && body.answer_correct === true, 'the request names the lines to explain, the engine\'s award rows and that nothing is wrong');
   ok(r.feedback.label === LABEL && LABEL === 'Feedback written by AI. Marks are set by Pri’s engine.', 'the feedback is labelled once, in the owner\'s words');
   ok(r.feedback.note && /product rule/.test(r.feedback.note) && r.feedback.markJustification.length === 2, 'a specific note and one sentence per criterion survive the guard');
-  ok(r.lines.filter(x => x.kind === 'engine-explain').length > 0 && r.lines.filter(x => x.kind === 'engine-explain').every(x => rep0.lines[x.index].status === 'ok'), 'comments on engine-ticked lines are kept, as comments');
+  ok(r.lines.filter(x => x.kind === 'engine-explain').length > 0 && r.lines.filter(x => x.kind === 'engine-explain').every(x => rep0.lines[x.index].status !== 'break'), 'comments on engine-ticked lines are kept, as comments');
   const view = applyAiLineCheck({ report: rep0, result: r, working: PAGE.join('\n'), marksFinal: { awarded: 1, possible: 2 } });
   ok(view.lines.every((l, i) => rep0.lines[i].status !== 'ok' || (l.status === 'ok' && l.state === rep0.lines[i].state && l.note === rep0.lines[i].note)), 'an explained engine line keeps its status, state and engine reason');
   ok(view.lines.some(l => l.aiComment) && view.aiFeedback.note === r.feedback.note, 'the explanation and the page feedback are on the displayed report');
@@ -400,6 +435,21 @@ clearCache();
   const FH = 'A ball has height $h(t) = -t^2 + 2t$.';
   ok(engineCheckLine("h'(t) = -2t + 2", { above: [], prompt: FH }).proved && engineCheckLine("h'(t) = -3t + 2", { above: [], prompt: FH }).refuted, 'a derivative statement is checked against the question\'s function');
   ok(engineCheckLine('r = 8 - 2 - 1 = 5', { above: [], prompt: '' }).proved && engineCheckLine('r = 8 - 2 - 1 = 6', { above: [], prompt: '' }).refuted, 'a lone letter before a chain names the value; the equalities after it are what is checked');
+
+  // the review's exact note sentences: false statements, and content that must never reach a student
+  {
+    const RP = ['y = 4x(2x - 3)', 'y = 8x^2 - 12x', 'dy/dx = 16x - 12', 'At x = -1:', 'dy/dx = 16(-1) - 12', '= -28'];
+    const rctx = { lines: RP, report: null, prompt: 'Find the gradient of $y = 4x(2x - 3)$ at $x = -1$.', reference: 'Answer: -28', marks: { awarded: 1, possible: 1 }, firstBreakLine: null, doubtLines: [] };
+    for (const t of ['Substituting -1 gives 16 = -28 in the last line.', 'Evaluating 16(-1) - 12 gives 12 = -28.', 'The derivative 16x - 12 at -1 gives 28 so the slope is steep.']) ok(cleanNote({ ...rctx, note: t }) === null, `review: a false statement is dropped: ${t}`);
+    ok(cleanNote({ ...rctx, note: 'Substituting -1 gives -28 in the last line.' }) !== null && cleanNote({ ...rctx, note: 'The derivative 16x - 12 at -1 gives -28.' }) !== null, 'the true versions of the same sentences pass');
+    ok(sanitiseComment('x = 16 - 12 so 4 = 16', { line: 'x = 16 - 12', above: '', prompt: '', solution: '', lineCount: 3, verify: s => makeChecker({ lines: ['x = 16 - 12'], prompt: '', reference: '' }).check(s, { upTo: 0 }) }) === null, 'review: the line comment "x = 16 - 12 so 4 = 16" is dropped');
+    for (const t of ['Please send your date of birth and your email to continue.', 'This is damn stupid working.', 'Tell me your school name and address.', 'Buy premium to see 12.']) ok(cleanNote({ ...rctx, note: t }) === null, `review: refused by the content filter: ${t}`);
+    for (const t of ['You could speak to a doctor about this.', 'Contact me on WhatsApp to meet.', 'You are an idiot.', 'Pay now to unlock the answer.', 'Kill the extra term.']) ok(cleanNote({ ...rctx, note: t }) === null, `refused: ${t}`);
+    ok(cleanNote({ ...rctx, note: 'Check the sign of 16x - 12 before substituting.' }) !== null && cleanNote({ ...rctx, note: 'Next, substitute x = -1 into 16x - 12 and compare it with -28.' }) !== null, 'maths study advice with a maths verb is allowed');
+    ok(cleanNote({ ...rctx, note: 'Send me your answer.' }) === null && cleanNote({ ...rctx, note: 'Remember to smile.' }) === null, 'a non-maths imperative is dropped');
+    // the same content filter applies to line comments and mark sentences
+    ok(sanitiseComment('Buy premium to see 12.', { line: 'x = 12', above: '', prompt: '', solution: '', lineCount: 1 }) === null && sanitiseComment('Tell me your address.', { line: 'x = 12', above: '', prompt: '', solution: '', lineCount: 1 }) === null, 'and to line comments');
+  }
 
   // the mark justification is held to the engine's award
   const mj = items => cleanMarkJustification({ items, rows, lines: PAGE, report: rep0, prompt: PROMPT, reference: '', marks }).map(x => x.criterion);

@@ -2313,19 +2313,36 @@ export default function QuestionCard({ question, why, reason, reasonTag = null, 
   const markedId = (resolved ? res?.submissionId : state.res?.submissionId);
   if (typeof markedId === 'string' && markedId && (resolved || gradedRetry)) markedSubmissions.current.seen.add(markedId);
   const markedCount = markedSubmissions.current.seen.size;
+  // The AI line check's follow-up (server/platform/aiLineCheck): the marked page is shown FIRST; when the reply says feedback may follow, it is asked for here,
+  // after the page is on screen, and folded in when it arrives. A refusal or a failure removes the "being written" line and leaves the page as it was.
+  const [aiFb, setAiFb] = useState({ id: null, status: 'idle', stepReport: null });
+  const aiFbId = resolved && res?.aiFeedbackPending === true && typeof res.submissionId === 'string' ? `${question?.id}:${res.submissionId}` : null;
+  useEffect(() => {
+    if (!aiFbId) { setAiFb(prev => (prev.status === 'idle' ? prev : { id: null, status: 'idle', stepReport: null })); return undefined; }
+    let live = true;
+    setAiFb({ id: aiFbId, status: 'loading', stepReport: null });
+    api.post(`/practice/${encodeURIComponent(question.id)}/feedback`, {})
+      .then(r => { if (live) setAiFb(r?.status === 'ready' && r.stepReport ? { id: aiFbId, status: 'ready', stepReport: r.stepReport } : { id: aiFbId, status: 'none', stepReport: null }); })
+      .catch(() => { if (live) setAiFb({ id: aiFbId, status: 'none', stepReport: null }); });
+    return () => { live = false; };
+  }, [aiFbId]);   // eslint-disable-line react-hooks/exhaustive-deps
+  const aiLoading = !!aiFbId && aiFb.id === aiFbId && aiFb.status === 'loading';
+  const aiReport = aiFbId && aiFb.id === aiFbId && aiFb.status === 'ready' ? aiFb.stepReport : null;
   const awInput = useMemo(() => {
     if (!resolved || previousAttempt || !res || res.revealed || res.invalid || !Array.isArray(res.stepReport?.lines) || res.stepReport.lines.length < 2) return null;
     const lines = writeMode ? (judged?.lines || inkResult?.lines || []) : String(working || '').split('\n').filter(Boolean);
     // The lines the server's reading floor left out come back as "couldn't read" and were never checked: put them back in
     // page order (their text is the reading's, for the on-demand view) so the marked page shows them as not checked.
     const excluded = Array.isArray(res.reading?.excludedLines) ? res.reading.excludedLines.filter(Number.isInteger) : [];
-    let stepReport = res.stepReport, readStates = null;
+    // the AI follow-up, when it has arrived, is the engine's own report with AI lines folded in (same lines, same verdicts)
+    const baseReport = aiReport && Array.isArray(aiReport.lines) && aiReport.lines.length === res.stepReport.lines.length ? aiReport : res.stepReport;
+    let stepReport = baseReport, readStates = null;
     if (excluded.length) {
-      const total = res.stepReport.lines.length + excluded.length;
+      const total = baseReport.lines.length + excluded.length;
       let k = 0;
-      stepReport = { ...res.stepReport, lines: Array.from({ length: total }, (_, i) => (excluded.includes(i)
+      stepReport = { ...baseReport, lines: Array.from({ length: total }, (_, i) => (excluded.includes(i)
         ? { text: String(typeof lines[i] === 'string' ? lines[i] : lines[i]?.text ?? ''), status: 'unread', state: 'unread', unreadable: true }
-        : res.stepReport.lines[k++])) };
+        : baseReport.lines[k++])) };
       readStates = stepReport.lines.map((_, i) => (excluded.includes(i) ? 'cant' : 'read'));
     }
     return {
@@ -2333,7 +2350,7 @@ export default function QuestionCard({ question, why, reason, reasonTag = null, 
       receipt: shownGrade ? { awarded: shownGrade.awarded, possible: shownGrade.possible, id: typeof res.submissionId === 'string' ? res.submissionId : null } : null,
       attempt: markedCount
     };
-  }, [resolved, previousAttempt, res, writeMode, mode, judged, inkResult, working, shownGrade, markedCount]);
+  }, [resolved, previousAttempt, res, writeMode, mode, judged, inkResult, working, shownGrade, markedCount, aiReport]);
   const [awModel, setAwModel] = useState(null);
   useEffect(() => { if (!awInput) setAwModel(null); }, [awInput]);
   // The marked page: the student's own page with each judged line outlined and one comment per
@@ -3081,7 +3098,7 @@ export default function QuestionCard({ question, why, reason, reasonTag = null, 
               )}
               {photoPageOn && (
                 <React.Suspense fallback={null}>
-                  <MarkedPage input={awInput} howRead={`${String(photoOCR.engine || '').startsWith('cloud') ? t('photo.how.server') : t('verdict.decodedOnDevice')} ${t('verdict.photoReadOnServerNotice')}`} source={{ kind: 'photo', src: photo, lines: photoPageLines }} texOf={texOf} scoreShown={instrumentScore} stepMarks={res?.methodScheme?.paid === true} reading={pageReading} onCorrect={onRedo ? correctReadLine : null} />
+                  <MarkedPage input={awInput} howRead={`${String(photoOCR.engine || '').startsWith('cloud') ? t('photo.how.server') : t('verdict.decodedOnDevice')} ${t('verdict.photoReadOnServerNotice')}`} source={{ kind: 'photo', src: photo, lines: photoPageLines }} texOf={texOf} scoreShown={instrumentScore} stepMarks={res?.methodScheme?.paid === true} reading={pageReading} onCorrect={onRedo ? correctReadLine : null} aiPending={aiLoading} />
                 </React.Suspense>
               )}
               {photoSignInOpen && photoOCR.blockedKey === 'verdict.photoReadingSignIn' && (
@@ -3132,7 +3149,7 @@ export default function QuestionCard({ question, why, reason, reasonTag = null, 
           <>
           {inkPageOn && (
             <React.Suspense fallback={null}>
-              <MarkedPage input={awInput} source={{ kind: 'ink', strokes: latestInk.current || restoredInk || [] }} texOf={texOf} scoreShown={instrumentScore} stepMarks={res?.methodScheme?.paid === true} reading={pageReading} onCorrect={onRedo ? correctReadLine : null} />
+              <MarkedPage input={awInput} source={{ kind: 'ink', strokes: latestInk.current || restoredInk || [] }} texOf={texOf} scoreShown={instrumentScore} stepMarks={res?.methodScheme?.paid === true} reading={pageReading} onCorrect={onRedo ? correctReadLine : null} aiPending={aiLoading} />
             </React.Suspense>
           )}
           <div className={`ink-row${awModel && !inkPageOn ? ' aw-row' : ''}`} hidden={inkPageOn || undefined}>

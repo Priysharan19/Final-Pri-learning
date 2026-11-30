@@ -15,6 +15,7 @@
 // ─────────────────────────────────────────────────────────────────────────────
 import { sanitiseComment } from './sanitise.js';
 import { engineCheckLine, endValueOf, promptDefinitions, statementCheck } from './veto.js';
+import { makeChecker, statementsIn } from './statements.js';
 import { MAX_SENTENCE_CHARS } from './schema.js';
 
 export const LABEL = 'Feedback written by AI. Marks are set by Pri’s engine.';
@@ -41,48 +42,39 @@ export function engineFact(line) {
  * A comment that contradicts the engine (calls an engine tick wrong, an engine cross correct), says "cannot tell", fails the sanitiser, or
  * is the model's reading of a line it was not asked about, is discarded: there is no generic fallback here (the engine's own reason stands).
  */
-export function explainEngineLines({ parsed, indices, lines, report, prompt, reference }) {
+export function explainEngineLines({ parsed, indices, lines, report, prompt, reference, checker = checkerFor({ lines, report, prompt, reference }) }) {
   const out = [];
   const rl = Array.isArray(report?.lines) ? report.lines : [];
   for (const i of indices) {
     const p = parsed.get(i);
     const e = rl[i];
     if (!p || !e) continue;
-    if (e.status === 'ok' && p.verdict !== 'correct') continue;
-    if (e.status === 'break' && p.verdict !== 'incorrect') continue;
-    if (e.status !== 'ok' && e.status !== 'break') continue;
-    const clean = sanitiseComment(p.comment, { line: lines[i], above: lines[i - 1] ?? '', prompt, solution: reference, extra: engineTextOf(e), lineCount: lines.length });
+    if (e.status === 'ok' && p.verdict !== 'correct') continue;          // the engine's tick is never contradicted
+    if (e.status === 'break' && p.verdict !== 'incorrect') continue;     // nor its cross
+    // any other line (after the first cross, a restated question, a stated condition): the model's comment on what it does or whether it follows; no verdict is shown
+    const clean = sanitiseComment(p.comment, { line: lines[i], above: lines[i - 1] ?? '', prompt, solution: reference, extra: engineTextOf(e), lineCount: lines.length, verify: t => checker.check(t, { upTo: i }) });
     if (clean) out.push({ index: i, kind: 'engine-explain', comment: clean });
   }
   return out;
 }
 
-const pageContext = ({ lines, report, prompt, reference, marks }) => ({
+/** The sentence checker for a page: quotes may come from the lines, the question, the worked solution and the engine's own reasons. */
+export function checkerFor({ lines, report, prompt, reference, rows = null }) {
+  const quotable = `${(report?.lines || []).map(engineTextOf).join('\n')}\n${(rows || []).map(r => `${r.text} ${r.reason ?? ''}`).join('\n')}`;
+  return makeChecker({ lines, prompt, reference, quotable });
+}
+
+const pageContext = ({ lines, report, prompt, reference, marks, checker = null }) => ({
+  verify: checker ? s => checker.check(s) : undefined,
   line: lines.join('\n'), above: '', prompt, solution: reference, lineCount: lines.length,
   extra: `${(report?.lines || []).map(engineTextOf).join(' ')} ${marks ? `${marks.awarded} ${marks.possible}` : ''}`
 });
 
 // What the note may not say: praise, hedges, "the student", headings as a nit, anything about marks (the mark-justification section is where marks are said).
 const NOTE_BANNED = /\b(?:the student|perhaps|possibly|seems?|appears? to|might|may have|arguably|it is possible|great|well done|excellent|good job|nice|fine|headings?|omitted?|marks?)\b/i;
-const STATEMENT = /[A-Za-z0-9′'()\[\]^²³+\-−*/×. ]+(?:=[A-Za-z0-9′'()\[\]^²³+\-−*/×. ]+)+/g;
-/** The equalities a sentence states: the last token before each "=" and the run of maths tokens after it ("so dy/dx = 16x - 2 in one line" gives "dy/dx = 16x - 2"). */
-function statementsIn(sentence) {
-  const out = [];
-  for (const m of sentence.matchAll(STATEMENT)) {
-    const parts = m[0].split('=');
-    const left = parts[0].trim().split(/\s+/).pop();
-    const mid = parts.slice(1, -1).map(x => x.trim());
-    const toks = parts[parts.length - 1].trim().split(/\s+/);
-    const keep = [];
-    for (const t of toks) { if (/^[A-Za-z]{2,}$/.test(t) && !/^(?:sin|cos|tan|ln|log|exp|sqrt|pi)$/.test(t)) break; keep.push(t); }
-    if (left && keep.length) out.push([left, ...mid, keep.join(' ').replace(/[.,;]+$/, '')].join(' = '));
-  }
-  return out;
-}
-
 /** The Examiner's note: the sentences that pass, at most six, or null. `firstBreakLine` is 1-based or null (the engine's first cross). */
-export function cleanNote({ note, lines, report, prompt, reference, marks, firstBreakLine, doubtLines = [] }) {
-  const ctx = pageContext({ lines, report, prompt, reference, marks });
+export function cleanNote({ note, lines, report, prompt, reference, marks, firstBreakLine, doubtLines = [], checker = checkerFor({ lines, report, prompt, reference }) }) {
+  const ctx = pageContext({ lines, report, prompt, reference, marks, checker });
   const defs = promptDefinitions(prompt);
   const kept = [];
   for (const s of sentencesOf(note)) {
@@ -139,9 +131,9 @@ const MARK_N = /(\d+(?:\.\d+)?)\s*(?:\/\s*(\d+(?:\.\d+)?)\s*)?marks?\b/gi;
  * rows: the engine's award data [{ text, marks, awarded, lines: [1-based] }]. A sentence is kept for a criterion only if it passes the sanitiser (marks may
  * be named here), says nothing the engine's award contradicts (the number of marks, earned or lost) and names only that criterion's lines.
  */
-export function cleanMarkJustification({ items, rows, lines, report, prompt, reference, marks }) {
+export function cleanMarkJustification({ items, rows, lines, report, prompt, reference, marks, checker = checkerFor({ lines, report, prompt, reference, rows }) }) {
   if (!Array.isArray(rows) || !rows.length) return [];
-  const ctx = pageContext({ lines, report, prompt, reference, marks });
+  const ctx = pageContext({ lines, report, prompt, reference, marks, checker });
   ctx.extra += ` ${rows.map(r => `${r.text} ${r.marks} ${r.lines?.join(' ') ?? ''}`).join(' ')}`;
   const seen = new Set();
   const out = [];

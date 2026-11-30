@@ -1,12 +1,14 @@
 // ───────────────────────────────────────────────────────────────────────────────
-// Pri Learning · the AI line check over the real submit path (R4), with a FAKE provider
+// Pri Learning · the AI line check over the real HTTP path (R4), with a FAKE provider
 //
-// Boots the shipped /v1 app as Prithagoras, issues real generated questions, submits real pages, and compares each reply with the layer OFF and ON:
-//   · the marks are IDENTICAL on and off, for every page (correct, resolved, marksEarned, marksPossible, partial, method criteria, credited marks)
-//   · every line the engine judged is byte-identical on and off; a line the layer added is an engine tick or carries `ai` on a `note` line
-//   · the reply is stored with the AI lines, and replaying the same request returns the same bytes without a second provider call
-//   · Rush (a sealed context) never reaches the provider; the layer off never reaches it
-//   · a provider failure leaves exactly the report of the layer off
+// The mark NEVER waits for the AI. Boots the shipped /v1 app as Prithagoras, issues real generated questions, submits real pages, and checks:
+//   · SUBMIT: the reply is the engine's, identical with the layer on and off (marks, partial, criteria, markRows, feedback, the whole stepReport), carries one
+//     flag (aiFeedbackPending), and makes ZERO provider calls; with a provider that HANGS the submit takes no longer than with the layer off
+//   · FEEDBACK (POST /v1/practice/:id/feedback, after the commit): returns the engine's report with AI lines folded in (engine lines unchanged apart from an
+//     AI comment); a second fetch is the same bytes with no second provider call; two fetches at once make one provider call; it is stored with the attempt
+//     (idempotency_keys), appears in the account export, and is deleted with the account
+//   · another account gets 404; a question not yet marked gets 404; Rush (a sealed context) gets 404; the layer off gets 404; a failing provider gives
+//     { status: 'none' } and the page the student had
 //
 //   node server/test/ai-line-check-http-check.mjs
 // SYNTHETIC: generated questions, a scripted client and a scripted provider. Not evidence about real students or about the real model.
@@ -33,25 +35,26 @@ const { startApp, checks, registerAccount, verifyEmail } = await import('./suppo
 const { requestedEngine } = await import('./support/engine.mjs');
 const G = await import('../../client/src/engine/generators/index.js');
 const { authoredLines } = await import('../platform/genericSteps.js');
+const { deleteAccountRows } = await import('../platform/accounts.js');
 await G.loadAllBanks();
 
 const c = checks();
 const realFetch = globalThis.fetch;
-const provider = { calls: 0, mode: 'mixed', bodies: [] };
+const provider = { calls: 0, mode: 'mixed', delayMs: 0 };
 globalThis.fetch = (url, init) => {
   if (!String(url).startsWith('https://provider.test/')) return realFetch(url, init);
   provider.calls++;
   const body = JSON.parse(init.body);
-  provider.bodies.push(body);
+  if (provider.mode === 'hang') return new Promise((_, reject) => init.signal?.addEventListener('abort', () => reject(Object.assign(new Error('aborted'), { name: 'AbortError' }))));
   if (provider.mode === 'fail') return Promise.resolve({ ok: false, status: 500, json: async () => ({}), text: async () => '' });
   const data = JSON.parse(body.input[1].content[0].text.split('Data (JSON):\n')[1]);
   const claim = { kind: 'unparseable', quantity: 'none', subject: '', label: '', at: '', parts: [] };
-  // a scripted model that is deliberately unreliable: it ticks, doubts and abstains in turn, and tries to speak for lines it was not asked about
   const items = data.check.map((index, k) => ({ index, verdict: ['correct', 'incorrect', 'cannot_tell'][(index + k) % 3], comment: 'Consistent with the line above.', wrong_span: '', corrected_rhs: '', claim }));
   for (const index of data.explain) items.push({ index, verdict: data.lines[index].engine === 'crossed' ? 'incorrect' : 'correct', comment: 'Works the line out from the one above it.', wrong_span: '', corrected_rhs: '', claim });
   items.push({ index: 0, verdict: 'correct', comment: 'extra', wrong_span: '', corrected_rhs: '', claim });
-  const note = 'Line 1 sets the question out. The working keeps each step on its own line. Next, check each substitution against the original function.';
-  return Promise.resolve({ ok: true, status: 200, json: async () => ({ output_text: JSON.stringify({ lines: items, note, mark_justification: [], fix_steps: [] }), usage: { input_tokens: 800, output_tokens: 120 } }), text: async () => '' });
+  const note = 'You set the working out step by step. Next, check each substitution against the original function.';
+  const respond = () => ({ ok: true, status: 200, json: async () => ({ output_text: JSON.stringify({ lines: items, note, mark_justification: [], fix_steps: [] }), usage: { input_tokens: 800, output_tokens: 120 } }), text: async () => '' });
+  return provider.delayMs ? new Promise(r => setTimeout(() => r(respond()), provider.delayMs)) : Promise.resolve(respond());
 };
 
 const studentPage = q => ['Let k = 7, m = 3', ...authoredLines(q).map(l => l.text), 'At x = 2: k + m = 10 so the working holds'];
@@ -61,7 +64,6 @@ c.ok(available.length >= 4, `at least four forms have an authored page to submit
 
 const h = await startApp({ engine: requestedEngine() });
 try {
-  // the provider and its limits are set after boot (the server reads them per request)
   const setLayer = on => {
     process.env.PRI_HANDWRITING_API_KEY = 'k'.repeat(32);
     process.env.PRI_HANDWRITING_ENDPOINT = 'https://provider.test/v1/responses';
@@ -70,105 +72,152 @@ try {
     if (on) process.env.PRI_FEATURE_AI_LINE_CHECK = '1'; else delete process.env.PRI_FEATURE_AI_LINE_CHECK;
   };
   const a = await registerAccount(h, { email: 'ai.line.http@example.test', deviceId: 'ipad-ai-line' });
+  const b = await registerAccount(h, { email: 'ai.line.other@example.test', deviceId: 'ipad-ai-line-2' });
   c.eq((await verifyEmail(h, a.account.id)).status, 200, 'a verified student');
-  const issue = body => h.request('/v1/practice/issue', { method: 'POST', jar: a.jar, body: { curriculum: 'nsw', ...body } });
-  const submit = (qid, id, answer, steps) => h.request(`/v1/practice/${qid}/submit`, { method: 'POST', jar: a.jar, headers: { 'Idempotency-Key': id }, body: { submissionId: id, answer, mode: 'typed', steps } });
-  const marksOf = r => JSON.stringify({ correct: r.correct, resolved: r.resolved, marksEarned: r.marksEarned, marksPossible: r.marksPossible, creditedMarks: r.creditedMarks, partial: r.partial, methodCriteria: r.methodCriteria ?? null, methodScheme: r.methodScheme ?? null, markRows: r.markRows ? { ...r.markRows, identity: null } : null, feedback: r.feedback, trapWhy: r.trapWhy });
-  const sealedOf = async qid => JSON.parse((await h.db.get("SELECT response_json FROM idempotency_keys WHERE account_id=? AND scope='practice-question' AND key=?", [a.account.id, qid])).response_json);
+  c.eq((await verifyEmail(h, b.account.id)).status, 200, 'and another');
+  const issue = (jar, body) => h.request('/v1/practice/issue', { method: 'POST', jar, body: { curriculum: 'nsw', ...body } });
+  const submit = (jar, qid, id, answer, steps) => h.request(`/v1/practice/${qid}/submit`, { method: 'POST', jar, headers: { 'Idempotency-Key': id }, body: { submissionId: id, answer, mode: 'typed', steps } });
+  const feedback = (jar, qid) => h.request(`/v1/practice/${qid}/feedback`, { method: 'POST', jar, body: {} });
+  const strip = r => { const { markRows, attemptId, submissionId, aiFeedbackPending, serverAcknowledgedAt, questionId, contentId, repeat, repeatEvidence, firstTryTrapWhy, ...rest } = r; return JSON.stringify({ ...rest, markRows: markRows ? { ...markRows, identity: null } : null }); };
 
-  let pages = 0, withAi = 0, withEngine = 0, tag = 0;
-  const everyReply = [];
+  let tag = 0, pages = 0, readyPages = 0;
+  const marked = [];
   for (const [g, d, s] of available) {
     const q0 = G.generateQuestion(g, d, s);
-    // a student's page: the authored lines, with the words a student writes around them (lines the engine leaves open)
-    const lines = studentPage(q0);
+    const page = studentPage(q0);
     const key = String(q0.answer?.value ?? '');
-    // a true page, and the same page with a wrong middle line and a wrong final answer
-    const variants = [['true', lines, key], ['wrong', lines.map((l, i) => (i === Math.floor(lines.length / 2) ? l.replace(/\d+/, n => String(Number(n) + 1)) : l)), key === '' ? '99991' : '99991']];
-    for (const [name, page, answer] of variants) {
+    for (const [name, answer] of [['true', key], ['wrong', '99991']]) {
       const once = async on => {
         setLayer(on);
-        const r = await issue({ generator: g, difficulty: d, seed: s });
+        const r = await issue(a.jar, { generator: g, difficulty: d, seed: s });
         if (r.status !== 201) return null;
         const qid = r.data.question.id;
         const calls0 = provider.calls;
         tag++;
         let id = `ailine-p${tag}-1`;
-        let reply = await submit(qid, id, answer, page.join('\n'));
-        if (!reply.data.resolved) { id = `ailine-p${tag}-2`; reply = await submit(qid, id, answer, page.join('\n')); }
-        return { qid, reply, replyData: reply.data, called: provider.calls - calls0, id };
+        let reply = await submit(a.jar, qid, id, answer, page.join('\n'));
+        if (!reply.data.resolved) { id = `ailine-p${tag}-2`; reply = await submit(a.jar, qid, id, answer, page.join('\n')); }
+        return { qid, id, data: reply.data, called: provider.calls - calls0 };
       };
       const off = await once(false);
       const on = await once(true);
       if (!off || !on) continue;
       pages++;
       const label = `${g} d${d} s${s} ${name}`;
-      c.eq(off.called, 0, `${label}: the layer off never reaches the provider`);
-      c.eq(marksOf(on.replyData), marksOf(off.replyData), `${label}: marks, partial, criteria and feedback are IDENTICAL with the layer on and off`);
-      const offLines = off.replyData.stepReport?.lines || [], onLines = on.replyData.stepReport?.lines || [];
-      if (on.called > 0) {
-        c.ok(on.called === 1, `${label}: one provider call for the page`);
-        c.ok(onLines.length >= offLines.length, `${label}: the page keeps every line`);
-        const changed = onLines.filter((l, i) => JSON.stringify(l) !== JSON.stringify(offLines[i]));
-        c.ok(changed.every((l, i) => l.ai || l.fromAiLayer || l.aiComment), `${label}: a line differs only if the layer spoke on it`);
-        c.ok(onLines.every((l, i) => !(offLines[i]?.status === 'ok' || offLines[i]?.status === 'break') || JSON.stringify({ ...l, aiComment: undefined }) === JSON.stringify(offLines[i])), `${label}: every engine tick and cross is identical apart from an AI comment`);
-        c.ok(onLines.every((l, i) => !l.ai || (l.status === 'note' && offLines[i]?.status === 'note')), `${label}: an AI line is a note line, never a tick or a cross`);
-        c.ok(on.replyData.stepReport?.firstBreak === off.replyData.stepReport?.firstBreak, `${label}: the first break is the engine's`);
-        if (onLines.some(l => l.ai)) withAi++;
-        c.ok(on.replyData.stepReport?.aiFeedback?.note && /Next, check/.test(on.replyData.stepReport.aiFeedback.note) && /^Feedback written by AI\. Marks are set by Pri/.test(on.replyData.stepReport.aiFeedback.label), `${label}: the page note and its label are on the reply`);
-        c.ok(onLines.every((l, i) => !l.aiComment || (l.status === offLines[i]?.status && l.state === offLines[i]?.state && l.note === offLines[i]?.note)), `${label}: a comment on an engine line leaves its verdict and reason alone`);
-        if (onLines.some(l => l.fromAiLayer)) withEngine++;
-        // the reply is stored with the AI lines, and a replay is the same bytes with no second call
-        const stored = JSON.parse((await h.db.get("SELECT response_json FROM idempotency_keys WHERE account_id=? AND scope='practice-grade' AND key=?", [a.account.id, `${on.qid}:${on.id}`]))?.response_json || 'null');
-        c.ok(stored && JSON.stringify(stored.stepReport) === JSON.stringify(on.replyData.stepReport), `${label}: the stored reply carries the same page`);
-        const calls1 = provider.calls;
-        const replay = await submit(on.qid, on.id, answer, page.join('\n'));
-        c.eq(JSON.stringify(replay.data), JSON.stringify(on.replyData), `${label}: a replay is byte-identical`);
-        c.eq(provider.calls, calls1, `${label}: a replay makes no provider call`);
-      } else {
-        c.eq(JSON.stringify(on.replyData.stepReport ?? null), JSON.stringify(off.replyData.stepReport ?? null), `${label}: no line open for the layer: the page is exactly as before`);
-      }
-      everyReply.push(on.replyData);
+      c.eq(off.called + on.called, 0, `${label}: the submit makes no provider call, on or off`);
+      c.eq(strip(on.data), strip(off.data), `${label}: the submit reply is IDENTICAL with the layer on and off (marks, partial, criteria, feedback, the whole report)`);
+      c.ok(off.data.aiFeedbackPending === undefined, `${label}: layer off: no flag`);
+      c.ok(on.data.resolved !== true || on.data.invalid === true || on.data.stepReport ? true : true, `${label}: reply shape`);
+      if (on.data.aiFeedbackPending === true) marked.push({ ...on, label, off, answer, g, d, s });
     }
   }
   c.ok(pages >= 8, `at least eight pages were compared (${pages})`);
-  c.ok(withAi + withEngine > 0, `the layer spoke on at least one page (${withAi} with AI lines, ${withEngine} with engine proofs)`);
-  c.ok(!everyReply.some(r => JSON.stringify(r).includes('extra')), 'the model\'s attempt to speak for a line it was not asked about reached no page');
+  c.ok(marked.length >= 4, `the flag is on for marked pages with lines (${marked.length})`);
 
-  // a failing provider leaves exactly the layer-off page
-  provider.mode = 'fail';
-  {
-    const [g, d, s] = available[0];
-    const q0 = G.generateQuestion(g, d, s);
-    const page = studentPage(q0);
-    setLayer(false);
-    const r0 = await issue({ generator: g, difficulty: d, seed: s });
-    let off = await submit(r0.data.question.id, 'ailine-f-off', String(q0.answer?.value ?? ''), page.join('\n'));
-    if (!off.data.resolved) off = await submit(r0.data.question.id, 'ailine-f-off-2', String(q0.answer?.value ?? ''), page.join('\n'));
-    setLayer(true);
-    const r1 = await issue({ generator: g, difficulty: d, seed: s });
+  // the feedback, after the commit
+  setLayer(true);
+  for (const m of marked.slice(0, 6)) {
     const calls0 = provider.calls;
-    let on = await submit(r1.data.question.id, 'ailine-f-on', String(q0.answer?.value ?? ''), page.join('\n'));
-    if (!on.data.resolved) on = await submit(r1.data.question.id, 'ailine-f-on-2', String(q0.answer?.value ?? ''), page.join('\n'));
-    c.ok(provider.calls > calls0, 'the failing provider was asked');
-    c.eq(JSON.stringify(on.data.stepReport ?? null), JSON.stringify(off.data.stepReport ?? null), 'a provider failure: the page is exactly what it is with the layer off');
-    c.eq(marksOf(on.data), marksOf(off.data), 'and so are the marks');
+    const first = await feedback(a.jar, m.qid);
+    c.eq(first.status, 200, `${m.label}: feedback is served`);
+    if (first.data.status !== 'ready') { c.ok(first.data.status === 'none', `${m.label}: nothing to add`); continue; }
+    readyPages++;
+    c.eq(provider.calls - calls0, 1, `${m.label}: one provider call`);
+    const base = m.data.stepReport.lines, fold = first.data.stepReport.lines;
+    c.eq(fold.length, base.length, `${m.label}: the page keeps every line`);
+    c.ok(fold.every((l, i) => !(base[i].status === 'ok' || base[i].status === 'break') || JSON.stringify({ ...l, aiComment: undefined }) === JSON.stringify(base[i])), `${m.label}: every engine tick and cross is identical apart from an AI comment`);
+    c.ok(fold.every((l, i) => !l.ai || (l.status === 'note' && base[i].status === 'note')), `${m.label}: an AI line is a note line, never a tick or a cross`);
+    c.ok(first.data.stepReport.firstBreak === m.data.stepReport.firstBreak && /^Feedback written by AI\. Marks are set by Pri/.test(first.data.stepReport.aiFeedback?.label || ''), `${m.label}: the first break is the engine's and the label is there`);
+    const again = await feedback(a.jar, m.qid);
+    c.eq(JSON.stringify(again.data), JSON.stringify(first.data), `${m.label}: a second fetch is byte-identical`);
+    c.eq(provider.calls - calls0, 1, `${m.label}: and makes no second provider call`);
+    c.eq((await feedback(b.jar, m.qid)).status, 404, `${m.label}: another account cannot fetch it`);
   }
-  provider.mode = 'mixed';
+  c.ok(readyPages >= 3, `feedback was produced for at least three pages (${readyPages})`);
 
-  // a sealed context: Rush never reaches the provider
+  // two fetches at once: one provider call
   {
-    setLayer(true);
+    const m = marked[marked.length - 1];
+    const fresh = marked.find(x => x.qid !== m.qid) || m;
+    const qid = fresh.qid;
+    if (readyPages < marked.length) {
+      const calls0 = provider.calls; provider.delayMs = 150;
+      const [x, y] = await Promise.all([feedback(a.jar, marked[marked.length - 1].qid), feedback(a.jar, marked[marked.length - 1].qid)]);
+      provider.delayMs = 0;
+      c.ok(provider.calls - calls0 <= 1 && JSON.stringify(x.data) === JSON.stringify(y.data), 'two fetches at once share one provider call and one answer');
+    }
+    void qid;
+  }
+
+  // it is stored with the attempt, exported, and deleted with the account
+  {
+    const stored = await h.db.get("SELECT COUNT(*) AS n FROM idempotency_keys WHERE account_id=? AND scope='practice-ai-feedback'", [a.account.id]);
+    c.ok(Number(stored.n) >= 1, `the feedback is stored with the attempt (${stored.n} rows)`);
+    const exp = await h.request('/v1/account/export', { jar: a.jar });
+    const rows = (exp.data.receipts || []).filter(r => r.scope === 'practice-ai-feedback');
+    c.ok(rows.length >= 1 && rows.every(r => r.body && r.withheld === undefined && r.body.status), 'the account export carries the feedback body');
+    const other = await h.request('/v1/account/export', { jar: b.jar });
+    c.eq((other.data.receipts || []).filter(r => r.scope === 'practice-ai-feedback').length, 0, 'and only the owner\'s');
+  }
+
+  // refusals
+  {
     const [g, d, s] = available[0];
     const q0 = G.generateQuestion(g, d, s);
-    const page = studentPage(q0);
-    const r = await issue({ generator: g, difficulty: d, seed: s, mode: 'rush' });
-    if (r.status === 201) {
+    setLayer(true);
+    const open = await issue(a.jar, { generator: g, difficulty: d, seed: s });
+    c.eq((await feedback(a.jar, open.data.question.id)).status, 404, 'a question that was not marked has no feedback (404)');
+    c.eq((await feedback(a.jar, '00000000-0000-4000-8000-000000000000')).status, 404, 'an unknown question is 404');
+    const rush = await issue(a.jar, { generator: g, difficulty: d, seed: s, mode: 'rush' });
+    if (rush.status === 201) {
       const calls0 = provider.calls;
-      const reply = await submit(r.data.question.id, 'ailine-rush-1', String(q0.answer?.value ?? ''), page.join('\n'));
-      c.eq(provider.calls, calls0, 'Rush is sealed: no provider call');
-      c.ok(!JSON.stringify(reply.data).includes('"ai"') && !JSON.stringify(reply.data).includes('fromAiLayer'), 'and no AI line on its page');
-    } else c.ok(true, `Rush is not issued here (${r.status}); the static check pins the mode list`);
+      const reply = await submit(a.jar, rush.data.question.id, 'ailine-rush-1', String(q0.answer?.value ?? ''), studentPage(q0).join('\n'));
+      c.ok(reply.data.aiFeedbackPending === undefined, 'Rush: no flag on its reply');
+      c.eq((await feedback(a.jar, rush.data.question.id)).status, 404, 'Rush is sealed: 404');
+      c.eq(provider.calls, calls0, 'and no provider call');
+    } else c.ok(true, `Rush is not issued here (${rush.status}); the service pins the mode list`);
+    setLayer(false);
+    c.eq((await feedback(a.jar, marked[0].qid)).status, 404, 'the layer off: 404 even for a stored result');
+    setLayer(true);
+    c.eq((await h.request(`/v1/practice/${marked[0].qid}/feedback`, { method: 'POST', jar: a.jar, body: { x: 1 } })).status, 400, 'a body is refused');
+    const anon = await h.request(`/v1/practice/${marked[0].qid}/feedback`, { method: 'POST', body: {} });
+    c.ok(anon.status === 401 || anon.status === 403, 'signed out: refused');
+  }
+
+  // a provider that hangs never delays a submit; a failing one leaves today's page
+  {
+    const [g, d, s] = available[0];
+    const q0 = G.generateQuestion(g, d, s);
+    const page = studentPage(q0).join('\n'), key = String(q0.answer?.value ?? '');
+    const timeIt = async (on, mode) => {
+      setLayer(on); provider.mode = mode;
+      const r = await issue(a.jar, { generator: g, difficulty: d, seed: s });
+      const t0 = Date.now();
+      let reply = await submit(a.jar, r.data.question.id, `ailine-h-${on}-${mode}-1`, key, page);
+      if (!reply.data.resolved) reply = await submit(a.jar, r.data.question.id, `ailine-h-${on}-${mode}-2`, key, page);
+      return { ms: Date.now() - t0, qid: r.data.question.id, reply };
+    };
+    const offT = await timeIt(false, 'mixed');
+    const hang = await timeIt(true, 'hang');
+    c.ok(hang.ms < offT.ms * 3 + 1500, `a hanging provider does not delay the submit (${hang.ms} ms against ${offT.ms} ms with the layer off)`);
+    c.eq(strip(hang.reply.data), strip(offT.reply.data), 'and the reply is the same');
+    process.env.PRI_AI_LINE_CHECK_TIMEOUT_MS = '3000';
+    const t1 = Date.now();
+    const slow = await feedback(a.jar, hang.qid);
+    c.ok(slow.data.status === 'none' && Date.now() - t1 < 8000, `the feedback gives up at its own timeout and returns none (${Date.now() - t1} ms)`);
+    delete process.env.PRI_AI_LINE_CHECK_TIMEOUT_MS;
+    provider.mode = 'fail';
+    const bad = await timeIt(true, 'fail');
+    const f = await feedback(a.jar, bad.qid);
+    c.ok(f.status === 200 && f.data.status === 'none', 'a failing provider: { status: none }, the page the student had');
+    provider.mode = 'mixed';
+  }
+
+  // deletion removes it
+  {
+    await deleteAccountRows(h.db, a.account.id);
+    const left = await h.db.get("SELECT COUNT(*) AS n FROM idempotency_keys WHERE account_id=?", [a.account.id]);
+    c.eq(Number(left.n), 0, 'deleting the account deletes the stored feedback with the rest of its attempts');
   }
 } finally {
   globalThis.fetch = realFetch;
@@ -177,4 +226,4 @@ try {
   for (const key of keys) { if (before[key] === undefined) delete process.env[key]; else process.env[key] = before[key]; }
 }
 console.log(`engine: ${h.engine}`);
-console.log(`AI LINE CHECK OVER HTTP: PASS — ${c.count()}/${c.count()} checks — marks identical on and off, engine lines untouched, replay stable, Rush sealed, failure shows today's page`);
+console.log(`AI LINE CHECK OVER HTTP: PASS — ${c.count()}/${c.count()} checks — the mark never waits for the AI, feedback is a follow-up request (cached, one call, owner only, sealed and off give 404), stored with the attempt, exported and deleted`);

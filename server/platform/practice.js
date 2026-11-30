@@ -12,8 +12,7 @@
 // a separate mandatory release gate.
 import { interpretAfterStepCheck, reportWithInterpretation } from './lineInterpreter/overlay.js';
 import { adoptProved } from '../../client/src/engine/provedLines.js';
-import { aiLineCheckEnabled, runAiLineCheck, applyAiLineCheck } from './aiLineCheck/index.js';
-import { reserveLineCheck } from './aiLineCheck/budget.js';
+import { feedbackForAttempt, feedbackRefusal, feedbackMayFollow, FEEDBACK_SCOPE } from './aiLineCheck/service.js';
 import { createHash, randomInt, randomUUID } from 'node:crypto';
 import { asyncRouter, asyncHandler } from './asyncRouter.js';
 import { asStore } from './store.js';
@@ -1375,6 +1374,28 @@ export function createPracticeRouter(db, { transcribe = transcribeHandwriting, e
     return res.status(200).json(result.response);
   });
 
+  // ── AI feedback for a submitted, marked attempt (aiLineCheck/service.js) ──────────────────────────────────────────────────────────────
+  // Idempotent and owner-only. 404 when the layer is off (India, any other edition, no switch), the question is not this account's, was not marked,
+  // or is in a sealed mode. The stored feedback is returned unchanged; otherwise it is computed once under the same budgets and stored with the attempt.
+  router.post('/:id/feedback', rateLimit(db, 'practice-feedback', { limit: 120, windowMs: 60 * 60 * 1000 }), async (req, res) => {
+    const qid = String(req.params.id || '');
+    if (!UUID.test(qid) || !plain(req.body ?? {}) || Object.keys(req.body ?? {}).length) return reject(res, 400, 'PRACTICE_FEEDBACK_INVALID', 'Invalid feedback request.');
+    const unavailable = () => reject(res, 404, 'AI_FEEDBACK_UNAVAILABLE', 'There is no AI feedback for this question.');
+    if (feedbackRefusal({ env, q: {}, reply: {} }) === 'off') return unavailable();
+    const accountId = req.platformSession.account_id;
+    const now = Date.now();
+    const sealed = await db.get("SELECT response_json FROM idempotency_keys WHERE account_id=? AND scope='practice-question' AND key=? AND expires_at>?", [accountId, qid, now]);
+    if (!sealed) return unavailable();
+    let q; try { q = JSON.parse(sealed.response_json); } catch { return unavailable(); }
+    const grades = await db.all("SELECT response_json FROM idempotency_keys WHERE account_id=? AND scope='practice-grade' AND key LIKE ? AND expires_at>? ORDER BY created_at DESC", [accountId, `${qid}:%`, now]);
+    let reply = null;
+    for (const row of grades) { try { const r = JSON.parse(row.response_json); if (r && r.resolved === true && r.invalid !== true) { reply = r; break; } } catch { /* next */ } }
+    if (feedbackRefusal({ env, q, reply }) !== null) return unavailable();
+    const reference = [`Answer: ${answerTextFor(q)}`, ...(Array.isArray(q.steps) ? q.steps.slice(0, 14).map(st => `${String(st?.h ?? '')}: ${String(st?.d ?? '')}`) : [])].join('\n');
+    const out = await feedbackForAttempt({ db, accountId, qid, q, reply, reference, env, now, maxAge: MAX_AGE });
+    return res.status(200).json(out);
+  });
+
   router.post('/:id/submit', rateLimit(db, 'practice-grade', { limit: 300, windowMs: 60 * 60 * 1000 }), async (req, res) => {
     const body = req.body;
     const qid = String(req.params.id || '');
@@ -1579,8 +1600,6 @@ export function createPracticeRouter(db, { transcribe = transcribeHandwriting, e
     // Evidence the commit turned out to need although step 1 forecast it would
     // not (another submission spent the first try meanwhile).
     let evidenceForced = false;
-    // The AI line check's result for this request (see 2b), computed at most once.
-    let aiCheck = null, aiCheckDone = false;
     // The reading of a picture this submission carries (read once, kept across
     // the rounds below).
     let reading = null;
@@ -1725,41 +1744,6 @@ export function createPracticeRouter(db, { transcribe = transcribeHandwriting, e
         result = answered;
         evidence = { stepReport: result.stepReport || null, partial: null };
         workingNotRead = true;
-      }
-
-      // ── 2b. The AI line check (Prithagoras only, off unless PRI_FEATURE_AI_LINE_CHECK=1) ──
-      // After every mark was computed (the marker above is finished: `result` and `evidence` are what decide the marks) and BEFORE the
-      // transaction opens (a provider call is never held inside one). Its result is feedback on lines the engine left open: it is folded
-      // into the displayed report below, after the marks and the scheme pay, and no mark reads it. Once per request, whatever the rounds.
-      // Never in a sealed context (Rush, Match, Placement, review), never for a question that is not marked this reply.
-      if (!aiCheckDone && marked.ok && evidence && !workingNotRead && !result.invalid && working.trim() !== ''
-        && aiLineCheckEnabled(env) && ['practice', 'task'].includes(forecast.q._practiceMode || 'practice')
-        && !['mcq', 'graph-sketch', 'manual'].includes(forecast.q.answerType)
-        && (result.correct === true || writtenWorking || forecast.spent)) {
-        aiCheckDone = true;
-        const fq = forecast.q;
-        const shown = evidence.shownReport ? (evidence.stepReport ? adoptProved(evidence.stepReport, evidence.shownReport) : evidence.shownReport) : evidence.stepReport;
-        const key = fq.answerType === 'numeric' && Number.isFinite(Number(fq.answer?.value)) ? { kind: 'numeric', value: Number(fq.answer.value) } : null;
-        const submitted = /^\s*[-\u2212]?\d+(?:\.\d+)?\s*$/.test(String(markAnswer ?? '')) ? Number(String(markAnswer).replace('\u2212', '-')) : null;
-        // The engine's own award data, computed the way the commit computes it (the same pure functions); the layer only COMPARES its sentences with it.
-        let marksData = null;
-        try {
-          const possible = marksPossibleFor(fq);
-          const stamped = typeof fq._methodScheme === 'string';
-          const faOnly = fq._marking === FINAL_ANSWER_MARKING;
-          const sch = !faOnly && stamped ? schemePay({ q: fq, report: evidence.stepReport || null, topic: evidence.topicTicks ?? null, correct: result.correct === true, marksPossible: possible, env }) : null;
-          const counted2 = faOnly || stamped ? { stepReport: evidence.stepReport || null, partial: sch?.paid && !result.correct ? sch.partial : null, ...(stamped && evidence.topicTicks !== undefined ? { topicTicks: evidence.topicTicks } : {}) } : evidence;
-          marksData = { awarded: practiceMarksEarned(fq, result, counted2, possible), possible,
-            rows: sch?.paid ? sch.items.map(i => ({ text: String(i.text ?? ''), marks: Number(i.marks) || 0, awarded: i.awarded === true, lines: Array.isArray(i.lines) ? i.lines : [], reason: String(i.reason ?? '') })) : null };
-        } catch { marksData = null; }
-        try {
-          aiCheck = await runAiLineCheck({
-            question: fq, questionId: qid, working, report: shown, env, marks: marksData,
-            reference: [`Answer: ${answerTextFor(fq)}`, ...(Array.isArray(fq.steps) ? fq.steps.slice(0, 14).map(st => `${String(st?.h ?? '')}: ${String(st?.d ?? '')}`) : [])].join('\n'),
-            answer: { key, correct: result.correct === true, submitted },
-            reserve: () => reserveLineCheck(db, { accountId, env, now })
-          });
-        } catch { aiCheck = null; }
       }
 
       // ── 3. Commit ────────────────────────────────────────────────────────
@@ -1932,12 +1916,10 @@ export function createPracticeRouter(db, { transcribe = transcribeHandwriting, e
       if (resolved && !invalid && !notRead && evidence && evidence.shownReport) response.stepReport = response.stepReport ? adoptProved(response.stepReport, evidence.shownReport) : evidence.shownReport;
       // A question the marker could not judge line by line says why (`noLineReport.reason`: no-working, multiple-choice, graph-sketch, board-scheme, lines-not-readable), so the page never has to guess.
       if (resolved && !invalid && !notRead && !response.stepReport && evidence && evidence.noLineReport) response.noLineReport = evidence.noLineReport;
-      // The AI line check, folded into the DISPLAYED report only (after every mark and the scheme pay: nothing above reads it). A line the engine
-      // judged is never touched; AI lines carry `ai` and are labelled by the page. Stored with the reply, so a re-opened page cannot change.
-      if (resolved && !invalid && !notRead && aiCheck) {
-        const folded = applyAiLineCheck({ report: response.stepReport || null, result: aiCheck, working, marksFinal: { awarded: marksEarned, possible: marksPossible } });
-        if (folded) { response.stepReport = folded; delete response.noLineReport; }
-      }
+      // The mark never waits for the AI: this reply is the engine's, exactly as with the layer off. When AI feedback may follow (the layer is on for this
+      // edition, the question is not sealed, there are lines to comment on) the reply says so with one flag; the client then asks POST /:id/feedback,
+      // after the commit, off this request's path (aiLineCheck/service.js).
+      if (resolved && !invalid && !notRead && feedbackMayFollow({ env, q, reply: { resolved, invalid, workingNotRead: notRead, stepReport: response.stepReport } })) response.aiFeedbackPending = true;
       // Everything this reply adds to the account's records goes in ONE
       // statement: the immutable reply, the completion when it resolves, and —
       // for a submission that carried its picture — the receipts /recognize

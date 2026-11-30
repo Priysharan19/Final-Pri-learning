@@ -2314,6 +2314,7 @@ async function replaySubmission(p, row, q, submissionId, requestDigest, answer, 
     ...(row.serverQuestionId ? readingFloorOf(row.serverReceipt?.reading) : {}),
     // Replayed mark explanations come from the same immutable server receipt.
     ...(row.serverQuestionId && row.serverReceipt?.markRows ? { markRows: row.serverReceipt.markRows } : {}),
+    ...(row.serverQuestionId && row.serverReceipt?.aiFeedbackPending === true ? { aiFeedbackPending: true } : {}),
     ...(row.serverQuestionId && row.serverReceipt?.methodScheme?.paid === true && row.serverReceipt.methodCriteria && !['rush', 'match', 'placement'].includes(row.mode) ? { methodScheme: row.serverReceipt.methodScheme, methodCriteria: row.serverReceipt.methodCriteria } : {}),
     ...(row.serverQuestionId ? {
       ...replayMarks,
@@ -4373,9 +4374,21 @@ const routes = {
       ...(authoritative.markRows ? { markRows: authoritative.markRows } : {}),
       // A scheme-paid reply's criteria table, as the server sent it: shown only for an approved scheme at its digest, and only when it adds up (components/criteriaTableModel.js).
       ...(authoritative.methodScheme?.paid === true && authoritative.methodCriteria && !['rush', 'match', 'placement'].includes(row.mode) ? { methodScheme: authoritative.methodScheme, methodCriteria: authoritative.methodCriteria } : {}),
+      // AI feedback may follow (server/platform/aiLineCheck/service.js): the client asks for it after the page is shown
+      ...(authoritative.aiFeedbackPending === true ? { aiFeedbackPending: true } : {}),
       syncQueued: true,
       ...(submissionId ? { submissionId } : {})
     };
+  },
+
+  // The AI line check's follow-up: the marked page is already shown; this asks for the AI's comments, note and fix steps for the attempt. A refusal or a
+  // failure is `{ status: 'none' }` (the page the student has stays as it is); nothing here writes a mark or a local record.
+  'POST /practice/:id/feedback': async (body, params) => {
+    const p = await requireProfile();
+    const row = await get('questions', params.id);
+    if (!row || row.pid !== p.id || !row.serverQuestionId) return { status: 'none' };
+    try { const r = await viaServer(() => cloud.practiceFeedback(row.serverQuestionId)); return r && r.status === 'ready' && r.stepReport ? { status: 'ready', stepReport: r.stepReport } : { status: 'none' }; }
+    catch { return { status: 'none' }; }
   },
 
   'POST /practice/:id/reveal': async (body, params) => {

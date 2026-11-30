@@ -42,7 +42,7 @@ const WEIGHTS = {
   // measured locally (26 Nov 2026): the annotation-coverage gate marks every Years 11-12 generator form and every bank part twice, about 25 s
   'test:annotation:coverage': 30,
   // measured locally (27 Nov 2026): the AI line check suites (a fake provider; unit 3.3 s, over HTTP 1.1 s, page model 0.1 s), about 6 s with start-up
-  'test:ai:line:check': 6
+  'test:ai:line:check': 30
 };
 const DEFAULT_WEIGHT = 3;
 

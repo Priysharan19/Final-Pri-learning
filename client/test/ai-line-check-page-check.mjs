@@ -119,5 +119,33 @@ ok(!/[—–]/.test(jsx.split('\n').filter(l => /ai|doubt/i.test(l)).join('\n'))
   ok(!/[—–]/.test(copy2.replace(/−/g, '-')), 'no em or en dash in the new copy');
 }
 
+// ── polish (review of 1 December 2026): every line ends with a verdict and a reason; no generic phrase beside an AI page; attribution of mark sentences ──
+{
+  const mk = lines => { const rep = { ...view, lines, aiFeedback: { label: TEXT.aiFeedbackLabel, note: 'You set it out step by step.', markJustification: [{ criterion: 0, sentence: 'The engine template.', source: 'engine' }, { criterion: 1, sentence: 'The AI wording.', source: 'ai' }], fixSteps: null, fixFallback: false } };
+    const m = buildAnnotatedWorking({ lines: PAGE, stepReport: rep, receipt: { awarded: 1, possible: 1 }, page: true }); const pg = buildMarkedPage({ model: m, markReady: true }); return { pg, marks: buildTeacherMarks({ page: pg }), a: buildAssessment({ page: pg, table: null, attempt: 1 }) }; };
+  const lines2 = view.lines.map((l, i) => (i === 0 ? { ...l, aiComment: { comment: 'Restates the question.', v: 1 } } : i === 7 ? { ...l, aiComment: { comment: 'Uses the point given in the question.', v: 1 } } : l));
+  const r2 = mk(lines2);
+  const c1 = r2.marks.find(m => m.n === 1), c8 = r2.marks.find(m => m.n === 8);
+  ok(c1 && c1.kind === 'comment' && c1.aiExplain === 'Restates the question.' && c1.sayAi === true, 'a restated question gets a comment mark with the AI\'s words (it had none)');
+  ok(c8 && c8.kind === 'comment' && /Uses the point given in the question/.test(c8.phrase), 'a stated condition ("At x = -1:") gets its comment');
+  ok(/Explained by AI/.test(detailFor(c1).lines.flat().map(x => x.v).join(' ')) && listWords(c1).head === 'Restates the question.' && /^Line 1: Explained by AI/.test(markLabel(c1)), 'its popover, list and screen-reader label say it is AI-written');
+  // an engine tick the AI gave no accepted comment: never "True as written" beside an AI page
+  const bare = r2.marks.find(m => m.n === 7);
+  ok(bare && bare.kind === 'right' && bare.sayAi === false && bare.phrase !== 'True as written' && !/true as written/i.test(String(bare.phrase)), `an engine tick with no accepted AI comment does not read "True as written" on an AI page (${bare?.phrase})`);
+  const plain = buildTeacherMarks({ page: off.page }).find(m => m.cls === 'trueAsWritten');
+  ok(!plain || plain.phrase === 'True as written', 'with the layer off the page is exactly today\'s');
+  // lines after the first cross: the engine's label kept, the AI's comment added
+  const crossed = { ...base, lines: base.lines.map((l, i) => (i === 5 ? { ...l, status: 'break', state: 'wrong', diagnosis: { message: 'This line is not equal to the line above.' } } : i === 6 ? { ...l, status: 'note', state: 'unverified', followsFromError: true, followsFrom: 6, aiComment: { comment: 'Follows correctly from the slip on line 6.', v: 1 } } : l)), firstBreak: 5 };
+  const mC = buildAnnotatedWorking({ lines: PAGE, stepReport: crossed, receipt: { awarded: 0, possible: 1 }, page: true });
+  const pC = buildMarkedPage({ model: mC, markReady: true });
+  const mc = buildTeacherMarks({ page: pC }).find(m => m.n === 7);
+  ok(mc && mc.kind === 'comment' && /^Follows from the error on line 6: Follows correctly/.test(mc.phrase) && mc.engineLabel === 'Follows from the error on line 6', `a line after the first cross shows the engine's label and the AI's comment (${mc?.phrase})`);
+  // attribution: an AI-worded mark sentence is marked as AI-written, an engine template is not
+  ok(r2.a.feedback.justification[0].ai === false && r2.a.feedback.justification[1].ai === true, 'mark sentences carry their source: the AI\'s are marked, the engine\'s templates are not');
+  const jsx3 = readFileSync(new URL('../src/components/TeacherMarks.jsx', import.meta.url), 'utf8');
+  ok(/data-mp-just-source/.test(jsx3) && /className=\{j\.ai \? 'is-aiwords'/.test(jsx3), 'the component draws the AI-worded sentences in the AI colour');
+  ok(/data-mp-ai-loading/.test(jsx3) && TEXT.aiLoading === 'AI feedback is being written.', 'the examiner panel has a quiet "AI feedback is being written" line while feedback is loading');
+}
+
 if (failures.length) { console.error(failures.join('\n')); console.error(`AI LINE CHECK PAGE: FAIL (${failures.length})`); process.exit(1); }
 console.log(`AI LINE CHECK PAGE: PASS — ${pass} checks`);

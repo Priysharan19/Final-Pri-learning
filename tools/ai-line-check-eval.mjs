@@ -318,6 +318,32 @@ if (typeof flag('refix') === 'string') {
   process.exit(0);
 }
 
+
+// ── the new sentence guard applied to STORED answers (no provider call) ──
+if (typeof flag('rescore-wide') === 'string') {
+  const FB = await import('../server/platform/aiLineCheck/feedback.js');
+  const dir = flag('rescore-wide');
+  const recs = JSON.parse(fs.readFileSync(path.join(dir, 'wide-pages.json'), 'utf8'));
+  const sentencesOf = t => String(t ?? '').replace(/\s+/g, ' ').trim().split(/(?<=[.!?])\s+(?=[A-Z0-9(])/).map(x => x.trim()).filter(Boolean);
+  const out = [];
+  for (const r of recs) {
+    const pg = pages.find(p => p.id === r.id);
+    if (!pg || !r.result) continue;
+    const e = pg.engine;
+    const breakAt = (e.report?.lines || []).findIndex(l => l?.status === 'break');
+    const doubt = (r.result.lines || []).filter(x => x.kind === 'ai-doubt').map(x => x.index + 1);
+    const prompt = pg.q.prompt;
+    const now = FB.cleanNote({ note: r.rawNote, lines: pg.lines, report: e.report, prompt, reference: r.reference, marks: r.marks, firstBreakLine: breakAt >= 0 ? breakAt + 1 : null, doubtLines: doubt });
+    const before = r.result.feedback.note || '';
+    if (process.env.EVAL_DEBUG && r.id === process.env.EVAL_DEBUG) { const ck = FB.checkerFor({ lines: pg.lines, report: e.report, prompt, reference: r.reference }); console.log('DEBUG quotable has 3=-1:', ck.quoted('3 = -1'), JSON.stringify((e.report?.lines || []).map(l => l.note).filter(Boolean)).slice(0, 600)); }
+    out.push({ id: r.id, raw: sentencesOf(r.rawNote), before: sentencesOf(before), after: sentencesOf(now || '') });
+  }
+  fs.writeFileSync(path.join(dir, 'rescore-wide.json'), JSON.stringify(out, null, 1));
+  const sum = f => out.reduce((n, o) => n + f(o), 0);
+  console.log(`pages ${out.length}; raw sentences ${sum(o => o.raw.length)}; kept before ${sum(o => o.before.length)}; kept after ${sum(o => o.after.length)}; dropped by the new guard ${sum(o => o.before.filter(x => !o.after.includes(x)).length)}`);
+  process.exit(0);
+}
+
 // ── the whole structure on a wide sample (1 Dec 2026, second extension) ─────────
 // --wide wrong:57,true:15,miss:10   pages with an engine CROSS and a wrong final answer (fix steps), true pages, planted pages the engine missed; plus the owner's page
 // --alt <n>                         valid ALTERNATIVE methods: the model writes a correct solution by a different method; the layer then checks it (false alarms)
@@ -334,6 +360,7 @@ if (SPEC || ALT) {
     const wrongCross = synth.filter(p => p.wrongLines.length && crossed(p));
     const missed = synth.filter(p => p.wrongLines.length && !crossed(p) && p.open.includes(p.wrongLines[0]));
     const trues = synth.filter(p => p.version === 'true');
+    if (typeof flag('ids') === 'string') jobs.push(...flag('ids').split(',').map(id => pages.find(p => p.id === id)).filter(Boolean).map(pg => ({ pg, mode: 'wrong' })));
     jobs.push(...pages.filter(p => p.id === 'owner:product-rule').map(pg => ({ pg, mode: 'owner' })));
     jobs.push(...pick(wrongCross, SPEC.wrong ?? 0).map(pg => ({ pg, mode: 'wrong' })), ...pick(trues, SPEC.true ?? 0).map(pg => ({ pg, mode: 'true' })), ...pick(missed, SPEC.miss ?? 0).map(pg => ({ pg, mode: 'miss' })));
   }

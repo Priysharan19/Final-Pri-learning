@@ -23,8 +23,10 @@ export function TickMark({ kind, index = 0 }) {
         : kind === 'ai'
           // the AI tick: the same stroke, drawn dotted, so it can never be taken for an engine tick
           ? <path d={TICK_PATH} pathLength="1" />
-          : kind === 'doubt'
-            ? <circle cx="13" cy="12" r="8" />
+          : kind === 'comment'
+            ? <path d="M8 12 H18" pathLength="1" />
+            : kind === 'doubt'
+              ? <circle cx="13" cy="12" r="8" />
             : <><path d={CROSS_A} pathLength="1" /><path d={CROSS_B} pathLength="1" className="b" /></>}
     </svg>
   );
@@ -140,7 +142,7 @@ export function TeacherSheet({ kind, view, page, marks, selected, pick, onKey, m
                 const style = onPage ? { left: `${(p.x / dim.w) * 100}%`, top: `${(p.y / dim.h) * 100}%`, '--sz': `${p.size}px` } : { top: `${(p.y / dim.h) * 100}%`, '--sz': `${p.size}px` };
                 return (
                   <button key={m.n} type="button" className={`mp-marker mp-t-tick is-${m.kind}${onPage ? '' : ' in-gutter'}${selected === m.n ? ' is-active' : ''}${p.num ? '' : ' is-small'}`}
-                    data-mp-box={m.n} data-mp-status={m.kind === 'right' ? 'checked' : m.kind === 'ai' ? 'ai-checked' : m.kind === 'doubt' ? 'ai-doubt' : 'first-error'} data-mp-where={p.where} data-mp-placement={p.placement}
+                    data-mp-box={m.n} data-mp-status={m.kind === 'right' ? 'checked' : m.kind === 'ai' ? 'ai-checked' : m.kind === 'doubt' ? 'ai-doubt' : m.kind === 'comment' ? 'comment' : 'first-error'} data-mp-where={p.where} data-mp-placement={p.placement}
                     data-mp-class={m.cls || undefined} data-mp-phrase={m.phrase || undefined} aria-label={markLabel(m)} aria-pressed={selected === m.n} tabIndex={selected === m.n ? 0 : -1} aria-describedby={open?.n === m.n ? `${uid}-pop` : undefined}
                     style={style} onClick={() => { pick(m.n, false); setOpen(o => (o?.n === m.n && o.via === 'tap' ? null : { n: m.n, via: 'tap' })); }}
                     onMouseEnter={() => setOpen(o => (o?.via === 'tap' ? o : { n: m.n, via: 'hover' }))} onMouseLeave={() => setOpen(o => (o?.n === m.n && o.via === 'hover' ? null : o))}
@@ -261,7 +263,7 @@ export function ViewToggle({ view, setView }) {
 }
 
 /** The examiner's workspace: the server's marks, one row per real criterion, then the footer. Rows and the page trace each other. */
-export function Assessment({ model, rowFocus, setRowFocus, tracedRows, examinerNote = null, children = null }) {
+export function Assessment({ model, rowFocus, setRowFocus, tracedRows, examinerNote = null, aiPending = false, children = null }) {
   if (!model) return null;
   const { mark, state, rows } = model;
   return (
@@ -296,10 +298,11 @@ export function Assessment({ model, rowFocus, setRowFocus, tracedRows, examinerN
       )}
       <p className="mp-t-foot" data-mp-foot>{model.footer}</p>
       {model.aiNote && <p className="mp-t-ainote" data-mp-ai-note>{model.aiNote}</p>}
+      {aiPending && <p className="mp-t-ailoading" data-mp-ai-loading role="status">{TEXT.aiLoading}</p>}
       {(examinerNote || model.feedback?.note) && <div className="mp-t-note" data-mp-examiner-note><h4 className="mp-t-caps mp-t-h">{TEXT.note}</h4><p>{examinerNote || model.feedback.note}</p></div>}
       {model.feedback && model.feedback.justification.length > 0 && (
         <div className="mp-t-just" data-mp-mark-justification><h4 className="mp-t-caps mp-t-h">{TEXT.markJustification}</h4>
-          <ol>{model.feedback.justification.map(j => <li key={j.n}><span className="mp-t-ord" aria-hidden="true">{String(j.n).padStart(2, '0')}</span> {j.sentence}</li>)}</ol></div>
+          <ol>{model.feedback.justification.map(j => <li key={j.n} className={j.ai ? 'is-aiwords' : undefined} data-mp-just-source={j.ai ? 'ai' : 'engine'}><span className="mp-t-ord" aria-hidden="true">{String(j.n).padStart(2, '0')}</span> {j.sentence}</li>)}</ol></div>
       )}
       {model.feedback && (model.feedback.steps || model.feedback.fallback) && (
         <div className="mp-t-fix" data-mp-how-to-fix><h4 className="mp-t-caps mp-t-h">{TEXT.howToFix}</h4>

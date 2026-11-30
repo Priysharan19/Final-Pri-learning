@@ -148,7 +148,7 @@ function Sheet({ source, geometry, page, selected, pick, onKey, markersRef, t, c
  * source: { kind: 'ink', strokes } or { kind: 'photo', src, lines } where `lines` are the judged
  * lines in order (each may carry the reader's normalised `box`). The geometry is worked out here.
  */
-export default function MarkedPage({ teacherMarks = EDITION === 'prithagoras', examinerNote = null, input, source, texOf = s => s, markReady = true, scoreShown = false, criteria = null, stepMarks = false, approved, reading = null, onCorrect = null, howRead = '' }) {
+export default function MarkedPage({ teacherMarks = EDITION === 'prithagoras', examinerNote = null, input, source, texOf = s => s, markReady = true, scoreShown = false, criteria = null, stepMarks = false, approved, reading = null, onCorrect = null, howRead = '', aiPending = false }) {
   const t = useT();
   const { language } = useLanguage();
   // The engine's own commentary from its structured facts (engine/lineCommentary.js): null keeps the engine's sentence as it was.
@@ -377,7 +377,7 @@ export default function MarkedPage({ teacherMarks = EDITION === 'prithagoras', e
           </details>
         </figure>
         <div className="mp-panel" hidden={tm && view === 'original'}>
-          {tm && <T.Assessment model={assessment} rowFocus={rowFocus} setRowFocus={setRowFocus} tracedRows={tracedRows} examinerNote={examinerNote} />}
+          {tm && <T.Assessment model={assessment} rowFocus={rowFocus} setRowFocus={setRowFocus} tracedRows={tracedRows} examinerNote={examinerNote} aiPending={aiPending} />}
           {tm && view === 'detailed' && <T.StepChips rows={rows} rowFocus={rowFocus} setRowFocus={setRowFocus} />}
           <div className="mp-live" aria-live="polite" aria-atomic="false" hidden={tm && view !== 'detailed'}>{detail()}</div>
           {/* The screen-reader list of every line, in order; sighted navigation is the markers and the stepper. */}

@@ -131,6 +131,8 @@ export const TEXT = Object.freeze({
   aiWhat: 'AI-checked: the engine could not check this line, so an AI model read it. It is not verified by Pri\u2019s engine, and it never changes your marks.',
   aiMarks: 'Marks are set only by Pri\u2019s engine.',
   aiPurple: 'Words in purple beside a line were written by AI.',
+  aiLoading: 'AI feedback is being written.',
+  followsPrefix: 'Follows from the slip',
   aiCorrection: 'The AI suggests:',
   aiFeedbackLabel: 'Feedback written by AI. Marks are set by Pri\u2019s engine.',
   aiExplained: 'Explained by AI:',
@@ -228,7 +230,13 @@ export function buildTeacherMarks({ page, table = null } = {}) {
     const at = Math.max(...row.lines);
     paidAt.set(at, (paidAt.get(at) || 0) + row.marks);
   }
-  return page.lines.filter(l => ['checked', 'first-error', 'ai-checked', 'ai-doubt'].includes(l.status)).map(l => {
+  const withAi = page.lines.some(l => l.card?.ai || l.card?.aiExplain) || !!page.aiFeedback;
+  return page.lines.filter(l => ['checked', 'first-error', 'ai-checked', 'ai-doubt'].includes(l.status) || (l.card?.aiExplain && !['unread'].includes(l.status))).map(l => {
+    // a line the engine did not judge (after the first cross, a restated question, a stated condition) that the AI commented on: a quiet comment mark, the engine's own label kept
+    if (!['checked', 'first-error', 'ai-checked', 'ai-doubt'].includes(l.status)) {
+      const follows = l.card.followsFromError ? (Number.isInteger(l.card.followsFromError) ? TEXT.followsFrom(l.card.followsFromError) : TEXT.followsFromGeneric) : null;
+      return { n: l.n, kind: 'comment', cls: null, sayAi: true, phrase: clipWords(follows ? `${follows}: ${l.card.aiExplain}` : l.card.aiExplain, 90), classPhrase: null, explain: null, reason: null, reasonRaw: null, corrected: null, aiExplain: l.card.aiExplain, engineLabel: follows, paid: null, box: l.box || null };
+    }
     const paid = paidAt.has(l.n) ? { marks: paidAt.get(l.n), text: `${paidAt.get(l.n)}/${paidAt.get(l.n)}` } : null;
     // An AI line is a comment, not a verdict: its own kind, its own words, never a class, never a margin mark.
     if (l.status === 'ai-checked' || l.status === 'ai-doubt') {
@@ -243,7 +251,7 @@ export function buildTeacherMarks({ page, table = null } = {}) {
     // (written in purple, as AI-written); the generic class phrase only when neither exists. "True as written" never stands beside an accepted explanation.
     const sayAi = right && !ex && !!l.card.aiExplain;
     return {
-      n: l.n, kind: right ? 'right' : 'wrong', cls, sayAi, phrase: right ? (ex ? ex.short : sayAi ? clipWords(l.card.aiExplain, 90) : phraseOf(cls)) : reasonOf(l.card), classPhrase: right ? phraseOf(cls) : null, explain: ex,
+      n: l.n, kind: right ? 'right' : 'wrong', cls, sayAi, phrase: right ? (ex ? ex.short : sayAi ? clipWords(l.card.aiExplain, 90) : (withAi && cls === 'trueAsWritten' ? null : phraseOf(cls))) : reasonOf(l.card), classPhrase: right ? phraseOf(cls) : null, explain: ex,
       reason: right ? null : reasonOf(l.card), reasonRaw: right ? null : (reasonRaw(l.card) || null), corrected: right ? null : (l.card.corrected || null),
       paid, aiExplain: l.card.aiExplain || null,
       box: l.box || null
@@ -432,12 +440,13 @@ export function buildAssessment({ page, table = null, attempt = null } = {}) {
   const footer = [`${corrections} correction${s(corrections)}`, ...(aiChecked ? [`${aiChecked} AI-checked`] : []), ...(aiDoubt ? [`${aiDoubt} AI doubt${s(aiDoubt)}`] : []), ...(rows.length ? [`${satisfied} criteri${satisfied === 1 ? 'on' : 'a'} satisfied`] : [])].join(' · ');
   const fb = page.aiFeedback || null;
   const anyExplain = page.lines.some(l => l.card?.aiExplain);
-  const feedback = fb || anyExplain ? { label: TEXT.aiFeedbackLabel, note: fb?.note || null, justification: (fb?.justification || []).map(j => ({ n: j.criterion + 1, sentence: j.sentence })), steps: fb?.steps || null, fallback: !!fb?.fallback } : null;
+  const feedback = fb || anyExplain ? { label: TEXT.aiFeedbackLabel, note: fb?.note || null, justification: (fb?.justification || []).map(j => ({ n: j.criterion + 1, sentence: j.sentence, ai: j.source === 'ai' })), steps: fb?.steps || null, fallback: !!fb?.fallback } : null;
   return { feedback, attempt: Number.isInteger(attempt) && attempt >= 1 ? attempt : 1, mark, state, rows, footer, corrections, satisfied, aiChecked, aiDoubt, aiNote: aiChecked || aiDoubt || anyExplain ? `${aiChecked || aiDoubt ? `${TEXT.aiWhat} ` : ''}${TEXT.aiPurple} ${TEXT.aiMarks}` : null };
 }
 
 /** What a screen reader hears for a mark: "Line 4: correct. Correct differentiation." */
-export const markLabel = m => (m.kind === 'ai' ? `Line ${m.n}: checked by AI, not verified by the engine. ${m.aiComment || ''}`.trim()
+export const markLabel = m => (m.kind === 'comment' ? `Line ${m.n}: ${m.engineLabel ? `${m.engineLabel}. ` : ''}Explained by AI: ${m.aiExplain}`
+  : m.kind === 'ai' ? `Line ${m.n}: checked by AI, not verified by the engine. ${m.aiComment || ''}`.trim()
   : m.kind === 'doubt' ? `Line ${m.n}: AI doubt, advisory only. ${m.aiComment || ''}`.trim()
   : m.kind === 'right'
   ? `Line ${m.n}: correct.${m.phrase ? ` ${m.phrase}.` : ''}${m.paid ? ` ${m.paid.text} mark.` : ''}`
@@ -446,7 +455,7 @@ export const markBoxLabel = m => `Line ${m.n}: ${m.paid.marks} ${m.paid.marks ==
 export const figureLabel = mark => `${mark.awarded} of ${mark.possible} marks`;
 export const stepMarkText = r => `${r.awarded ? r.marks : 0}/${r.marks} ${r.marks === 1 ? 'mark' : 'marks'}.`;
 /** One entry of the Detailed feedback list: the words, the corrected line the engine gave, the mark. */
-export const listWords = m => (m.kind === 'ai' || m.kind === 'doubt' ? {
+export const listWords = m => (m.kind === 'comment' ? { head: m.engineLabel ? `${m.engineLabel}: ${m.aiExplain}` : m.aiExplain, tail: null, corrected: null, aiExplain: null, mark: null } : m.kind === 'ai' || m.kind === 'doubt' ? {
   head: m.kind === 'ai' ? `${TEXT.aiChecked}: ${m.aiComment || ''}`.trim() : `${TEXT.aiDoubtLead} ${m.aiComment || ''}`.trim(),
   tail: null, corrected: m.aiCorrected ? `${TEXT.aiCorrection} ${m.aiCorrected}` : null, mark: null
 } : {
@@ -566,6 +575,7 @@ function piecesSentence(cls, how, fact) {
  * @returns {{ title, lines: {t,v}[][], mark: string|null }}
  */
 export function detailFor(m, card = null) {
+  if (m.kind === 'comment') return { title: `Line ${m.n}`, lines: [...(m.engineLabel ? [[T(m.engineLabel)]] : []), [T(`${TEXT.aiExplained} ${m.aiExplain}`)]], mark: null };
   if (m.kind === 'ai' || m.kind === 'doubt') {
     const said = m.aiComment || '';
     const lines = [[m.kind === 'ai' ? T(`${TEXT.aiChecked}: ${said}`) : T(`${TEXT.aiDoubtLead} ${said}`)]];

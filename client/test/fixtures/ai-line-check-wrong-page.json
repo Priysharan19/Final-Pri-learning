@@ -29,7 +29,11 @@
      "step": 1,
      "heading": "Synthetic division by x = r"
     },
-    "tickClass": "true-as-written"
+    "tickClass": "true-as-written",
+    "aiComment": {
+     "comment": "Uses r=-5 for the divisor x+5.",
+     "v": 1
+    }
    },
    {
     "text": "p=1-5=-3",
@@ -58,7 +62,7 @@
     },
     "state": "wrong",
     "aiComment": {
-     "comment": "This evaluates 1-5 as -3, an arithmetic error when subtracting 5 from 1.",
+     "comment": "The subtraction is wrong: 1-5 is not -3. This shows an arithmetic error in finding p.",
      "v": 1
     }
    },
@@ -74,14 +78,22 @@
     "status": "note",
     "note": "Follows from the earlier slip.",
     "unverified": true,
-    "state": "unverified"
+    "state": "unverified",
+    "aiComment": {
+     "comment": "This correctly uses q=28: -5(28)=-140, so -9-140=-149.",
+     "v": 1
+    }
    },
    {
     "text": "Therefore -149",
     "status": "note",
     "note": "Follows from the earlier slip.",
     "unverified": true,
-    "state": "unverified"
+    "state": "unverified",
+    "aiComment": {
+     "comment": "States the remainder obtained in the preceding line.",
+     "v": 1
+    }
    }
   ],
   "firstBreak": 2,
@@ -136,11 +148,11 @@
    "engineProved": 0,
    "aiChecked": 0,
    "aiDoubt": 0,
-   "explained": 1
+   "explained": 4
   },
   "aiFeedback": {
    "label": "Feedback written by AI. Marks are set by Pri’s engine.",
-   "note": "You identified r=-5 for division by x+5. The first error is on line 3: 1-5 was evaluated as -3, showing an arithmetic slip when subtracting 5 from 1; the corrected line is p=1-5=-4. Check each subtraction before using its result in the next synthetic-division entry.",
+   "note": "You identified r=-5 from the divisor x+5. On line 3, 1-5 was evaluated as -3 instead of -4; this is an arithmetic subtraction error. The later q and R calculations use 28 and give -149, but they do not follow from p=-3. Check each subtraction before carrying its value into the next synthetic-division step.",
    "markJustification": [
     {
      "criterion": 0,

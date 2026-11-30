@@ -95,3 +95,9 @@ export function parseFull(text, { asked, lines }) {
   const fixSteps = (Array.isArray(parsed.fix_steps) ? parsed.fix_steps : []).slice(0, MAX_FIX_STEPS).filter(t => typeof t === 'string' && t.length <= 160 && t.trim());
   return { lines: out, note, markJustification, fixSteps };
 }
+
+/** The response schema for a request that asks about exactly `n` lines: one item for each, no more, no fewer (the model may not skip a line). */
+export function responseSchemaFor(n) {
+  const count = Math.max(0, Math.min(MAX_LINES, Number(n) || 0));
+  return { ...RESPONSE_SCHEMA, properties: { ...RESPONSE_SCHEMA.properties, lines: { ...RESPONSE_SCHEMA.properties.lines, minItems: count, maxItems: count } } };
+}

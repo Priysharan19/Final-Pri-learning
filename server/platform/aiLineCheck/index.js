@@ -26,13 +26,14 @@ import { publicDescription } from '../lineInterpreter/givens.js';
 import { ruleInterpretation } from '../lineInterpreter/rules.js';
 import { verifyLines } from '../lineInterpreter/verifier.js';
 import { parseFull, MAX_LINES } from './schema.js';
-import { cleanNote, cleanMarkJustification, markJustificationOf, explainEngineLines, verifiedFixSteps, engineFact, LABEL } from './feedback.js';
+import { cleanNote, cleanMarkJustification, markJustificationOf, explainEngineLines, verifiedFixSteps, engineFact, checkerFor, LABEL } from './feedback.js';
 import { buildRequest, LAYER_VERSION } from './request.js';
-import { commentFor } from './sanitise.js';
-import { engineCheckLine, endValueOf, correctionHolds } from './veto.js';
+import { commentFor, sanitiseComment } from './sanitise.js';
+import { engineCheckLine, endValueOf, correctionHolds, lineIsComputable } from './veto.js';
 
 export { LAYER_VERSION };
-const DEFAULT_TIMEOUT_MS = 25_000;
+// The whole structure (comments on every line, the note, mark sentences, fix steps) takes the model 5 to 25 s; the follow-up request is off the submit's path, so it may wait.
+const DEFAULT_TIMEOUT_MS = 45_000;
 const EFFORTS = ['none', 'minimal', 'low', 'medium'];
 const CACHE_MAX = 400;
 const CACHE_TTL_MS = 24 * 60 * 60 * 1000;
@@ -185,7 +186,7 @@ const numeric = v => (v === null || v === undefined || v === '' ? null : Number.
  * Turn what the model said into what may be shown: engine ticks, AI-checked lines, AI-doubt lines. Pure given its inputs (the model's parsed
  * items included): the same inputs always give the same lines.
  */
-export function decide({ question, lines, report, parsed, open, reference, answer }) {
+export function decide({ question, lines, report, parsed, open, reference, answer, checker = checkerFor({ lines, report, prompt: String(question?.prompt ?? ''), reference }) }) {
   const prompt = String(question?.prompt ?? '');
   const probe = verifierProbe(question, lines, parsed, answer?.key ?? null);
   const submitted = numeric(answer?.submitted);
@@ -194,7 +195,7 @@ export function decide({ question, lines, report, parsed, open, reference, answe
     const p = parsed.get(i);
     if (!p || p.verdict === 'cannot_tell') continue;
     const above = lines.slice(0, i);
-    const veto = engineCheckLine(lines[i], { above, prompt });
+    const veto = engineCheckLine(lines[i], { above, prompt, reference, key: answer?.key ?? null, isLast: i === lines.length - 1 });
     const v = probe[i];
     const keyRefutes = answer?.correct === false && submitted !== null && (() => { const e = endValueOf(lines[i]); return e !== null && Math.abs(e - submitted) <= 1e-9 * Math.max(1, Math.abs(e)); })();
     const refuted = !!veto.refuted || v?.verdict === 'first-break' || keyRefutes;
@@ -206,9 +207,16 @@ export function decide({ question, lines, report, parsed, open, reference, answe
     }
     if (proved && refuted) continue;          // the engine contradicts itself: say nothing
     if (proved) { out.push({ index: i, kind: 'engine-proved', ...proved }); continue; }
-    const ctx = { line: lines[i], above: lines[i - 1] ?? '', prompt, solution: reference, lineCount: lines.length };
+    const ctx = { line: lines[i], above: lines[i - 1] ?? '', prompt, solution: reference, lineCount: lines.length, verify: checker ? t => checker.check(t, { upTo: i }) : undefined };
     if (p.verdict === 'correct') {
       if (refuted) continue;                  // the engine refutes the model's "correct": the line stays as the engine sees it
+      // a line with an equation the engine can read but could not decide is not ticked on the model's word alone: its restated claim must cover it and must not be refuted
+      if (/=/.test(lines[i]) && lineIsComputable(lines[i]) && (!p.claim || p.claim.kind === 'unparseable' || p.claim.kind === 'prose' || v?.verdict === 'first-break')) {
+        // no tick, but the line still gets its sentence (display only, no verdict) when the model's words pass every guard
+        const said = sanitiseComment(p.comment, { line: lines[i], above: lines[i - 1] ?? '', prompt, solution: reference, lineCount: lines.length, verify: checker ? t => checker.check(t, { upTo: i }) : undefined });
+        if (said && v?.verdict !== 'first-break') out.push({ index: i, kind: 'engine-explain', comment: said });
+        continue;
+      }
       const c = commentFor('correct', p.comment, ctx);
       out.push({ index: i, kind: 'ai-checked', comment: c.text, generic: c.generic });
     } else if (p.verdict === 'incorrect') {
@@ -246,7 +254,9 @@ export async function runAiLineCheck({ question, questionId = null, working, rep
   // The lines the engine DECIDED, up to and including its first cross: the model puts the engine's verdict into specific words (verdict unchanged).
   const reportLines = Array.isArray(report?.lines) && report.lines.length === lines.length ? report.lines : [];
   const breakAt = reportLines.findIndex(l => l?.status === 'break');
-  const explain = reportLines.flatMap((l, i) => ((l?.status === 'ok' || l?.status === 'break') && (breakAt < 0 || i <= breakAt) ? [i] : []));
+  // Every other line gets a comment too (an engine tick or cross, a line after the first cross, a restated question, a stated condition): what the line did, or
+  // whether it follows from the earlier slip. The verdict on such a line stays the engine's; the model's words are display only.
+  const explain = lines.flatMap((_, i) => (i < MAX_LINES && !open.includes(i) && reportLines[i]?.state !== 'unread' ? [i] : []));
   if (!open.length && !explain.length) return null;
   // No question id, no cache: a page is never matched to a result by its text alone.
   const key = questionId ? cacheKey(questionId, lines, question?.prompt ?? '') : null;
@@ -276,11 +286,12 @@ export async function runAiLineCheck({ question, questionId = null, working, rep
   }
   const full = parseFull(result.text, { asked: [...open, ...explain], lines });
   const prompt = String(question?.prompt ?? '');
-  const items = decide({ question, lines, report, parsed: full.lines, open, reference, answer });
-  const explained = explainEngineLines({ parsed: full.lines, indices: explain, lines, report, prompt, reference });
+  const checker = checkerFor({ lines, report, prompt, reference, rows: marks?.rows });
+  const items = decide({ question, lines, report, parsed: full.lines, open, reference, answer, checker });
+  const explained = explainEngineLines({ parsed: full.lines, indices: explain, lines, report, prompt, reference, checker });
   const doubtLines = items.filter(x => x.kind === 'ai-doubt').map(x => x.index + 1);
-  const note = cleanNote({ note: full.note, lines, report, prompt, reference, marks, firstBreakLine: breakAt >= 0 ? breakAt + 1 : null, doubtLines });
-  const justification = markJustificationOf({ aiKept: cleanMarkJustification({ items: full.markJustification, rows: marks?.rows, lines, report, prompt, reference, marks }), rows: marks?.rows, marks });
+  const note = cleanNote({ note: full.note, lines, report, prompt, reference, marks, firstBreakLine: breakAt >= 0 ? breakAt + 1 : null, doubtLines, checker });
+  const justification = markJustificationOf({ aiKept: cleanMarkJustification({ items: full.markJustification, rows: marks?.rows, lines, report, prompt, reference, marks, checker }), rows: marks?.rows, marks });
   const wrong = answer && answer.correct === false && breakAt >= 0;
   const fix = wrong ? verifiedFixSteps({ steps: full.fixSteps, lines, wrongIndex: breakAt, prompt, key: answer?.key ?? null }) : null;
   const feedback = { label: LABEL, note, markJustification: justification, fixSteps: fix, fixFallback: !!wrong && !fix, marksBasis: marks ? { awarded: marks.awarded, possible: marks.possible } : null };
@@ -312,7 +323,7 @@ export function applyAiLineCheck({ report, result, working, marksFinal = null })
     const own = base ? base[i] : null;
     const x = byIndex.get(i);
     // the model's words for a line the engine decided: the engine's own line, unchanged, plus the comment
-    if (x && x.kind === 'engine-explain' && decided(own)) return { ...own, aiComment: { comment: x.comment, v: 1 } };
+    if (x && x.kind === 'engine-explain' && own) return { ...own, aiComment: { comment: x.comment, v: 1 } };
     if (!x || decided(own)) return own || { text, status: 'note', unverified: true, state: 'unverified', note: NOTE_FALLBACK };
     if (x.kind === 'engine-proved') {
       return { ...(own || {}), text, status: 'ok', state: 'verified', unverified: undefined, note: x.sentence, valueChain: { rule: x.rule }, explain: { short: x.short, sentence: x.sentence }, fromAiLayer: true };

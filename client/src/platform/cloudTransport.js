@@ -723,6 +723,8 @@ export const cloud = Object.freeze({
   // reads it only if its picture is the frozen one, and bounds how often.
   resolveExamHandwriting: (examId, body, timeoutMs = 60000) => cloudRequest('/v1/exams/' + pathId(examId, 'exam id') + '/handwriting', { method: 'POST', body, timeoutMs }),
   repeatPractice: questionId => cloudRequest('/v1/practice/' + pathId(questionId, 'question id') + '/repeat', { method: 'POST', body: {} }),
+  // The AI line check's follow-up (server/platform/aiLineCheck/service.js): asked after the marked page is already on screen; 404 when there is none.
+  practiceFeedback: questionId => cloudRequest('/v1/practice/' + pathId(questionId, 'question id') + '/feedback', { method: 'POST', body: {} }),
   revealPractice: questionId => cloudRequest('/v1/practice/' + pathId(questionId, 'question id') + '/reveal', { method: 'POST', body: {} }),
   // A worked-solution question (answerType 'manual', Prithagoras): nothing marks it, so this is not a reveal. The server sends his steps and criteria,
   // and a note on the student's own lines; it records the question as seen and nothing else.
