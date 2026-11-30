@@ -38,6 +38,20 @@ const mark = (p, lines) => {
 };
 const crossed = rows => rows.map((l, i) => (l?.status === 'break' ? i : -1)).filter(i => i >= 0);
 
+
+// the authored lines of a generated question, read as the coverage tool reads a span that the engine reads on its own (degree signs kept)
+const SPAN = /\$([^$]+)\$/g;
+function authored(q) {
+  const lines = [];
+  for (const st of q.steps || []) for (const m of String(st?.d ?? '').matchAll(SPAN)) for (const part of m[1].split(/\\(?:Rightarrow|Longrightarrow|therefore|implies)/)) {
+    const t = part.replace(/\\circ|\^\{?\\circ\}?/g, '°').replace(/\\,|\\ /g, ' ').replace(/\s+/g, ' ').trim();
+    if (/^(?:-?\d+(?:\.\d+)?°(?:,\s*)?)+$/.test(t) && lines[lines.length - 1] !== t) lines.push(t.replace(/,\s*/g, ', '));
+    else if (t && !/\\/.test(t) && lines[lines.length - 1] !== t) lines.push(t);
+  }
+  return { lines };
+}
+const keyOf = q => (q.answer?.values || []).join(', ');
+
 // ── Part 1: the authored true pages ──────────────────────────────────────────
 const units = new Set();
 for (const p of fx) {
@@ -101,6 +115,49 @@ for (const [unit, seed, at, text, stays] of CASES) {
   if (stays) ok(hit, `${unit}: the false line ${JSON.stringify(text)} must still be crossed (crossed: shown ${JSON.stringify(crossed(r.shown))}, marks ${JSON.stringify(crossed(r.raw))})`);
   else ok(crossed(r.shown).length === 0 && crossed(r.raw).length === 0, `${unit}: the true line ${JSON.stringify(text)} must not be crossed (${JSON.stringify(crossed(r.shown))})`);
 }
+
+// ── Part 3: a list of claimed angles with one wrong member is crossed, as on main (review of 6736d6f9e) ──────────────────────────
+// Each case: [unit, seed, the whole page, the index of the line that must be crossed (null: the page is true and nothing is crossed)].
+const T2 = first('A11-T2-069'), T1 = first('A11-T1-018'), TF = first('y11-trigfunc:d4:d80e134', 1);
+const PAGES = [
+  [T2, ['sinθ=√2/2', '45°,180°', '405°,495°'], 1], [T2, ['sinθ=√2/2', '45°,360°', '405°,495°'], 1], [T2, ['sinθ=√2/2', '45°,720°', '405°,495°'], 1],
+  [T2, ['sinθ=√2/2', '45°,135°', '405°,495°'], null],
+  [T1, ['x+2x+3x=180°', '31°, 60°, 90°', '30°', '10sin(30°)=5', '60°', '10sin(60°)=5*sqrt(3)'], 1],
+  [T1, ['x+2x+3x=180°', '60°, 60°, 60°', '30°', '10sin(30°)=5', '60°', '10sin(60°)=5*sqrt(3)'], 1],
+  [T1, ['x+2x+3x=180°', '20°, 40°, 120°', '30°', '10sin(30°)=5', '60°', '10sin(60°)=5*sqrt(3)'], 1],
+  [T1, ['x+2x+3x=180°', '30°, 50°, 90°', '30°', '10sin(30°)=5', '60°', '10sin(60°)=5*sqrt(3)'], 1],
+  [T1, ['x+2x+3x=180°', '30°, 60°', '30°', '10sin(30°)=5', '60°', '10sin(60°)=5*sqrt(3)'], 1],
+  [T1, ['x+2x+3x=180°', '30°, 60°, 90°', '30°', '10sin(30°)=5', '60°', '10sin(60°)=5*sqrt(3)'], null]
+];
+for (const bare of ['180°', '540°', '360°', '0°', '90°']) PAGES.push([TF, [TF.lines[0], TF.lines[1], bare, TF.lines[3]], 2]);
+for (const [p, lines, at] of PAGES) {
+  const r = mark(p, lines);
+  const hit = crossed(r.shown);
+  if (at === null) ok(hit.length === 0 && crossed(r.raw).length === 0, `${p.unit}: the true page ${JSON.stringify(lines)} is crossed at ${JSON.stringify(hit)}`);
+  else ok(hit.includes(at) && crossed(r.raw).includes(at), `${p.unit}: ${JSON.stringify(lines)} must be crossed at line ${at + 1} (shown ${JSON.stringify(hit)})`);
+}
+
+// ── Part 4: lists of angles with one wrong member, over the affected generators and bank parts: every one is crossed at its line ─────────────
+let lists = 0;
+const UNITS = [['y11-trigfunc', 4], ['y11-trig-ident', 2], ['y11-trig-ident', 4]];
+const wrongPages = [];
+for (const [g, d] of UNITS) for (let seed = 1; seed <= 8; seed++) {
+  let q0; try { q0 = G.generateQuestion(g, d, seed); } catch { continue; }
+  const { lines } = authored(q0);
+  if (lines.length) wrongPages.push([{ generator: g, difficulty: d, seed, answer: keyOf(q0), unit: g }, lines]);
+}
+for (const [p, lines] of wrongPages) for (let at = 0; at < lines.length; at++) {
+  const m = /^((?:-?\d+(?:\.\d+)?°,\s*)+)(-?\d+(?:\.\d+)?)°$/.exec(lines[at]);
+  if (!m) continue;
+  for (const bump of [7, 13]) {
+    const wrong = `${m[1]}${Number(m[2]) + bump}°`;
+    const page = lines.map((l, i) => (i === at ? wrong : l));
+    const r = mark(p, page);
+    lists++;
+    ok(crossed(r.shown).includes(at) && crossed(r.raw).includes(at), `${p.unit} seed ${p.seed}: the list ${JSON.stringify(wrong)} must be crossed (shown ${JSON.stringify(crossed(r.shown))})`);
+  }
+}
+ok(lists >= 10, `part 4 tried ${lists} lists`);
 
 console.log(`${pass} checks, ${failures.length} failed`);
 for (const f of failures) console.log(`FAIL ${f}`);

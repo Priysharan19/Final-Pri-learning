@@ -257,19 +257,60 @@ function bareAngleValues(line) {
   if (!parts.length || !parts.every(x => BARE_ANGLE.test(x))) return null;
   return parts.map(x => parseFloat(x));
 }
-/** True when the line is only angles and none of them can be a claim about the roots of the question. */
-function anglesInTheWorking(line, meta, prompt) {
+/**
+ * The angles an equation in force on the page names: for `x+2x+3x=180°` the values of its left-hand terms at the root, [30, 60, 90]. A line listing
+ * exactly these is the angles of the figure (a side calculation), not a list of roots of x. Null when the page has no such equation.
+ */
+function termsOfEquationInForce(earlier) {
+  for (let k = earlier.length - 1; k >= 0; k--) {
+    let ast = null;
+    try { ast = parse(normalize(String(earlier[k]).replace(/^∴\s*/, '').replace(/[°º˚]/g, ''))); } catch { continue; }
+    if (!ast || ast.t !== 'equation') continue;
+    const vars = [...variablesOf(ast)].filter(v => v !== 'e');
+    if (vars.length !== 1) continue;
+    const f = x => evaluate(ast.l, { [vars[0]]: x }) - evaluate(ast.r, { [vars[0]]: x });
+    const f0 = f(0), f1 = f(1);
+    if (!Number.isFinite(f0) || !Number.isFinite(f1) || Math.abs(f1 - f0) < 1e-12 || Math.abs(f(2) - (2 * f1 - f0)) > 1e-9 * Math.max(1, Math.abs(f1))) continue;   // one linear equation only
+    const r = -f0 / (f1 - f0);
+    const terms = [];
+    const walk = n => { while (n && n.t === 'group') n = n.v; if (n && n.t === 'bin' && n.op === '+') { walk(n.l); walk(n.r); } else terms.push(n); };
+    walk(ast.l);
+    const vals = terms.map(t => evaluate(t, { [vars[0]]: r }));
+    return vals.every(Number.isFinite) ? vals.sort((a, b) => a - b) : null;
+  }
+  return undefined;
+}
+/**
+ * True when the line is only angles and none of them can be a claim about the roots of the question. Only a LONE angle is ever a working value in a
+ * trigonometric question: an angle in a list, or on a line led by `θ =`, is a claimed root and is judged as it always was.
+ */
+function anglesInTheWorking(line, meta, prompt, earlier = []) {
   const values = bareAngleValues(line);
   if (!values) return false;
   const p = String(prompt || '');
-  if (!ANGLE_CONTEXT.test(p) && !ASKS_ANGLE.test(p)) return true;
+  if (!ANGLE_CONTEXT.test(p) && !ASKS_ANGLE.test(p)) {
+    // a question that asks for lengths: a list of angles is the figure's angles, and must be the ones the equation in force gives
+    const bound = termsOfEquationInForce(earlier);
+    if (bound === undefined) return true;   // no equation binds the angles
+    if (bound === null) return false;
+    if (values.length === 1) return bound.some(b => Math.abs(b - values[0]) < 1e-6);
+    if (bound.length !== values.length) return false;
+    const mine = [...values].sort((a, b) => a - b);
+    return mine.every((v, k) => Math.abs(v - bound[k]) < 1e-6);
+  }
+  if (values.length !== 1) return false;
   if (!/°|\\circ|degrees?/i.test(p)) return false;
+  const v = values[0];
   const roots = uniqueNumeric(meta?.solutions);
   const ends = intervalEnds(p);
   const mod = (a, n) => ((a % n) + n) % n;
   const near0 = x => Math.abs(x) < 1e-9 || Math.abs(x - 180) < 1e-9;
-  return values.every(v => mod(v, 180) < 1e-9 || ends.some(e => Math.abs(e - v) < 1e-9)
-    || (v > 0 && v <= 90 && roots.some(r => near0(mod(r - v, 180)) || near0(mod(r + v, 180)))));
+  // directly after `sin(45°) = √2/2` the lone angle is the reference angle, and only that one: any other value is offered in its place
+  const prev = earlier.length ? String(earlier[earlier.length - 1]) : '';
+  const stated = /(?:sin|cos|tan)\s*\(\s*(\d+(?:\.\d+)?)\s*°?\s*\)\s*=/i.exec(prev);
+  if (stated) return Math.abs(Number(stated[1]) - v) < 1e-9;
+  return mod(v, 180) < 1e-9 || ends.some(e => Math.abs(e - v) < 1e-9)
+    || (v > 0 && v <= 90 && roots.some(r => near0(mod(r - v, 180)) || near0(mod(r + v, 180))));
 }
 
 /**
@@ -1466,7 +1507,7 @@ function stepCheckSingle(meta, workingText, system = null, { loneBranches = fals
           if (extra !== undefined && outside.length && outside.every(v => rootOutsideInterval(v, prompt))) {
             status = 'note';
             note = 'These values solve the equation but lie outside the interval the question asks for: they are not part of the answer, so they are not marked wrong.';
-          } else if (extra !== undefined && anglesInTheWorking(line, meta, prompt)) {
+          } else if (extra !== undefined && anglesInTheWorking(line, meta, prompt, rawLines.slice(0, i))) {
             status = 'note';
             note = 'These are angles in the working (a reference angle, a turn or an end of the interval), not a claim about the answer, so they are not marked right or wrong.';
           } else if (extra !== undefined) {
@@ -1970,7 +2011,7 @@ function stepCheckSingle(meta, workingText, system = null, { loneBranches = fals
           if (!near && rootOutsideInterval(v, prompt)) {
             status = 'note';
             note = 'This value solves the equation but lies outside the interval the question asks for: it is not part of the answer, so it is not marked wrong.';
-          } else if (!near && anglesInTheWorking(line, meta, prompt)) {
+          } else if (!near && anglesInTheWorking(line, meta, prompt, rawLines.slice(0, i))) {
             status = 'note';
             note = 'This is an angle in the working (a reference angle, a turn or an end of the interval), not a claim about the answer, so it is not marked right or wrong.';
           } else if (!near) {
