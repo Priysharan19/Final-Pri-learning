@@ -13,7 +13,7 @@
 //                        fewer than two survivors: none (the page then points to the question's own worked solution)
 // Nothing here sets or reads a mark except to COMPARE a sentence with the engine's own award.
 // ─────────────────────────────────────────────────────────────────────────────
-import { sanitiseComment } from './sanitise.js';
+import { sanitiseComment, hasPositiveWording } from './sanitise.js';
 import { engineCheckLine, endValueOf, promptDefinitions, statementCheck } from './veto.js';
 import { makeChecker, statementsIn } from './statements.js';
 import { MAX_SENTENCE_CHARS } from './schema.js';
@@ -53,7 +53,8 @@ export function explainEngineLines({ parsed, indices, lines, report, prompt, ref
     if (e.status === 'break' && p.verdict !== 'incorrect') continue;     // nor its cross
     // any other line (after the first cross, a restated question, a stated condition): the model's comment on what it does or whether it follows; no verdict is shown
     const clean = sanitiseComment(p.comment, { line: lines[i], above: lines[i - 1] ?? '', prompt, solution: reference, extra: engineTextOf(e), lineCount: lines.length, verify: t => checker.check(t, { upTo: i }) });
-    if (clean) out.push({ index: i, kind: 'engine-explain', comment: clean });
+    // positive wording only on a line the engine ticked: any other line (a cross, a line after it, a restated question) gets none
+    if (clean && (e.status === 'ok' || e.status === 'also' || !hasPositiveWording(clean))) out.push({ index: i, kind: 'engine-explain', comment: clean });
   }
   return out;
 }
@@ -72,6 +73,37 @@ const pageContext = ({ lines, report, prompt, reference, marks, checker = null }
 
 // What the note may not say: praise, hedges, "the student", headings as a nit, anything about marks (the mark-justification section is where marks are said).
 const NOTE_BANNED = /\b(?:the student|perhaps|possibly|seems?|appears? to|might|may have|arguably|it is possible|great|well done|excellent|good job|nice|fine|headings?|omitted?|marks?)\b/i;
+
+// A sentence that names the engine's first error line, or calls a line the first error, may say only what the engine itself says about it.
+const STOP_WORDS = new Set(['this', 'that', 'there', 'their', 'with', 'from', 'have', 'been', 'were', 'than', 'then', 'when', 'what', 'which', 'line', 'lines', 'first', 'error', 'mistake', 'step', 'wrong', 'value', 'because', 'where', 'does', 'into', 'also', 'here', 'should', 'would', 'could', 'about', 'after', 'before', 'while', 'only', 'your', 'they', 'them', 'these', 'those']);
+const wordsOf = t => (String(t).toLowerCase().match(/[a-z]{4,}/g) || []).filter(w => !STOP_WORDS.has(w));
+const numbersIn = t => (String(t).replace(/[−‒–—]/g, '-').match(/\d+(?:\.\d+)?/g) || []).map(Number);
+const NAMES_FIRST_ERROR = /\bfirst\s+(?:error|mistake|slip|wrong|incorrect)|\bwhere\s+(?:it|the\s+(?:working|page))\s+first\b/i;
+/** The sentence cut down to the clauses the engine's own text supports, or null when too little is left. null engineText: only the structural clauses stay. */
+export function trimToEngine(sentence, { engineText = '', lineText = '' } = {}) {
+  const parts = String(sentence).split(/(,\s+|;\s+|\s+(?:and|so|because|which|but|since|meaning|showing)\s+)/i);
+  const eNums = new Set([...numbersIn(engineText), ...numbersIn(lineText)]);
+  const eWords = new Set(wordsOf(engineText));
+  const squashed = engineText.replace(/[\s$]+/g, '').toLowerCase();
+  let out = '', cut = false;
+  for (let i = 0; i < parts.length; i += 2) {
+    const text = parts[i].trim().replace(/[.!?]+$/, '');
+    if (!text) continue;
+    let supported = false;
+    if (/\bline\s+\d+\b/i.test(text) || NAMES_FIRST_ERROR.test(text)) supported = true;
+    else if (squashed && squashed.includes(text.replace(/[\s$]+/g, '').toLowerCase())) supported = true;
+    else {
+      const nums = numbersIn(text), words = wordsOf(text);
+      const overlap = words.filter(w => eWords.has(w)).length;
+      supported = nums.every(n => eNums.has(n)) && (nums.length > 0 || (words.length > 0 && overlap >= Math.ceil(words.length / 2)));
+    }
+    if (!supported) { cut = true; break; }                  // the sentence stops at the first clause the engine does not support
+    out += (out ? parts[i - 1] : '') + text;
+  }
+  if (!cut) return String(sentence);
+  return out.split(/\s+/).length >= 5 ? `${out.replace(/[\s,;]+$/, '')}.` : null;
+}
+
 /** The Examiner's note: the sentences that pass, at most six, or null. `firstBreakLine` is 1-based or null (the engine's first cross). */
 export function cleanNote({ note, lines, report, prompt, reference, marks, firstBreakLine, doubtLines = [], checker = checkerFor({ lines, report, prompt, reference }) }) {
   const ctx = pageContext({ lines, report, prompt, reference, marks, checker });
@@ -95,7 +127,13 @@ export function cleanNote({ note, lines, report, prompt, reference, marks, first
       if (!firstBreakLine && !doubtLines.length) continue;                                    // the engine found nothing wrong: no sentence may say there is
       if (firstBreakLine && named.length && !named.includes(firstBreakLine) && !named.every(n => n > firstBreakLine)) continue;
     }
-    kept.push(clean);
+    let said = clean;
+    if (firstBreakLine && (named.includes(firstBreakLine) || NAMES_FIRST_ERROR.test(clean))) {
+      const trimmed = trimToEngine(clean, { engineText: engineTextOf(report?.lines?.[firstBreakLine - 1]), lineText: lines[firstBreakLine - 1] ?? '' });
+      if (!trimmed) continue;
+      said = trimmed;
+    }
+    kept.push(said);
     if (kept.length === 6) break;
   }
   return kept.length ? kept.join(' ') : null;

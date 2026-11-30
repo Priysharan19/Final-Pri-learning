@@ -28,7 +28,7 @@ import { verifyLines } from '../lineInterpreter/verifier.js';
 import { parseFull, MAX_LINES } from './schema.js';
 import { cleanNote, cleanMarkJustification, markJustificationOf, explainEngineLines, verifiedFixSteps, engineFact, checkerFor, LABEL } from './feedback.js';
 import { buildRequest, LAYER_VERSION } from './request.js';
-import { commentFor, sanitiseComment } from './sanitise.js';
+import { commentFor, sanitiseComment, hasPositiveWording, NOT_CHECKED, GENERIC } from './sanitise.js';
 import { engineCheckLine, endValueOf, correctionHolds, lineIsComputable } from './veto.js';
 
 export { LAYER_VERSION };
@@ -214,13 +214,15 @@ export function decide({ question, lines, report, parsed, open, reference, answe
       if (/=/.test(lines[i]) && lineIsComputable(lines[i]) && (!p.claim || p.claim.kind === 'unparseable' || p.claim.kind === 'prose' || v?.verdict === 'first-break')) {
         // no tick, but the line still gets its sentence (display only, no verdict) when the model's words pass every guard
         const said = sanitiseComment(p.comment, { line: lines[i], above: lines[i - 1] ?? '', prompt, solution: reference, lineCount: lines.length, verify: checker ? t => checker.check(t, { upTo: i }) : undefined });
-        if (said && v?.verdict !== 'first-break') out.push({ index: i, kind: 'engine-explain', comment: said });
+        // positive wording ("consistent with the line above") belongs only to a line that ends ticked: this one is not, so it gets neutral words or a neutral reading
+        if (v?.verdict !== 'first-break') out.push({ index: i, kind: 'engine-explain', comment: NOT_CHECKED });
         continue;
       }
       const c = commentFor('correct', p.comment, ctx);
       out.push({ index: i, kind: 'ai-checked', comment: c.text, generic: c.generic });
     } else if (p.verdict === 'incorrect') {
-      const c = commentFor('incorrect', p.comment, ctx);
+      const c0 = commentFor('incorrect', p.comment, ctx);
+      const c = !c0.generic && hasPositiveWording(c0.text) ? { text: GENERIC.incorrect, generic: true } : c0;
       const corrected = p.correctedRhs ? correctionHolds(lines[i], p.correctedRhs, { above, prompt }) : null;
       out.push({ index: i, kind: 'ai-doubt', comment: c.text, generic: c.generic, ...(corrected ? { corrected } : {}), ...(p.wrongSpan ? { span: p.wrongSpan } : {}) });
     }

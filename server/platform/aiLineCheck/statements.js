@@ -52,6 +52,10 @@ function exprBefore(pre) {
   if (i >= 0 && /^(?:from|by|to|of|with|and|between|into|than|over|under|per|plus|minus|times|substituting|substitute|putting|put|setting|using|taking|take|if|differentiating|differentiate|integrating|integrate|integral|constant|number)$/i.test(toks[i])) return '';
   return keep.join(' ');
 }
+// a relation between two plain numbers (not the tail of a longer expression), and the phrases that report what the student wrote or the engine found
+const LITERAL = /(?<![A-Za-z_.])(?<![\d.)(^*/+\-]\s*)(-?\d+(?:\.\d+)?)\s*(=|≠|<=|>=|<|>|≤|≥)\s*(-?\d+(?:\.\d+)?)(?![\w.]|\s*[(^*/+\-]|\.\d)/g;
+const REPORTING = /\b(?:you (?:wrote|have written|put|got|had)|written|wrote|your line|states?|stated|reads?)\b/i;
+const SUBSTITUTES = new RegExp(`\\bsubstitut\\w*\\s+(?:[a-z]\\s*=\\s*)?(${NUM})\\s+(?:(?:in|into)\\s+[^.,;]*?\\s+)?(?:gives?|giving|equals?|yields?|results? in|makes|produces|comes to)\\s+(${NUM})(?![\\d.]*[A-Za-z(])`, 'gi');
 const DERIV = /derivative of ([^,;]+?) (?:is|equals|gives) ([^,;.]+?)(?:[.,;]|$)/gi;
 
 /**
@@ -60,14 +64,55 @@ const DERIV = /derivative of ([^,;]+?) (?:is|equals|gives) ([^,;.]+?)(?:[.,;]|$)
  * check(sentence, { upTo }): { ok, why } with `upTo` the line index the sentence is about (the context is the lines above it), or null for the whole page.
  */
 export function makeChecker({ lines, prompt = '', reference = '', quotable = '' }) {
-  const corpus = squash(`${lines.join('\n')}\n${String(prompt).replace(/\\\(|\\\)/g, '')}\n${plainTeX(prompt)}\n${reference}\n${plainTeX(reference)}\n${quotable}`);
-  const quoted = st => corpus.includes(squash(st));
+  const corpus = squash(`${String(prompt).replace(/\\\(|\\\)/g, '')}\n${plainTeX(prompt)}\n${reference}\n${plainTeX(reference)}\n${quotable}`);
+  // The student's own lines are matched on whole statement boundaries (the start of a line, or just after an "="): "12 = -28" is not a quote of the tail of "16(-1) - 12 = -28".
+  const PREFIXES = /^(?:at|so|hence|then|therefore|thus|now|let|put|when|for|we get|step\s*\d+\s*[:.)-]?)\s*/i;
+  const lineForms = lines.flatMap(l => { const forms = [String(l)]; let t = String(l); for (let k = 0; k < 3 && PREFIXES.test(t); k++) { t = t.replace(PREFIXES, ''); forms.push(t); } return forms.map(squash); });
+  const quotedInLines = st => {
+    const q = squash(st);
+    if (!q) return false;
+    for (const L of lineForms) {
+      for (let idx = L.indexOf(q); idx !== -1; idx = L.indexOf(q, idx + 1)) {
+        const before = idx === 0 || '=,;:'.includes(L[idx - 1]);
+        const after = idx + q.length === L.length || '=,;:.'.includes(L[idx + q.length]);
+        if (before && after) return true;
+      }
+    }
+    return false;
+  };
+  const quoted = st => quotedInLines(st) || corpus.includes(squash(st));
   const check = (sentence, { upTo = null } = {}) => {
     const text = String(sentence ?? '');
     const above = upTo === null ? lines : lines.slice(0, upTo + 1);
     const promptDefs = promptDefinitions(prompt);
     const pageDefs = pageDefinitions(above);
     let unverifiable = false;
+    // (a) a false relation between plain numbers ("3 = -1", "12 = -28") is dropped wherever it stands, unless the sentence reports the student's own written line
+    for (const m of foldMath(text).matchAll(LITERAL)) {
+      const a = Number(m[1]), b = Number(m[3]), rel = m[2];
+      const holds = rel === '=' ? Math.abs(a - b) <= 1e-9 * Math.max(1, Math.abs(a), Math.abs(b)) : rel === '≠' ? a !== b : rel === '<' ? a < b : rel === '>' ? a > b : rel === '≤' || rel === '<=' ? a <= b : a >= b;
+      if (!holds && !(REPORTING.test(text) && quotedInLines(`${m[1]} ${rel} ${m[3]}`))) return { ok: false, why: `false relation between numbers: ${m[0]}` };
+    }
+    // (b) "substituting a gives V": the expression in force (the line discussed, the line it names, else any line or the question's function) at a must give V
+    for (const m of foldMath(text).matchAll(SUBSTITUTES)) {
+      const a = Number(m[1]), v = Number(m[2]);
+      const named = [...text.matchAll(/\blines?\s+(\d+)/gi)].map(x => Number(x[1]) - 1).filter(n => n >= 0 && n < lines.length);
+      const scope = /\b(?:last|final) line\b/i.test(text) ? [lines.length - 1] : named.length ? named : upTo !== null ? [upTo] : lines.map((_, i) => i);
+      let seen = 0, hit = false;
+      const tryScope = idxs => { for (const i of idxs) {
+        for (const side of String(lines[i] ?? '').split('=')) {
+          const vars = varsOfText(side);
+          if (!vars || vars.length !== 1) continue;
+          const got = evalText(side, { [vars[0]]: a });
+          if (got === null) continue;
+          seen++; if (Math.abs(got - v) <= 1e-6 * Math.max(1, Math.abs(v))) hit = true;
+        }
+      } };
+      tryScope(scope);
+      if (!seen) tryScope(lines.map((_, i) => i));          // the line named holds nothing to evaluate: look at the whole page
+      if (!hit) for (const defs of [promptDefs]) for (const d of Object.values(defs)) { const vars = varsOfText(d.rhs); if (vars && vars.length === 1) { const got = evalText(d.rhs, { [vars[0]]: a }); if (got !== null) { seen++; if (Math.abs(got - v) <= 1e-6 * Math.max(1, Math.abs(v))) hit = true; } } }
+      if (!hit) return { ok: false, why: seen ? `substituting ${a} does not give ${v}` : `substituting ${a} gives ${v}: the engine has no expression to evaluate` };
+    }
     for (const st of statementsIn(text)) {
       if (quoted(st)) continue;
       const parts = st.split('=').map(x => x.trim());

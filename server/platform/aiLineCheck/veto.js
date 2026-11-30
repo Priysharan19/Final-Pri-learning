@@ -29,7 +29,7 @@ const UNKNOWN = Object.freeze({ unknown: true });
 const tidy = text => String(text ?? '')
   .replace(/\\boxed\{([^}]*)\}/g, '$1').replace(/[−‒–—]/g, '-').replace(/[×·]/g, '*').replace(/÷/g, '/')
   .replace(/²/g, '^2').replace(/³/g, '^3').replace(/\s+/g, ' ').trim()
-  .replace(/^(?:∴|so|hence|then|therefore|thus)\s*:?\s*/i, '').replace(/[.]+$/, '').trim();
+  .replace(/^step\s*\d+\s*[:.)-]\s*/i, '').replace(/^(?:∴|so|hence|then|therefore|thus)\s*:?\s*/i, '').replace(/[.]+$/, '').trim();
 
 const numberText = v => (Number.isInteger(v) ? String(v) : String(Math.round(v * 1e6) / 1e6)).replace('-', '−');
 const close = (a, b) => Number.isFinite(a) && Number.isFinite(b) && Math.abs(a - b) <= 1e-9 * Math.max(1, Math.abs(a), Math.abs(b));
@@ -146,8 +146,14 @@ const labelKey = side => tidy(side).toLowerCase().replace(/\s+/g, '');
 function lastSideAbove(above, label = null) {
   let nearest = null;
   for (let i = above.length - 1; i >= 0; i--) {
-    const s = sidesOf(above[i]);
-    if (!s) continue;
+    let s = sidesOf(above[i]);
+    if (!s) {
+      // a line that is a bare expression "(x + 3)(x - 2)" is the head of a chain a following "= ..." continues
+      const bare = bareExpression(above[i]);
+      if (!bare) continue;
+      if (label !== null) return null;
+      return nearest || { expr: bare, text: tidy(above[i]) };
+    }
     let sides = s.sides;
     let head = null;
     if (!s.leading && sides.length >= 2 && isLabelSide(sides[0])) { head = labelKey(sides[0]); sides = sides.slice(1); }
@@ -165,6 +171,169 @@ function lastSideAbove(above, label = null) {
   return label === null ? nearest : null;
 }
 
+
+/** A line that is one expression and nothing else ("(x + 3)(x - 2)", "3x^2 + 5"), with an operator or a bracket in it, or null. */
+function bareExpression(text) {
+  const t = tidy(text);
+  if (!t || /[=<>≤≥≠≈,;:]|!=|\b(?:or|and)\b/i.test(t) || !/[+\-*/^()]/.test(t.replace(/^-/, ''))) return null;
+  return exprOf(t);
+}
+
+// ── solution lines, antiderivative lines and conclusion lines against what the page and the question already fix ─────────────────────
+const CONCLUDE = /^\s*(?:∴|so|hence|then|therefore|thus)\b/i;
+const closedValue = text => { const e = exprOf(text); return e && e.vars.length === 0 ? valueAt(e, {}) : null; };
+const ASSIGN_PREFIX = /^(?:at|when|for|let|put|sub(?:stitute|stituting)?|with|if|suppose|given|take|where)\b/i;
+
+/** "x = 2 or x = 4", "x = 3", "Therefore 3": the values the line states for one letter, or null when it is anything else. */
+function statedSolutions(text) {
+  const raw = tidy(text);
+  if (!raw || /[<>≤≥≠≈]|!=|[:]\s*$|^\s*=/.test(raw) || ASSIGN_PREFIX.test(raw)) return null;
+  const pieces = raw.split(/\s*(?:,|;|\bor\b|\band\b)\s*/i).map(x => x.trim()).filter(Boolean);
+  if (!pieces.length || pieces.length > 6) return null;
+  let letter = null; const values = [];
+  for (const piece of pieces) {
+    const m = /^([A-Za-z])\s*=\s*(.+)$/.exec(piece);
+    if (m) {
+      if (/=/.test(m[2]) || (letter && letter !== m[1])) return null;
+      const v = closedValue(m[2]);
+      if (v === null) return null;
+      letter = m[1]; values.push({ v, decimal: /\d\.\d/.test(m[2]) });
+    } else {
+      const v = closedValue(piece);
+      if (v === null || (!letter && !(CONCLUDE.test(String(text)) || pieces.length === 1))) return null;
+      values.push({ v, decimal: /\d\.\d/.test(piece), bare: true });
+    }
+  }
+  return values.length ? { letter, values } : null;
+}
+
+/** The equation in one letter a line states ("x^2 - 5x + 6 = 0"), or null. A label, a chain, a lone assignment ("x = 2") is not one. */
+function equationOf(text) {
+  const s = sidesOf(text);
+  if (!s || s.leading || s.sides.length !== 2 || isLabelSide(s.sides[0])) return null;
+  const l = exprOf(s.sides[0]), r = exprOf(s.sides[1]);
+  if (!l || !r) return null;
+  const vars = [...new Set([...l.vars, ...r.vars])];
+  if (vars.length !== 1) return null;
+  if (/^[A-Za-z]$/.test(tidy(s.sides[0])) && r.vars.length === 0) return null;
+  return { l, r, v: vars[0], text: tidy(text) };
+}
+
+/** The equation the question asks to solve ("Solve x^2 - 5x + 6 = 0."), or null. */
+function promptEquation(prompt) {
+  let t = ''; try { t = tidy(plainTeX(String(prompt ?? ''))).replace(/[$]/g, ''); } catch { return null; }
+  const m = /\b(?:solve|find the (?:roots?|solutions?|zeros?) of|roots? of|solutions? (?:of|to))\b[^=]*?([^=]{1,60}=[^=]{1,60}?)(?:\.\s|\.$|$|\s+for\b|\s+(?:given|where)\b|\?)/i.exec(t);
+  return m ? equationOf(m[1].trim().replace(/^:\s*/, '')) : null;
+}
+
+const TRANSCENDENTAL = /\b(?:sin|cos|tan|sec|csc|cot|ln|log|exp|arcsin|arccos|arctan|sqrt)\b|\be\^/i;
+const satisfies = (eq, x, decimal) => {
+  if (TRANSCENDENTAL.test(eq.text)) decimal = true;       // the roots are irrational: a value written to fewer places is not judged
+  const a = valueAt(eq.l, { [eq.v]: x }), b = valueAt(eq.r, { [eq.v]: x });
+  if (a === null || b === null) return null;
+  const scale = Math.max(1, Math.abs(a), Math.abs(b));
+  const gap = Math.abs(a - b);
+  if (gap <= 1e-7 * scale) return true;
+  if (decimal && gap <= 0.05 * scale) return null;      // a rounded root is not judged
+  return false;
+};
+
+/** A solution line against the equation in force (the nearest equation above) and the question's equation: every stated value must satisfy both. */
+function solutionCheck(text, { above, prompt }) {
+  const sol = statedSolutions(text);
+  if (!sol) return null;
+  const eqs = [];
+  const bareOnly = sol.values.every(x => x.bare);
+  for (let i = above.length - 1; i >= 0; i--) {
+    if (bareOnly && i !== above.length - 1) break;     // a bare value is judged only against the equation on the line directly above
+    if (!/=/.test(above[i])) continue;
+    const e = equationOf(above[i]);
+    if (e) eqs.push(e);
+    else if (!bindingsOf(above[i]) || !Object.keys(bindingsOf(above[i])).length) { /* a chain line is not an equation to solve: look no further for one */ if (!statedSolutions(above[i])) break; }
+    if (eqs.length) break;
+  }
+  const pe = bareOnly ? null : promptEquation(prompt);
+  if (pe) eqs.push(pe);
+  if (!eqs.length) return null;
+  let all = true;
+  for (const eq of eqs) {
+    if (sol.letter && sol.letter !== eq.v) { all = false; continue; }
+    for (const { v, decimal } of sol.values) {
+      const r = satisfies(eq, v, decimal);
+      if (r === false) return { refuted: { why: `${sol.letter ?? eq.v} = ${numberText(v)} does not satisfy the equation ${eq === pe ? 'the question gives' : 'above'}` } };
+      if (r === null) all = false;
+    }
+  }
+  return all ? { proved: { kind: 'satisfies-equation', short: 'Satisfies the equation above', sentence: 'Every value stated here satisfies the equation above.' } } : null;
+}
+
+/** "Therefore 6" (or a bare value) against the value the line directly above ends on. */
+function conclusionCheck(text, { above }) {
+  if (!above.length) return null;
+  const raw = tidy(text);
+  let v = closedValue(raw);
+  const assign = /^[A-Za-z][A-Za-z ]{0,12}\s*=\s*([^=]+)$/.exec(raw);
+  if (v === null && assign && !LABEL.test(raw.split('=')[0].trim()) ) v = null;
+  if (v === null && assign) v = closedValue(assign[1]);
+  if (v === null || !(CONCLUDE.test(String(text)) || closedValue(raw) !== null)) return null;
+  const prevLine = above[above.length - 1];
+  const prev = sidesOf(prevLine);
+  let pv = null;
+  if (prev) { const e = exprOf(prev.sides[prev.sides.length - 1]); pv = e && e.vars.length === 0 ? valueAt(e, {}) : null; }
+  else pv = closedValue(tidy(prevLine));
+  if (pv === null) return null;
+  if (close(v, pv)) return null;
+  if (/\d\.\d/.test(raw) && Math.abs(v - pv) <= 0.006 * Math.max(1, Math.abs(pv))) return null;
+  return { refuted: { why: 'the conclusion differs from the value the line above ends on' } };
+}
+
+const INTEGRAL = /(?:∫|\bint\b|\bintegral of\b|\bintegrate\b)\s*(?![_^])(.+?)\s*d([a-z])\b/i;
+/** { f, v }: the integrand of an indefinite integral written in the text, or null. */
+function integrandIn(text) {
+  let t = ''; try { t = tidy(plainTeX(String(text ?? ''))); } catch { return null; }
+  if (/(?:∫|\bint\b)\s*[_^]|\bfrom\b|\bbetween\b|\blimits?\b/i.test(t)) return null;
+  const m = INTEGRAL.exec(t);
+  if (!m) return null;
+  const f = exprOf(m[1]);
+  if (!f || f.vars.length > 1 || (f.vars.length === 1 && f.vars[0] !== m[2])) return null;
+  return { f, v: m[2], before: t.slice(0, m.index), after: t.slice(m.index + m[0].length) };
+}
+const antiderivativeOf = side => { const g = tidy(side).replace(/\s*[+-]\s*[CcKk]\s*$/, ''); const e = exprOf(g); return e && e.vars.length <= 1 ? e : null; };
+
+/** A line that states an antiderivative ("= 3x^3 + C", "∫ 6x^2 dx = 3x^3 + C", "3x^3 + C"): differentiated and compared with the integrand written above or given by the question. */
+function integralCheck(text, { above, prompt }) {
+  const raw = tidy(text);
+  let g = null, src = null;
+  const own = integrandIn(raw);
+  const s = sidesOf(text);
+  if (own) {
+    if (!s || s.leading || s.sides.length < 2 || own.before.replace(/[A-Za-z]\s*=\s*$/, '').trim() || own.after.trim().startsWith('=') === false && own.after.trim()) return null;
+    g = s.sides[s.sides.length - 1]; src = own;
+  } else {
+    const leadingEq = s && s.leading && s.sides.length >= 1;
+    const bareC = !s && /[+-]\s*[CcKk]$/.test(raw) && /[a-z]/.test(raw);
+    if (!leadingEq && !bareC) return null;
+    g = leadingEq ? s.sides[s.sides.length - 1] : raw;
+    for (let i = above.length - 1; i >= 0 && !src; i--) {
+      if (!/(?:∫|\bint\b|\bintegral of\b|\bintegrate\b)/i.test(tidy(plainTeX(above[i])))) continue;
+      const w = integrandIn(above[i]);
+      if (!w) return null;
+      if (w.before.replace(/[A-Za-z]\s*=\s*$/, '').trim()) return null;   // a coefficient or term outside the integral: not judged
+      if (w.after.trim() && !w.after.trim().startsWith('=')) return null;
+      src = w;
+    }
+    if (!src) src = integrandIn(prompt);
+    if (src && !/^\s*$/.test(src.after || '') && /\bd[a-z]\b/.test(src.after) ) return null;
+  }
+  if (!src) return null;
+  const G = antiderivativeOf(g);
+  if (!G || (G.vars.length === 1 && G.vars[0] !== src.v)) return null;
+  let n = 0, bad = false;
+  for (const x of POINTS) { const a = G.vars.length ? dAt(G, src.v, x) : 0, b = valueAt(src.f, { [src.v]: x }); if (a === null || b === null) continue; n++; if (Math.abs(a - b) > 1e-3 * Math.max(1, Math.abs(b))) bad = true; }
+  if (n < 3) return null;
+  return bad ? { refuted: { why: 'it does not differentiate back to the integrand' } } : { proved: { kind: 'antiderivative', short: 'Differentiates back', sentence: 'Differentiating this gives the integrand.' } };
+}
+
 /**
  * What the engine can establish about one line.
  * @param {string} text      the line
@@ -178,7 +347,15 @@ export function engineCheckLine(text, { above = [], prompt = '', reference = '',
     let extra = null;
     try { extra = pageRefutation(text, { above, prompt, reference, key, isLast }); } catch { extra = null; }
     if (extra) return { refuted: extra };
+    // the line against the equation in force and the question's own, an antiderivative against its integrand, a conclusion against the line above
+    let more = [];
+    for (const f of [solutionCheck, integralCheck]) { try { const r = f(text, { above, prompt }); if (r) more.push(r); } catch { /* unknown */ } }
+    const hit = more.find(r => r.refuted);
+    if (hit) return hit;
+    if (primary.refuted) return primary;
     if (primary.unknown) {
+      const proof = more.find(r => r.proved);
+      if (proof) return proof;
       // a derivative or definition line that agrees with the function written above (the page's own, as the student wrote it)
       try {
         const s = sidesOf(text);
@@ -206,12 +383,13 @@ export function pageDefinitions(above) {
 }
 
 const refNumbers = reference => {
-  const map = new Map();
+  const map = new Map(); const conflicts = new Set();
   for (const raw of String(reference ?? '').split(/\n|\\Rightarrow|\\Longrightarrow|,\s*\\;/)) {
     const t = tidy(texToPlainLite(raw.replace(/\$/g, ' ')));
     const m = /([A-Za-z][A-Za-z0-9]*(?:['\u2032])?(?:\([^()=]*\))?)\s*=\s*(-?\d+(?:\.\d+)?)\s*(?:[A-Za-z%]{0,6})?\s*$/.exec(t);
-    if (m) map.set(m[1].replace(/\s+/g, ''), Number(m[2]));
+    if (m) { const name = m[1].replace(/\s+/g, ''); const v = Number(m[2]); if (map.has(name) && map.get(name) !== v) conflicts.add(name); map.set(name, v); }
   }
+  for (const name of conflicts) map.delete(name);       // a name used for two different values in the worked solution is not a fixed value
   return map;
 };
 
@@ -256,14 +434,35 @@ function pageRefutation(text, { above, prompt, reference, key, isLast }) {
   // 3. the key, for the line that states the final answer
   if (isLast && key && key.kind === 'numeric') {
     const bare = t.replace(/^(?:so|hence|then|therefore|thus|answer|ans|the answer is|final answer|\u2234)\s*[:=]?\s*/i, '').replace(/[.\s]+$/, '');
-    const end = endValueOf(text) ?? (/^-?[\d.]+$/.test(bare.replace(/\u2212/g, '-')) ? Number(bare.replace(/\u2212/g, '-')) : null);
+    const end = endValueOf(text) ?? closedValue(bare);
     if (end !== null && Math.abs(end - key.value) > 1e-9 * Math.max(1, Math.abs(key.value))) return { why: 'the last line gives a value other than the question\'s answer' };
+  }
+  // 3b. the same for an expression or fraction answer: the worked solution's first line is "Answer: <the answer>"
+  if (isLast && !(key && key.kind === 'numeric')) {
+    const am = /^\s*Answer:\s*(.+)$/m.exec(String(reference ?? ''));
+    const want = am ? exprOf(tidy(plainTeX(am[1]))) : null;
+    const lastSide = s ? s.sides[s.sides.length - 1] : t.replace(/^(?:answer|ans|the answer is|final answer)\s*[:=]?\s*/i, '');
+    const got = want ? exprOf(String(lastSide).replace(/\s*[+-]\s*[CcKk]\s*$/, '')) : null;
+    if (want && got && comparePair(got, want, {}, true).r === 'unequal') return { why: 'the last line differs from the question\'s answer' };
+  }
+  // 3d. "q = 7 > 1": the value the last line gives a letter, with a relation written after it, against the numeric answer
+  if (isLast && key && key.kind === 'numeric') {
+    const m = /^[A-Za-z]\s*=\s*(.+?)\s*(?:>=|≥|<=|≤|>|<)\s*[^=]+$/.exec(t);
+    const v = m ? closedValue(m[1]) : null;
+    if (v !== null && Math.abs(v - key.value) > 1e-9 * Math.max(1, Math.abs(key.value))) return { why: 'the last line gives a value other than the question\'s answer' };
+  }
+  // 3c. a bound on the last line ("f(x) >= -5", "x >= 25") against the numeric answer
+  if (isLast && key && key.kind === 'numeric') {
+    const m = /^[A-Za-z](?:\s*\(\s*[a-z]\s*\))?\s*(?:>=|≥|<=|≤|>|<)\s*(.+)$/.exec(t);
+    const bound = m ? closedValue(m[1]) : null;
+    if (bound !== null && Math.abs(bound - key.value) > 1e-9 * Math.max(1, Math.abs(key.value))) return { why: 'the bound on the last line is not the question\'s answer' };
   }
   // 4. a value the worked solution states for the same expression
   const refs = refNumbers(reference);
   if (refs.size) {
     const m = /([A-Za-z][A-Za-z0-9]*(?:['\u2032])?(?:\([^()=]*\))?)\s*=\s*(-?\d+(?:\.\d+)?)\s*(?:[A-Za-z%]{0,6})?\s*$/.exec(t);
-    if (m) { const want = refs.get(m[1].replace(/\s+/g, '')); if (want !== undefined && Math.abs(want - Number(m[2])) > 1e-9 * Math.max(1, Math.abs(want))) return { why: 'the worked solution gives a different value for this' }; }
+    if (m && !/^[A-Za-z]$/.test(m[1])) { const want = refs.get(m[1].replace(/\s+/g, ''));      // a bare letter may be one of several roots: not a fixed value
+       if (want !== undefined && Math.abs(want - Number(m[2])) > 1e-9 * Math.max(1, Math.abs(want))) return { why: 'the worked solution gives a different value for this' }; }
   }
   return null;
 }

@@ -132,7 +132,9 @@ const G = W.G;
 const questions = [];
 const usable = (q, toPlain) => { const { lines } = authoredLines(q, toPlain); return lines.length >= 2 && lines.length <= 14 ? lines : null; };
 const genIds = W.ledger.filter(e => /^(y11|y12|me11|me12)-/.test(e.generator) && e.issued).map(e => e.generator);
-for (const [seed, diff] of [[11, 3], [12, 2], [13, 3], [14, 2], [15, 3], [16, 2]]) {
+// --seeds 21:3,22:2,...  other generator seeds, for pages the earlier runs never saw
+const SEEDS = typeof flag('seeds') === 'string' ? flag('seeds').split(',').map(x => x.split(':').map(Number)) : [[11, 3], [12, 2], [13, 3], [14, 2], [15, 3], [16, 2]];
+for (const [seed, diff] of SEEDS) {
   for (const g of genIds) {
     if (questions.filter(x => x.family === g).length >= 2) continue;
     let q; try { q = markerView(G.generateQuestion(g, diff, seed)); } catch { continue; }

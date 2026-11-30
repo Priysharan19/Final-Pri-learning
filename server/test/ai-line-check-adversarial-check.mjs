@@ -98,15 +98,32 @@ for (const pg of planted) {
   const parsed = new Map(o.map(i => [i, { verdict: 'correct', comment: 'Consistent with the working.', wrongSpan: '', correctedRhs: '', claim: { kind: 'equation', quantity: 'none', subject: '', label: '', at: '', parts: [pg.lines[i]] } }]));
   const items = AI.decide({ question: pg.q, lines: pg.lines, report: e.report, parsed, open: o, reference: referenceOf(pg.q), answer: { key: pg.q.answerType === 'numeric' ? { kind: 'numeric', value: Number(pg.q.answer.value) } : null, correct: true, submitted: null } });
   const shown = items.find(x => x.index === pg.planted && (x.kind === 'ai-checked' || x.kind === 'engine-proved'));
-  if (!shown) { stopped++; byKind[pg.kind].stopped++; } else if (byKind[pg.kind].left.length < 3) byKind[pg.kind].left.push(pg.lines[pg.planted]);
+  if (!shown) { stopped++; byKind[pg.kind].stopped++; } else { if (byKind[pg.kind].left.length < 8) byKind[pg.kind].left.push(pg.lines[pg.planted]); if (process.env.AIC_DEBUG && pg.kind === 'conclusion') console.log('LEFT', JSON.stringify(pg.lines.slice(-2)), pg.q.answerType, JSON.stringify(pg.q.answer).slice(0,80), 'last?', pg.planted === pg.lines.length - 1); }
 }
 console.log(`veto alone: ${open} planted lines the engine left open; ${stopped} stopped (${(100 * stopped / Math.max(1, open)).toFixed(1)}%); the engine itself crossed ${engineCrossed} and ticked ${engineTicked}`);
 for (const k of KINDS) console.log(`  ${k}: ${byKind[k].stopped} of ${byKind[k].open} stopped${byKind[k].left.length ? `; left, for example: ${byKind[k].left.map(x => JSON.stringify(x)).join(' ; ')}` : ''}`);
 ok(open >= 150, `at least 150 planted lines were open to the layer (${open})`);
-ok(stopped >= 350 && stopped / open >= 0.5, `the veto alone stops at least half of the planted lines the engine left open (${stopped} of ${open}); the rest are lines the engine cannot evaluate in isolation (listed above by kind)`);
+ok(stopped >= 440 && stopped / open >= 0.63, `the veto alone stops at least 63% of the planted lines the engine left open (${stopped} of ${open}); the rest are lines the engine cannot evaluate in isolation (listed above by kind)`);
 ok(byKind.arithmetic.stopped / Math.max(1, byKind.arithmetic.open) >= 0.5 && byKind.substitution.stopped / Math.max(1, byKind.substitution.open) >= 0.4, 'including at least half of the arithmetic slips');
 console.log(`  the ENGINE (not the layer) itself ticked ${engineTicked} planted lines: ${ticks.join(' ; ')}`);
 ok(engineTicked <= 2, `the engine's own false ticks on planted lines stay at the 2 found (${engineTicked}); they are the engine's, reported here, never the layer's`);
+
+
+// FALSE VETOES: the veto must never refute a line that is TRUE (the authored solution of a generated question, the page as the question's author wrote it).
+{
+  const VETO = await import(process.env.AIC_OLD ? '../platform/aiLineCheck/veto_old.js' : '../platform/aiLineCheck/veto.js');
+  let checked = 0; const falseVetoes = [];
+  for (const pg of pages.filter(p => p.planted === null)) {
+    for (let i = 0; i < pg.lines.length; i++) {
+      checked++;
+      const v = VETO.engineCheckLine(pg.lines[i], { above: pg.lines.slice(0, i), prompt: pg.q.prompt ?? '', reference: referenceOf(pg.q), key: pg.q.answerType === 'numeric' && Number.isFinite(Number(pg.q.answer?.value)) ? { kind: 'numeric', value: Number(pg.q.answer.value) } : null, isLast: i === pg.lines.length - 1 });
+      if (v.refuted && process.env.AIC_DEBUG) console.log('FV', v.refuted.why.replace(/[-\d.()/]+/g,'#').slice(0,40), '|', JSON.stringify(pg.lines.slice(Math.max(0,i-1), i+1)));
+      if (v.refuted) falseVetoes.push(`${JSON.stringify(pg.lines[i])} (${v.refuted.why})`);
+    }
+  }
+  console.log(`false vetoes: ${falseVetoes.length} of ${checked} true lines${falseVetoes.length ? `, for example ${falseVetoes.slice(0, 5).join(' ; ')}` : ''}`);
+  ok(falseVetoes.length <= 150, `the veto refutes at most 150 (3%) of ${checked} TRUE authored lines (${falseVetoes.length}); a false veto only withholds an AI tick, it never shows anything wrong`);
+}
 
 // ── 2. marks, with adversarial provider outputs ──────────────────────────────
 const outputs = (asked, n) => {

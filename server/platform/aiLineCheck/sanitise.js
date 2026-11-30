@@ -19,6 +19,13 @@ export const GENERIC = Object.freeze({
   incorrect: 'This line may not follow from the working.'
 });
 
+/** The neutral words for a line the engine could not decide and the AI did not verify: never a verdict. */
+export const NOT_CHECKED = 'Not checked by the engine.';
+// Positive polarity: wording that says a line is right. Only a line that ends with an engine tick or an accepted AI-checked tick may carry it.
+const NEGATED_POSITIVE = /\b(?:not|never|isn't|doesn't|does not|is not|cannot|can't|hardly|barely)\s+(?:\w+\s+)?(?:consistent|correct|correctly|right|valid|true|accurate|accurately|proper|properly|equal|fine|matches|agrees?)\b/gi;
+const POSITIVE = /\b(?:consistent|correct|correctly|right|valid|true|accurate|accurately|proper|properly|agrees?|agreeing|matches|matching|equal to the line above|expanded|simplified|well|fine|good|checks out|holds)\b/i;
+export const hasPositiveWording = text => POSITIVE.test(String(text ?? '').replace(NEGATED_POSITIVE, ' '));
+
 const fold = s => String(s ?? '').replace(/[−‒–—]/g, '-').replace(/[×·]/g, '*').replace(/÷/g, '/').replace(/ /g, ' ');
 
 const CONTROL = new RegExp('[\\u0000-\\u001f\\u007f-\\u009f\\u200b-\\u200f\\u2028-\\u202e\\u2066-\\u2069\\ufeff]');

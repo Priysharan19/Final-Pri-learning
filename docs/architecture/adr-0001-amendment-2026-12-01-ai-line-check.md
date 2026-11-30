@@ -36,6 +36,13 @@ content filter, anti-hallucination), and the engine's award data for any sentenc
 authority; its evaluation is synthetic, so no efficacy or accuracy claim is made. The false-correct direction (a wrong line shown AI-checked) is measured separately and is the number to
 watch before the switch is turned on.
 
+## Accepted residual risk (product decision, 1 December 2026)
+
+The owner directed on 27 November and 1 December 2026 that OpenAI verify every line. A line the engine cannot evaluate in isolation therefore rests on the model: it is shown as
+"AI-checked" with the on-page disclosure, never as engine-verified. The engine veto stops a part of the planted lines (the permanent adversarial suite,
+`server/test/ai-line-check-adversarial-check.mjs`, prints the count and lists what remains by kind); a positive comment ("consistent", "correct") appears only on a line that ends
+as an engine tick or an accepted AI-checked tick, and a line that ends "not checked" reads "Not checked by the engine." Marks are the engine's alone and are byte-identical with the layer on and off.
+
 ## Not decided here
 
 - The Privacy and Terms sentences (drafted for the owner's sign-off, not published) and the consent-sheet wording.

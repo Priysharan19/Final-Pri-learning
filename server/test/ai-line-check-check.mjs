@@ -23,11 +23,11 @@ import { readFileSync } from 'node:fs';
 import { stepEvidence } from '../platform/markerOps.js';
 import { runAiLineCheck, applyAiLineCheck, aiLineCheckEnabled, openIndices, decide, clearCache, cacheKey, resetTemperatureSupport, engineVerdicts, nonBlankLines } from '../platform/aiLineCheck/index.js';
 import { parseResponse, RESPONSE_SCHEMA } from '../platform/aiLineCheck/schema.js';
-import { sanitiseComment, commentFor, GENERIC } from '../platform/aiLineCheck/sanitise.js';
+import { sanitiseComment, commentFor, GENERIC, hasPositiveWording, NOT_CHECKED } from '../platform/aiLineCheck/sanitise.js';
 import { engineCheckLine, correctionHolds } from '../platform/aiLineCheck/veto.js';
 import { buildRequest, INSTRUCTIONS } from '../platform/aiLineCheck/request.js';
 import { reserveLineCheck } from '../platform/aiLineCheck/budget.js';
-import { cleanNote, cleanMarkJustification, markJustificationOf, explainEngineLines, verifiedFixSteps, LABEL } from '../platform/aiLineCheck/feedback.js';
+import { cleanNote, cleanMarkJustification, markJustificationOf, explainEngineLines, verifiedFixSteps, LABEL, trimToEngine } from '../platform/aiLineCheck/feedback.js';
 import { parseFull } from '../platform/aiLineCheck/schema.js';
 import { makeChecker } from '../platform/aiLineCheck/statements.js';
 
@@ -147,6 +147,85 @@ clearCache();
     ok(!ticked(['Let a = 3 and b = 4', 'a + b = 8'], 1, ''), 'review input 3: a + b = 8 with a = 3 and b = 4 in force is NOT AI-checked');
     ok(!ticked(['2 + 2 = 5'], 0, ''), 'review input 4: 2 + 2 = 5 is NOT AI-checked');
     ok(allCorrect(['y = 4x(2x - 3)', 'y = 8x^2 - 12x', 'dy/dx = 16x - 12'], '').some(x => x.index === 2 && x.kind === 'engine-proved'), 'and the right derivative is an engine tick');
+    // ── the second review's exact inputs (1 December 2026) ──
+    {
+      const verdictsOf = (prompt, lines, answer = null) => { const q = { id: 'q-x', answerType: 'numeric', answer: { value: 0 }, prompt, steps: [] }; let report = null; try { report = stepEvidence(q, '0', lines.join('\n'), { correct: false }, { slipWarnings: true }).stepReport; } catch { report = null; } const open = openIndices(report, lines); const parsed = new Map(lines.map((_, i) => [i, { verdict: 'correct', comment: 'Consistent with the line above.', wrongSpan: '', correctedRhs: '', claim: CLAIM }])); return decide({ question: q, lines, report, parsed, open, reference: '', answer }); };
+      const shown = (items, i) => items.filter(x => x.index === i);
+      const noTick = (items, i) => !shown(items, i).some(x => x.kind === 'ai-checked' || x.kind === 'engine-proved');
+      // 1 the wrong root
+      const roots = verdictsOf('Solve x^2 - 5x + 6 = 0.', ['x^2 - 5x + 6 = 0', '(x - 2)(x - 3) = 0', 'x = 2 or x = 4']);
+      ok(noTick(roots, 2) && shown(roots, 2).length === 0, 'second review 1: "x = 2 or x = 4" under x^2 - 5x + 6 = 0 is vetoed (4 is not a root): no AI-checked, no comment');
+      const rootsOk = verdictsOf('Solve x^2 - 5x + 6 = 0.', ['x^2 - 5x + 6 = 0', '(x - 2)(x - 3) = 0', 'x = 2 or x = 3']);
+      ok(!rootsOk.some(x => x.index === 2 && x.kind === 'ai-checked') && engineCheckLine('x = 2 or x = 3', { above: ['x^2 - 5x + 6 = 0', '(x - 2)(x - 3) = 0'], prompt: 'Solve x^2 - 5x + 6 = 0.' }).proved, 'and the right roots are an engine tick');
+      ok(engineCheckLine('x = 4', { above: ['x^2 - 5x + 6 = 0', '(x - 2)(x - 3) = 0'], prompt: '' }).refuted && engineCheckLine('Therefore 4', { above: ['x^2 - 5x + 6 = 0'], prompt: '' }).refuted, 'a single wrong root, and "Therefore 4", after the equation are refuted');
+      ok(engineCheckLine('x = 4', { above: ['(x - 2)(x - 3) = 0', 'x = 2 or x = 3'], prompt: 'Solve x^2 - 5x + 6 = 0.' }).refuted, 'a value that is not a root of the question\'s own equation is refuted even when the line above is itself wrong');
+      ok(!engineCheckLine('Therefore -(5/9)', { above: ['-5/9'], prompt: '', key: { kind: 'numeric', value: -5 / 9 }, isLast: true }).refuted && engineCheckLine('Therefore -(4/9)', { above: ['-5/9'], prompt: '', key: { kind: 'numeric', value: -5 / 9 }, isLast: true }).refuted, 'the last line "Therefore -(5/9)" is compared with the key: right passes, -(4/9) is vetoed');
+      ok(engineCheckLine('Step 4: 3', { above: ['x = 2'], prompt: '', key: { kind: 'numeric', value: 5 }, isLast: true }).refuted, 'a last line with a "Step 4:" label is still compared with the key');
+      // 2 positive wording on a line that is not ticked; the integral and the expansion
+      const integ = verdictsOf('Find the integral of 6x^2 dx.', ['∫ 6x^2 dx', '= 3x^3 + C']);
+      ok(noTick(integ, 1) && shown(integ, 1).length === 0, 'second review 2: "= 3x^3 + C" under ∫ 6x^2 dx is vetoed by differentiating (3x^3 differentiates to 9x^2): no tick, no "Consistent" comment');
+      const integOk = verdictsOf('Find the integral of 6x^2 dx.', ['∫ 6x^2 dx', '= 2x^3 + C']);
+      ok(shown(integOk, 1).some(x => x.kind === 'engine-proved'), 'the right antiderivative is an engine tick');
+      const expa = verdictsOf('Expand (x + 3)(x - 2).', ['(x + 3)(x - 2)', '= x^2 + 5x - 6']);
+      ok(noTick(expa, 1) && shown(expa, 1).length === 0, 'second review 2: "= x^2 + 5x - 6" under (x + 3)(x - 2) is vetoed by the polynomial identity: no tick, no "Consistent" comment');
+      ok(!engineCheckLine('= x^2 + x - 6', { above: ['(x + 3)(x - 2)'], prompt: 'Expand (x + 3)(x - 2).' }).refuted && engineCheckLine('= x^2 + 5x - 6', { above: ['(x + 3)(x - 2)'], prompt: '' }).refuted, 'the right expansion is not vetoed and the wrong one is refuted directly by the veto');
+      // no positive wording on a line that does not end ticked, whatever the model says
+      const everything = [...roots, ...integ, ...expa];
+      ok(everything.filter(x => !(x.kind === 'ai-checked' || x.kind === 'engine-proved')).every(x => !hasPositiveWording(x.comment ?? '')), 'a line that ends not checked carries no positive wording (consistent, correct, right, valid, ...)');
+      const undecided = decide({ question: { prompt: '' }, lines: ['2x + 3 = x + 7'], report: null, parsed: new Map([[0, { verdict: 'correct', comment: 'Consistent with the line above.', wrongSpan: '', correctedRhs: '', claim: CLAIM }]]), open: [0], reference: '', answer: null });
+      ok(undecided.length === 1 && undecided[0].kind === 'engine-explain' && undecided[0].comment === NOT_CHECKED, 'a computable line the engine could not decide and the AI did not verify reads "Not checked by the engine."');
+      const doubt = decide({ question: { prompt: '' }, lines: ['7 = 8'], report: null, parsed: new Map([[0, { verdict: 'incorrect', comment: 'This is correct and consistent.', wrongSpan: '', correctedRhs: '', claim: CLAIM }]]), open: [0], reference: '', answer: null });
+      ok(doubt.every(x => x.kind !== 'ai-doubt' || !hasPositiveWording(x.comment)), 'an AI-doubt line never carries positive wording');
+      ok(hasPositiveWording('Consistent with the line above.') && hasPositiveWording('Expanded correctly.') && !hasPositiveWording('This line is not consistent with the line above.') && !hasPositiveWording('The sign is wrong.'), 'the polarity test reads positive wording and respects a negation');
+      const exp = explainEngineLines({ parsed: new Map([[0, { verdict: 'correct', comment: 'Consistent with the line above.', claim: CLAIM }]]), indices: [0], lines: ['x = 2'], report: { lines: [{ status: 'note' }] }, prompt: '', reference: '' });
+      ok(exp.length === 0, 'explainEngineLines drops positive wording on a line the engine did not tick');
+    }
+    // ── the second review's guard rules (1 December 2026) ──
+    {
+      const PAGE_W = [...PAGE.slice(0, 6), '= 16x − 12', 'At x = −1:', 'dy/dx = 16(−1) − 12', '= −16 − 12', '= −28', 'Gradient = −28'];
+      const reportW = reportOf(PAGE_W, Q, '-28', false);
+      const ck = lines => makeChecker({ lines, prompt: PROMPT, reference: 'Answer: -18', quotable: '' });
+      for (const lines of [PAGE, PAGE_W]) {
+        const c = ck(lines);
+        for (const bad of ['Substituting -1 gives 16 = -28 in the last line.', 'Evaluating 16(-1) - 12 gives 12 = -28.', 'The derivative 16x - 12 at -1 gives 28 so the slope is steep.', 'x = 16 - 12 so 4 = 16', 'This gives 3 = -1.']) ok(c.check(bad).ok === false, `guard (a)(b): "${bad}" is dropped on both pages`);
+      }
+      ok(ck(PAGE).check('Substituting -1 gives -28.').ok === false, 'guard (b): "Substituting -1 gives -28" is dropped on the page whose function is 16x - 2 (-18 at -1)');
+      ok(ck(PAGE_W).check('Substituting -1 gives -28.').ok === true && ck(PAGE).check('Substituting -1 gives -18 in the last line.').ok === true, 'guard (b): the true substitutions pass');
+      ok(ck(PAGE).check('Evaluating 16(-1) - 12 gives -28.').ok === true, 'a true evaluation passes');
+      // the "quote" of a tail of a longer line is not a quote: 12 = -28 is not what the line "16(-1) - 12 = -28" says
+      ok(ck(['dy/dx = 16(-1) - 12 = -28']).check('The line ends 12 = -28.').ok === false, 'a number relation that is only the tail of a longer written line is not a quote');
+      ok(ck(['7 = 8']).check('You wrote 7 = 8 on that line.').ok === true, 'a false relation the student wrote, reported as theirs, may be quoted');
+      // every text field: notes, line comments, the mark justification
+      const noteOut = cleanNote({ note: 'Substituting -1 gives 16 = -28 in the last line. Evaluating 16(-1) - 12 gives 12 = -28. The derivative 16x - 12 at -1 gives 28 so the slope is steep. You used the product rule.', lines: PAGE_W, report: reportW, prompt: PROMPT, reference: 'Answer: -18', marks: null, firstBreakLine: null });
+      ok(noteOut === null || !/-28|16x - 12|= -28/.test(noteOut) || !/gives 28|12 = -28|16 = -28/.test(noteOut), 'the note drops the three false sentences');
+      ok(sanitiseComment('x = 16 - 12 so 4 = 16', { line: PAGE_W[6], above: PAGE_W[5], prompt: PROMPT, solution: '', lineCount: PAGE_W.length, verify: t => ck(PAGE_W).check(t, { upTo: 6 }) }) === null, 'the line comment "x = 16 - 12 so 4 = 16" is dropped');
+      // (c) a sentence naming the first error line may say only what the engine says
+      const eng = 'Line 2 gives 12 but 16 − 4 = 12; check the subtraction.';
+      ok(trimToEngine('On line 2, the stated value was the first error; it shows that the evaluated expression was not checked against the original equation.', { engineText: eng, lineText: '= 12' }) === 'On line 2, the stated value was the first error.', 'guard (c): the unsupported clause "it shows that the evaluated expression was not checked" is cut, the supported clause stays');
+      ok(trimToEngine('The first error is on line 2, and 16 − 4 = 12.', { engineText: eng, lineText: '= 12' }) === 'The first error is on line 2, and 16 − 4 = 12.', 'a sentence whose every clause the engine supports is unchanged');
+      ok(trimToEngine('The first error is on line 2, because the sign was dropped when expanding.', { engineText: eng, lineText: '= 12' }) === 'The first error is on line 2.', 'an unsupported reason is cut and the engine-supported statement of where the first error is stays');
+      // the engine's own report: a note about its first cross
+      const wrongPage = ['1, 1, 8, -9', 'r=-5', 'p=1-5=-3', 'Now q=8+20=28', 'Therefore R=-9-140=-149', 'Therefore -149'];
+      const qW = { id: 'q-w', answerType: 'numeric', answer: { value: -149 }, prompt: 'Divide by x + 5.', steps: [] };
+      const repW = reportOf(wrongPage, qW, '-149', false);
+      const brk = repW.lines.findIndex(l => l?.status === 'break');
+      if (brk >= 0) {
+        const n1 = cleanNote({ note: `On line ${brk + 1}, the stated value was the first error; it shows that the evaluated expression was not checked against the original equation.`, lines: wrongPage, report: repW, prompt: qW.prompt, reference: '', marks: null, firstBreakLine: brk + 1 });
+        ok(n1 === null || !/not checked against the original equation/.test(n1), 'cleanNote: the engine-unsupported clause about the first error line is cut');
+      } else ok(true, 'engine has no break on this page here');
+    }
+    // ── attempts that never get AI feedback (the follow-up route's refusal), by mode and edition ──
+    {
+      const { feedbackRefusal, feedbackMayFollow } = await import('../platform/aiLineCheck/service.js');
+      const reply = { resolved: true, stepReport: { lines: [{ text: 'x', status: 'note' }] } };
+      for (const mode of ['rush', 'match', 'placement', 'review']) ok(feedbackRefusal({ env: ENV, q: { _practiceMode: mode, answerType: 'numeric' }, reply }) === 'sealed' && !feedbackMayFollow({ env: ENV, q: { _practiceMode: mode, answerType: 'numeric' }, reply }), `a ${mode} attempt gets no AI feedback (404)`);
+      ok(feedbackRefusal({ env: ENV, q: { _practiceMode: 'practice', answerType: 'numeric' }, reply }) === null && feedbackRefusal({ env: ENV, q: { answerType: 'numeric' }, reply }) === null && feedbackRefusal({ env: ENV, q: { _practiceMode: 'task', answerType: 'numeric' }, reply }) === null, 'practice and task attempts are eligible');
+      ok(feedbackRefusal({ env: { ...ENV, PRI_EDITION: 'priyabhata' }, q: { _practiceMode: 'practice', answerType: 'numeric' }, reply }) === 'off', 'the India edition is refused (off)');
+      ok(feedbackRefusal({ env: ENV, q: { _practiceMode: 'practice', answerType: 'numeric' }, reply: { ...reply, resolved: false } }) === 'not-marked' && feedbackRefusal({ env: ENV, q: { _practiceMode: 'practice', answerType: 'numeric' }, reply: null }) === 'not-found', 'an unsubmitted or unmarked attempt is refused');
+      ok(feedbackRefusal({ env: ENV, q: { _practiceMode: 'practice', answerType: 'mcq' }, reply }) === 'no-lines', 'a multiple-choice attempt has no lines to comment on');
+      const routeSrc = readFileSync(new URL('../platform/practice.js', import.meta.url), 'utf8');
+      ok(/router\.post\('\/:id\/feedback'[\s\S]{0,400}Object\.keys\(req\.body \?\? \{\}\)\.length[\s\S]{0,700}'off'/.test(routeSrc), 'the route rejects a non-empty body, then asks the edition-checked switch first');
+    }
     // the key and the worked solution
     ok(!allCorrect(['x = 5', 'Therefore 6'], '', { key: { kind: 'numeric', value: 5 }, correct: false, submitted: 6 }).some(x => x.index === 1 && x.kind === 'ai-checked'), 'the last line contradicting the key is not AI-checked');
     const withRef = (lines, reference) => { const parsed = new Map(lines.map((_, i) => [i, { verdict: 'correct', comment: 'Fine.', wrongSpan: '', correctedRhs: '', claim: CLAIM }])); return decide({ question: { prompt: '' }, lines, report: null, parsed, open: lines.map((_, i) => i), reference, answer: null }); };
