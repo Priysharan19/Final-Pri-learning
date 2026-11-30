@@ -315,7 +315,17 @@ clearCache();
         ['Find x.', ['x = 2', 'x = 3'], 1, false],                                // a bare number is a case, not a binding
         ['Find x_1.', ['x_1 = 3 + 5', 'x_2 = 7 > 1'], 1, false],                  // subscripts are different names
         ['Find f(2).', ['f(2) = 3 + 5', 'f(3) = 7 > 1'], 1, false],               // function values
-        ['Find q.', ['q = 3 + 5', 'q = 7 + 1 > 1'], 1, false]                    // 7 + 1 = 8: true
+        ['Find q.', ['q = 3 + 5', 'q = 7 + 1 > 1'], 1, false],                   // 7 + 1 = 8: true
+        // exact fractions and terminating decimals bind too; a rounded value does not
+        ['Find q.', ['q = 1/2 + 1/4', 'q = 1 > 0'], 1, true],
+        ['Find q.', ['q = 1/2 + 1/4', 'q = 3/4 > 0'], 1, false],
+        ['Find q.', ['q = 0.5 + 0.25', 'q = 0.8 > 0'], 1, true],
+        ['Find q.', ['q = 0.5 + 0.25', 'q = 0.75'], 1, false],
+        ['Find q.', ['q = 1/3 + 1/3', 'q = 0.667 > 0'], 1, false],               // rounded: not judged
+        ['Find q.', ['q = 1/3', 'q = 0.33'], 1, false],
+        ['Find q.', ['q = 1/3 ≈ 0.33', 'q = 1 > 0'], 1, false],                 // "≈" : a rounded line binds nothing
+        ['Find q to 2 d.p.', ['q = 2/3 (to 2 d.p.)', 'q = 1 > 0'], 1, false],
+        ['Find T.', ['T = 15 + 68e^(-0.96)', 'T = 41'], 1, false]               // a function: never binds
       ];
       for (const [prompt, lines, at, wrong] of cases) {
         const items = lying(prompt, lines);
@@ -323,6 +333,12 @@ clearCache();
         if (wrong) ok(!ticked(items, at) && !!veto.refuted, `fourth review, lying model: ${JSON.stringify(lines[at])} after ${JSON.stringify(lines.slice(0, at))} (${prompt}) is vetoed, never ticked`);
         else ok(!veto.refuted, `true control: ${JSON.stringify(lines[at])} after ${JSON.stringify(lines.slice(0, at))} is not refuted`);
       }
+      // "satisfies the equation above" is never worded as complete
+      const one = engineCheckLine('x = 3', { above: ['x^2 = 9'], prompt: '' }), many = engineCheckLine('x = 3 or x = -3', { above: ['x^2 = 9'], prompt: '' });
+      ok(one.proved?.kind === 'satisfies-equation' && one.proved.sentence === 'x = 3 satisfies the equation above.' && !/every|all/i.test(one.proved.sentence), 'x = 3 under x^2 = 9: the tick says only that this value satisfies the equation (pinned)');
+      ok(many.proved?.sentence === 'These values satisfy the equation above.', 'several values: "These values satisfy the equation above." (pinned)');
+      const single = engineCheckLine('x = 3 or x = 3', { above: ['x^2 = 9'], prompt: '' });
+      ok(!single.proved || /^(?:This value satisfies|These values satisfy|x = 3 satisfies) the equation above\.$/.test(single.proved.sentence), 'no wording says "every value"');
       // a line that rests on a bound name or a sampled comparison is never given an engine tick
       ok(!engineCheckLine('q = 8 > 1', { above: ['q = 3 + 5'], prompt: '' }).proved, 'a chain resting on a bound name is not an engine tick');
       ok(!engineCheckLine('-3 < x < 3', { above: ['|x| < 3'], prompt: '' }).proved, 'sampling never proves: a nonlinear inequality step is not an engine tick');

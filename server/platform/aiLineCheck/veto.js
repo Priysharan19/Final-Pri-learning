@@ -264,7 +264,8 @@ function solutionCheck(text, { above, prompt }) {
       if (r === null) all = false;
     }
   }
-  return all ? { proved: { kind: 'satisfies-equation', short: 'Satisfies the equation above', sentence: 'Every value stated here satisfies the equation above.' } } : null;
+  return all ? { proved: { kind: 'satisfies-equation', short: 'Satisfies the equation above', sentence: sol.values.length === 1 ? 'This value satisfies the equation above.' : 'These values satisfy the equation above.' } } : null;      // never worded as complete: other solutions may exist
+
 }
 
 /** "Therefore 6" (or a bare value) against the value the line directly above ends on. */
@@ -434,7 +435,8 @@ function boundNames(above) {
     const vals = sides.slice(1).map(x => closedOperand(x));
     if (vals.some(v => !v) || vals.some(v => Math.abs(v.v - vals[0].v) > 1e-9 * Math.max(1, Math.abs(vals[0].v)))) continue;
     if (/^-?\d+(?:\.\d+)?$/.test(sides[1]) && sides.length === 2) continue;       // "x = 2": a case or a root, not a computed value
-    if (!/[-+*/^()!%]/.test(sides[1]) || /[A-Za-z.]/.test(sides[1]) || !Number.isInteger(vals[0].v)) continue;     // only an exact whole-number computation binds: a decimal, a function or a rounded value may be written rounded
+    // only an exact computation binds: whole numbers and fractions and terminating decimals combined with + - * / ^ and brackets; a function, a percentage, "≈" or "d.p." may be written rounded
+    if (!/[-+*/^()]/.test(sides[1]) || !/^[\d\s.+\-*/()^]+$/.test(sides[1]) || /≈|d\.?p\.?|decimal place|significant|sig\.? ?fig|round/i.test(raw) || !Number.isFinite(vals[0].v)) continue;
     bound.set(m[1], vals[0].v);
   }
   return bound;
@@ -458,7 +460,7 @@ function relationCheck(text, { prompt, above = [] }) {
     const c = closedOperand(text, mode);
     if (c) return c;
     const name = tidy(text);
-    if (/^[A-Za-z]$/.test(name) && bound.has(name) && !REDEFINING.test(raw)) { viaBinding = true; return { v: bound.get(name), decimal: false }; }
+    if (/^[A-Za-z]$/.test(name) && bound.has(name) && !REDEFINING.test(raw)) { viaBinding = true; const bv = bound.get(name); return { v: bv, decimal: !Number.isInteger(bv) }; }       // a fraction may be written to a few places later
     return null;
   };
   for (let i = 0; i < rels.length; i++) {
