@@ -93,6 +93,8 @@ const WEIGHTS = {
   'test:progress:truth': 7,
   'test:diagrams': 7,
   'test:marking:mutation:m': 7,
+  // measured locally (1 Dec 2026): the stored production-reader pages through the marker, about 4 s
+  'test:real:photo:defects': 4,
   'test:submission': 5,
   'test:marker:ap': 5,
   'test:security': 5,
