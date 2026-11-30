@@ -16,27 +16,27 @@
  },
  "total": {
   "total": 5592,
-  "full": 394,
+  "full": 397,
   "trueOnly": 2472,
-  "uncovered": 2726,
-  "fullPct": 7.05,
+  "uncovered": 2723,
+  "fullPct": 7.1,
   "trueOnlyPct": 44.21,
-  "uncoveredPct": 48.75
+  "uncoveredPct": 48.69
  },
  "halves": {
-  "trueHalfPasses": 2866,
+  "trueHalfPasses": 2869,
   "trueHalfPassesWithUnverifiableStatedValues": 125,
-  "trueHalfPassesWithoutThem": 2741,
-  "trueHalfPassPct": 51.25,
-  "wrongHalfPasses": 656,
-  "wrongHalfPassPct": 11.73,
-  "allLinesTickedAndNoneCrossed": 3568,
-  "allLinesPct": 63.81,
+  "trueHalfPassesWithoutThem": 2744,
+  "trueHalfPassPct": 51.31,
+  "wrongHalfPasses": 657,
+  "wrongHalfPassPct": 11.75,
+  "allLinesTickedAndNoneCrossed": 3571,
+  "allLinesPct": 63.86,
   "answerLineRecognisedAndKeyCorrect": 1586,
-  "answerLineOfKeyedUnits": 4312,
-  "answerLinePct": 36.78,
-  "answerHalfNotApplicableNoKey": 1280,
-  "linesTickedOnlyAsTrueAsWritten": 1986
+  "answerLineOfKeyedUnits": 4309,
+  "answerLinePct": 36.81,
+  "answerHalfNotApplicableNoKey": 1283,
+  "linesTickedOnlyAsTrueAsWritten": 1992
  },
  "byKind": {
   "bank": {
@@ -50,12 +50,12 @@
   },
   "bank-worked": {
    "total": 2247,
-   "full": 59,
+   "full": 62,
    "trueOnly": 1221,
-   "uncovered": 967,
-   "fullPct": 2.63,
+   "uncovered": 964,
+   "fullPct": 2.76,
    "trueOnlyPct": 54.34,
-   "uncoveredPct": 43.04
+   "uncoveredPct": 42.9
   },
   "generated": {
    "total": 1131,
@@ -104,31 +104,31 @@
    }
   },
   "trig step": {
-   "count": 358,
+   "count": 364,
    "example": {
     "id": "gen:y11-trigfunc:d1:053540f",
     "line": "sin 30° = 10/L"
    },
    "byKind": {
-    "generated": 72,
-    "bank": 124,
+    "generated": 76,
+    "bank": 126,
     "bank-worked": 162
    }
   },
   "algebra equation": {
-   "count": 271,
+   "count": 272,
    "example": {
     "id": "gen:y11-quadfunc:d2:aaadc5a",
     "line": "y=0"
    },
    "byKind": {
     "generated": 91,
-    "bank": 80,
+    "bank": 81,
     "bank-worked": 100
    }
   },
   "words-only reasoning": {
-   "count": 176,
+   "count": 177,
    "example": {
     "id": "gen:y11-lines:d4:b6d5695",
     "line": "y"
@@ -136,7 +136,7 @@
    "byKind": {
     "generated": 43,
     "bank": 26,
-    "bank-worked": 107
+    "bank-worked": 108
    }
   },
   "answer line not recognised (expression)": {
@@ -374,18 +374,6 @@
     "generated": 1,
     "bank": 2,
     "bank-worked": 9
-   }
-  },
-  "true line crossed": {
-   "count": 11,
-   "example": {
-    "id": "gen:y11-trigfunc:d4:d80e134",
-    "line": "45°"
-   },
-   "byKind": {
-    "generated": 4,
-    "bank": 3,
-    "bank-worked": 4
    }
   },
   "worked solution (prove) with no maths lines": {
@@ -650,11 +638,11 @@
   }
  },
  "wrongHalfFailures": {
-  "wrong step missed": 4316,
+  "wrong step missed": 4319,
   "no provable one-line mutation of any step": 410,
   "no maths lines in the worked solution": 82,
   "wrong step ticked": 23,
-  "wrong step crossed later": 19,
+  "wrong step crossed later": 17,
   "TeX not readable as a typed line (\\overrightarrow)": 15,
   "TeX not readable as a typed line (\\dot)": 13,
   "TeX not readable as a typed line (\\begin)": 8,
@@ -665,7 +653,6 @@
   "wrong step no report": 3,
   "TeX not readable as a typed line (\\bar)": 3,
   "TeX not readable as a typed line (\\sigma)": 2,
-  "wrong step crossed earlier": 2,
   "TeX not readable as a typed line (\\iff)": 2,
   "TeX not readable as a typed line (\\hat)": 2,
   "TeX not readable as a typed line (\\in)": 2,
@@ -682,12 +669,12 @@
  "byTopic": {
   "bank:a11-ma-c1": {
    "total": 238,
-   "full": 44,
+   "full": 45,
    "trueOnly": 105,
-   "uncovered": 89,
-   "fullPct": 18.49,
+   "uncovered": 88,
+   "fullPct": 18.91,
    "trueOnlyPct": 44.12,
-   "uncoveredPct": 37.39
+   "uncoveredPct": 36.97
   },
   "bank:a11-ma-e1": {
    "total": 186,
@@ -700,12 +687,12 @@
   },
   "bank:a11-ma-f1": {
    "total": 289,
-   "full": 18,
+   "full": 19,
    "trueOnly": 137,
-   "uncovered": 134,
-   "fullPct": 6.23,
+   "uncovered": 133,
+   "fullPct": 6.57,
    "trueOnlyPct": 47.4,
-   "uncoveredPct": 46.37
+   "uncoveredPct": 46.02
   },
   "bank:a11-ma-s1": {
    "total": 165,
@@ -736,12 +723,12 @@
   },
   "bank:a12-ma-c2": {
    "total": 185,
-   "full": 35,
+   "full": 36,
    "trueOnly": 88,
-   "uncovered": 62,
-   "fullPct": 18.92,
+   "uncovered": 61,
+   "fullPct": 19.46,
    "trueOnlyPct": 47.57,
-   "uncoveredPct": 33.51
+   "uncoveredPct": 32.97
   },
   "bank:a12-ma-c3": {
    "total": 138,
@@ -1395,12 +1382,12 @@
   },
   "bank:C1.3a": {
    "total": 39,
-   "full": 16,
+   "full": 17,
    "trueOnly": 12,
-   "uncovered": 11,
-   "fullPct": 41.03,
+   "uncovered": 10,
+   "fullPct": 43.59,
    "trueOnlyPct": 30.77,
-   "uncoveredPct": 28.21
+   "uncoveredPct": 25.64
   },
   "bank:C1.3b": {
    "total": 40,
@@ -1449,12 +1436,12 @@
   },
   "bank:C2.1b": {
    "total": 57,
-   "full": 6,
+   "full": 7,
    "trueOnly": 25,
-   "uncovered": 26,
-   "fullPct": 10.53,
+   "uncovered": 25,
+   "fullPct": 12.28,
    "trueOnlyPct": 43.86,
-   "uncoveredPct": 45.61
+   "uncoveredPct": 43.86
   },
   "bank:C2.2a": {
    "total": 106,
@@ -1665,12 +1652,12 @@
   },
   "bank:F1.3a": {
    "total": 77,
-   "full": 1,
+   "full": 2,
    "trueOnly": 34,
-   "uncovered": 42,
-   "fullPct": 1.3,
+   "uncovered": 41,
+   "fullPct": 2.6,
    "trueOnlyPct": 44.16,
-   "uncoveredPct": 54.55
+   "uncoveredPct": 53.25
   },
   "bank:F1.3b": {
    "total": 26,

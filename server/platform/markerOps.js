@@ -19,6 +19,7 @@ import { checkAnswer, stepCheck, methodMarks, claimFreeReport, tickRejections, A
 import { ambiguousReadings, ambiguousForms } from '../../client/src/engine/expr.js';
 import en from '../../client/src/i18n/strings.en.js';
 import { checkBankAnswer } from './qbankMarking.js';
+import { angleUnitOfSuffix } from '../../client/src/engine/units.js';
 import { markObjective, markMultiCorrect } from '../../client/src/engine/indiaExams.js';
 import { markMatrixMatch } from '../../client/src/engine/matrixMatch.js';
 import { markGraphSketch, readFeatureSet, sketchMethodCredit, sketchVerdicts } from '../../client/src/engine/graphFeatures.js';
@@ -104,7 +105,8 @@ export function stepMetaFor(q) {
   if (q.answerType === 'numeric' && a.value !== undefined) {
     const m = (q.answerPrefix || '').match(/^([a-z])\s*=$/i);
     // The letter as the question writes it: an angle $A$ is not the side $a$.
-    if (m) return { kind: 'equation', variable: m[1], solutions: [a.value], ...(a.tol > 0 ? { tol: a.tol } : {}) };
+    // An angle asked for in degrees (answerSuffix °) says so: a line `sin B = 0.96` is then read with B = 106 as 106°.
+    if (m) return { kind: 'equation', variable: m[1], solutions: [a.value], ...(a.tol > 0 ? { tol: a.tol } : {}), ...(angleUnitOfSuffix(q.answerSuffix) === 'deg' ? { angle: 'deg' } : {}) };
     // Some authored Class 8 algebra forms print only `$6m+15=7m+29$`
     // and omit answerPrefix. Derive the variable ONLY from that entire,
     // single-variable, plain algebraic equation. Other numeric prompts

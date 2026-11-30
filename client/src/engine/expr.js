@@ -1439,6 +1439,14 @@ function inverseTrigInDegrees(node) {
   if (out.t === 'call' && ['arcsin', 'arccos', 'arctan'].includes(out.fn)) return { t: 'bin', op: '*', l: out, r: { t: 'bin', op: '/', l: { t: 'num', v: 180 }, r: { t: 'num', v: Math.PI } } };
   return out;
 }
+/** The same equation with the argument of every direct trig function read in degrees: `sin B` at B = 106 is sin 106°, the unit the question works in. */
+function directTrigInDegrees(node) {
+  if (!node || typeof node !== 'object') return node;
+  const out = Array.isArray(node) ? node.slice() : { ...node };
+  for (const key of Object.keys(out)) if (out[key] && typeof out[key] === 'object') out[key] = directTrigInDegrees(out[key]);
+  if (out.t === 'call' && ['sin', 'cos', 'tan', 'sec', 'csc', 'cosec', 'cot'].includes(out.fn) && out.arg) return { ...out, arg: { t: 'bin', op: '*', l: out.arg, r: { t: 'bin', op: '/', l: { t: 'const', v: 'pi' }, r: { t: 'num', v: 180 } } } };
+  return out;
+}
 export function containsInverseTrig(node) {
   if (!node || typeof node !== 'object') return false;
   if (node.t === 'call' && ['arcsin', 'arccos', 'arctan'].includes(node.fn)) return true;
@@ -1454,9 +1462,11 @@ export function containsInverseTrig(node) {
  *     true in either unit is not false.
  * False when neither is provable.
  */
-export function equationHoldsNear(ast, variable, sol, tol) {
+export function equationHoldsNear(ast, variable, sol, tol, { degrees = false } = {}) {
   if (!ast || ast.t !== 'equation' || !Number.isFinite(sol)) return false;
   const readings = containsInverseTrig(ast) ? [ast, inverseTrigInDegrees(ast)] : [ast];
+  // The question works in degrees (its answer is an angle in °): the line `sin B = 0.96` is read with B = 106 as 106°, as well as in radians.
+  if (degrees === true) readings.push(directTrigInDegrees(ast));
   for (const reading of readings) {
     const diff = x => {
       try {
