@@ -130,7 +130,12 @@ export const TEXT = Object.freeze({
   aiDoubtLead: 'AI thinks this line may be wrong:',
   aiWhat: 'AI-checked: the engine could not check this line, so an AI model read it. It is not verified by Pri\u2019s engine, and it never changes your marks.',
   aiMarks: 'Marks are set only by Pri\u2019s engine.',
-  aiCorrection: 'The AI suggests:'
+  aiCorrection: 'The AI suggests:',
+  aiFeedbackLabel: 'Feedback written by AI. Marks are set by Pri\u2019s engine.',
+  aiExplained: 'Explained by AI:',
+  markJustification: 'Mark justification',
+  howToFix: 'How to fix it',
+  fixFallback: 'The question\u2019s own worked solution shows the full method.'
 });
 
 // the stable class ids the engine's display fields emit on every tick (engine/displayFields.js CLASSES), to a phrase; a class not listed has no phrase
@@ -236,7 +241,7 @@ export function buildTeacherMarks({ page, table = null } = {}) {
     return {
       n: l.n, kind: right ? 'right' : 'wrong', cls, phrase: right ? (ex ? ex.short : phraseOf(cls)) : reasonOf(l.card), classPhrase: right ? phraseOf(cls) : null, explain: ex,
       reason: right ? null : reasonOf(l.card), reasonRaw: right ? null : (reasonRaw(l.card) || null), corrected: right ? null : (l.card.corrected || null),
-      paid,
+      paid, aiExplain: l.card.aiExplain || null,
       box: l.box || null
     };
   });
@@ -412,7 +417,10 @@ export function buildAssessment({ page, table = null, attempt = null } = {}) {
   const s = n => (n === 1 ? '' : 's');
   const aiChecked = page.lines.filter(l => l.status === 'ai-checked').length, aiDoubt = page.lines.filter(l => l.status === 'ai-doubt').length;
   const footer = [`${corrections} correction${s(corrections)}`, ...(aiChecked ? [`${aiChecked} AI-checked`] : []), ...(aiDoubt ? [`${aiDoubt} AI doubt${s(aiDoubt)}`] : []), ...(rows.length ? [`${satisfied} criteri${satisfied === 1 ? 'on' : 'a'} satisfied`] : [])].join(' · ');
-  return { attempt: Number.isInteger(attempt) && attempt >= 1 ? attempt : 1, mark, state, rows, footer, corrections, satisfied, aiChecked, aiDoubt, aiNote: aiChecked || aiDoubt ? `${TEXT.aiWhat} ${TEXT.aiMarks}` : null };
+  const fb = page.aiFeedback || null;
+  const anyExplain = page.lines.some(l => l.card?.aiExplain);
+  const feedback = fb || anyExplain ? { label: TEXT.aiFeedbackLabel, note: fb?.note || null, justification: (fb?.justification || []).map(j => ({ n: j.criterion + 1, sentence: j.sentence })), steps: fb?.steps || null, fallback: !!fb?.fallback } : null;
+  return { feedback, attempt: Number.isInteger(attempt) && attempt >= 1 ? attempt : 1, mark, state, rows, footer, corrections, satisfied, aiChecked, aiDoubt, aiNote: aiChecked || aiDoubt ? `${TEXT.aiWhat} ${TEXT.aiMarks}` : null };
 }
 
 /** What a screen reader hears for a mark: "Line 4: correct. Correct differentiation." */
@@ -431,6 +439,7 @@ export const listWords = m => (m.kind === 'ai' || m.kind === 'doubt' ? {
 } : {
   head: m.kind === 'right' ? (m.phrase || TEXT.correct) : TEXT.wrong,
   tail: m.kind === 'wrong' && m.phrase ? m.phrase : null,
+  aiExplain: m.aiExplain ? `${TEXT.aiExplained} ${m.aiExplain}` : null,
   corrected: m.kind === 'wrong' && m.corrected ? `Corrected line: ${m.corrected}` : null,
   mark: m.paid ? `Mark ${m.paid.text}.` : null
 });
@@ -558,11 +567,14 @@ export function detailFor(m, card = null) {
     const sentence = (/^(.+?[.!?])(\s|$)/.exec(why) || [])[1] || '';
     if (sentence && sentence !== m.reasonRaw) lines.push([{ t: 'prose', v: sentence.slice(0, 160) }]);
     if (m.corrected) lines.push([T(`${TEXT.corrected} `), M(String(m.corrected))]);
+    if (m.aiExplain) lines.push([T(`${TEXT.aiExplained} ${m.aiExplain}`)]);
     return { title: `Line ${m.n}: wrong`, lines, mark: null };
   }
   const general = m.cls && Object.hasOwn(DETAILS, m.cls) ? DETAILS[m.cls] : TEXT.provedTrue;
   const specific = m.explain && m.explain.sentence ? [{ t: 'prose', v: m.explain.sentence }] : null;
-  return { title: `Line ${m.n}: correct`, lines: [specific || piecesSentence(m.cls, card?.how, card?.fact) || [T(general)]], mark: m.paid ? `${TEXT.markAwarded} ${m.paid.text}.` : null };
+  const lines = [specific || piecesSentence(m.cls, card?.how, card?.fact) || [T(general)]];
+  if (m.aiExplain) lines.push([T(`${TEXT.aiExplained} ${m.aiExplain}`)]);
+  return { title: `Line ${m.n}: correct`, lines, mark: m.paid ? `${TEXT.markAwarded} ${m.paid.text}.` : null };
 }
 
 /**

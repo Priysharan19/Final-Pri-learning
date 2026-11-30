@@ -178,3 +178,13 @@
 
 /* maths set beside a tick is the size of the words around it */
 .mp-t-say .katex, .mp-t-words .katex { font-size: 1em; }
+
+/* the AI's written feedback in the examiner's workspace: type and fine rules, one label for the whole page */
+.mp-t-just ol, .mp-t-fix ol { margin: var(--space-1) 0 0; padding: 0; list-style: none; display: grid; gap: var(--space-2); font-size: 14px; line-height: 1.5; }
+.mp-t-fix ol { counter-reset: fix; }
+.mp-t-fix li { counter-increment: fix; padding-left: 26px; position: relative; font-family: var(--font-math); }
+.mp-t-fix li::before { content: counter(fix); position: absolute; left: 0; color: var(--mk-quiet); font: 600 12px/1.6 var(--font); }
+.mp-t-just .mp-t-ord { margin-right: var(--space-2); }
+.mp-t-fix p { margin: var(--space-1) 0 0; font-size: 14px; }
+.mp-t-ailabel { margin: var(--space-4) 0 0; color: var(--mk-quiet); font-size: 12.5px; line-height: 1.45; }
+.mp-t-aiw { color: var(--mk-accent); }

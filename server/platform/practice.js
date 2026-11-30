@@ -1741,9 +1741,20 @@ export function createPracticeRouter(db, { transcribe = transcribeHandwriting, e
         const shown = evidence.shownReport ? (evidence.stepReport ? adoptProved(evidence.stepReport, evidence.shownReport) : evidence.shownReport) : evidence.stepReport;
         const key = fq.answerType === 'numeric' && Number.isFinite(Number(fq.answer?.value)) ? { kind: 'numeric', value: Number(fq.answer.value) } : null;
         const submitted = /^\s*[-\u2212]?\d+(?:\.\d+)?\s*$/.test(String(markAnswer ?? '')) ? Number(String(markAnswer).replace('\u2212', '-')) : null;
+        // The engine's own award data, computed the way the commit computes it (the same pure functions); the layer only COMPARES its sentences with it.
+        let marksData = null;
+        try {
+          const possible = marksPossibleFor(fq);
+          const stamped = typeof fq._methodScheme === 'string';
+          const faOnly = fq._marking === FINAL_ANSWER_MARKING;
+          const sch = !faOnly && stamped ? schemePay({ q: fq, report: evidence.stepReport || null, topic: evidence.topicTicks ?? null, correct: result.correct === true, marksPossible: possible, env }) : null;
+          const counted2 = faOnly || stamped ? { stepReport: evidence.stepReport || null, partial: sch?.paid && !result.correct ? sch.partial : null, ...(stamped && evidence.topicTicks !== undefined ? { topicTicks: evidence.topicTicks } : {}) } : evidence;
+          marksData = { awarded: practiceMarksEarned(fq, result, counted2, possible), possible,
+            rows: sch?.paid ? sch.items.map(i => ({ text: String(i.text ?? ''), marks: Number(i.marks) || 0, awarded: i.awarded === true, lines: Array.isArray(i.lines) ? i.lines : [] })) : null };
+        } catch { marksData = null; }
         try {
           aiCheck = await runAiLineCheck({
-            question: fq, questionId: qid, working, report: shown, env,
+            question: fq, questionId: qid, working, report: shown, env, marks: marksData,
             reference: [`Answer: ${answerTextFor(fq)}`, ...(Array.isArray(fq.steps) ? fq.steps.slice(0, 14).map(st => `${String(st?.h ?? '')}: ${String(st?.d ?? '')}`) : [])].join('\n'),
             answer: { key, correct: result.correct === true, submitted },
             reserve: () => reserveLineCheck(db, { accountId, env, now })
@@ -1924,7 +1935,7 @@ export function createPracticeRouter(db, { transcribe = transcribeHandwriting, e
       // The AI line check, folded into the DISPLAYED report only (after every mark and the scheme pay: nothing above reads it). A line the engine
       // judged is never touched; AI lines carry `ai` and are labelled by the page. Stored with the reply, so a re-opened page cannot change.
       if (resolved && !invalid && !notRead && aiCheck) {
-        const folded = applyAiLineCheck({ report: response.stepReport || null, result: aiCheck, working });
+        const folded = applyAiLineCheck({ report: response.stepReport || null, result: aiCheck, working, marksFinal: { awarded: marksEarned, possible: marksPossible } });
         if (folded) { response.stepReport = folded; delete response.noLineReport; }
       }
       // Everything this reply adds to the account's records goes in ONE

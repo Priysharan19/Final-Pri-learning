@@ -28,6 +28,9 @@ const args = process.argv.slice(2);
 const flag = name => { const i = args.indexOf(`--${name}`); return i >= 0 ? (args[i + 1] && !args[i + 1].startsWith('--') ? args[i + 1] : true) : null; };
 const OUT = flag('out');
 const PLAN = flag('plan') === true;
+const NOTE = flag('note') === true;
+const RESCORE = typeof flag('rescore-note') === 'string' ? flag('rescore-note') : null;   // recompute the guarded note from stored provider answers (no call): after a fix to the guard          // the second evaluation (1 Dec 2026): the whole structure (explanations, note, mark justification, how to fix it) on a sample of pages
+const PRIOR = Number(flag('prior') || 0);   // provider calls already spent on this task by earlier runs (counted against --budget)
 const BUDGET = Number(flag('budget') || 400);
 const NQ = Number(flag('questions') || 130);
 const TIME = Number(flag('time') || 0);          // stop asking new pages after this many seconds (re-run to continue: every answer is cached)
@@ -215,7 +218,7 @@ if (PLAN) process.exit(0);
 
 // ── the provider, counted ────────────────────────────────────────────────────
 const COUNT_FILE = path.join(OUT, 'calls.json');
-const counter = fs.existsSync(COUNT_FILE) ? JSON.parse(fs.readFileSync(COUNT_FILE, 'utf8')) : { calls: 0 };
+const counter = fs.existsSync(COUNT_FILE) ? JSON.parse(fs.readFileSync(COUNT_FILE, 'utf8')) : { calls: PRIOR };
 const realFetch = globalThis.fetch;
 const als = new AsyncLocalStorage();
 globalThis.fetch = async (url, init) => {
@@ -234,6 +237,65 @@ const evalEnv = { ...process.env, PRI_FEATURE_AI_LINE_CHECK: '1', PRI_EDITION: '
 const cfg = aiLineCheckConfig(evalEnv);
 if (!cfg.usable) { console.error('the provider is not configured in this environment'); process.exit(2); }
 console.log(`model ${cfg.model}, reasoning effort ${cfg.reasoningEffort}, timeout ${cfg.timeoutMs} ms, budget ${BUDGET}, calls so far ${counter.calls}`);
+
+
+
+// ── rescoring the stored note answers with the CURRENT guard (no provider call) ──
+if (RESCORE) {
+  const FB = await import('../server/platform/aiLineCheck/feedback.js');
+  const recs = JSON.parse(fs.readFileSync(path.join(RESCORE, 'note-pages.json'), 'utf8'));
+  const byId = new Map(pages.map(p => [p.id, p]));
+  const out = recs.map(r => {
+    const pg = byId.get(r.id);
+    const e = pg.engine;
+    const breakAt = (e.report?.lines || []).findIndex(l => l?.status === 'break');
+    const doubt = (r.result?.lines || []).filter(x => x.kind === 'ai-doubt').map(x => x.index + 1);
+    const guarded = FB.cleanNote({ note: r.rawNote, lines: pg.lines, report: e.report, prompt: pg.q.prompt, reference: sentenceOf(pg.q, pg.key), marks: r.marks, firstBreakLine: breakAt >= 0 ? breakAt + 1 : null, doubtLines: doubt });
+    return { id: r.id, version: r.version, wrongLines: r.wrongLines, rawNote: r.rawNote, guardedNow: guarded };
+  });
+  fs.writeFileSync(path.join(RESCORE, 'note-rescored.json'), JSON.stringify(out, null, 1));
+  console.log(`rescored ${out.length} notes`);
+  process.exit(0);
+}
+
+// ── the second evaluation: the whole structure on a small sample of pages ─────
+if (NOTE) {
+  const { parseFull } = await import('../server/platform/aiLineCheck/schema.js');
+  const FB = await import('../server/platform/aiLineCheck/feedback.js');
+  const NOTE_PAGES = Number(flag('note-pages') || 21);
+  const pick = (xs, n) => { const step = Math.max(1, Math.floor(xs.length / n)); return xs.filter((_, i) => i % step === 0).slice(0, n); };
+  const owner = pages.filter(p => p.kind === 'owner' && ['owner:product-rule', 'owner:real47', 'owner:real48'].includes(p.id));
+  const synthTrue = pick(pages.filter(p => p.version === 'true' && p.kind !== 'owner' && p.engine.report), 9);
+  const synthWrong = pick(pages.filter(p => p.wrongLines.length && p.kind !== 'owner' && p.engine.report), 9);
+  const only = typeof flag('only') === 'string' ? flag('only').split(',') : null;
+  const sample = only ? pages.filter(p => only.includes(p.id)) : [...owner, ...synthTrue, ...synthWrong].slice(0, NOTE_PAGES);
+  // illustrative engine award rows for the owner's product-rule page ONLY (the stub question carries no scheme): they stand in for the engine's award data
+  const ROWS = { 'owner:product-rule': [{ text: 'Applies the product rule', marks: 1, awarded: true, lines: [5] }, { text: 'Substitutes x = -1 and evaluates the gradient', marks: 1, awarded: true, lines: [9, 11] }] };
+  const out = [];
+  for (const pg of sample) {
+    const cacheFile = path.join(OUT, 'note-cache', `${crypto.createHash('sha256').update(pg.id).digest('hex').slice(0, 24)}.json`);
+    fs.mkdirSync(path.dirname(cacheFile), { recursive: true });
+    if (fs.existsSync(cacheFile)) { out.push(JSON.parse(fs.readFileSync(cacheFile, 'utf8'))); continue; }
+    if (counter.calls >= BUDGET) { console.error('budget reached'); break; }
+    AI.clearCache();
+    const current = { raw: null }; const stats = {};
+    const rows = ROWS[pg.id] || null;
+    const e = pg.engine;
+    const marks = { awarded: rows ? rows.reduce((n, r) => n + (r.awarded ? r.marks : 0), 0) : (e.correct ? 1 : 0), possible: rows ? rows.reduce((n, r) => n + r.marks, 0) : 1, rows };
+    const answer = { key: pg.q.answerType === 'numeric' && Number.isFinite(Number(pg.q.answer?.value)) ? { kind: 'numeric', value: Number(pg.q.answer.value) } : null, correct: pg.version === 'conclusion' ? false : e.correct, submitted: /^-?\d+(?:\.\d+)?$/.test(String(pg.key)) ? Number(pg.key) : null };
+    let result = null;
+    try { result = await als.run(current, () => AI.runAiLineCheck({ question: pg.q, questionId: pg.id, working: pg.lines.join('\n'), report: e.report, reference: sentenceOf(pg.q, pg.key), answer, marks, env: evalEnv, stats })); } catch (err) { result = null; }
+    const raw = current.raw;
+    let text = ''; try { const j = JSON.parse(raw.text); text = j.output_text ?? j.output.flatMap(x => x.content || []).find(q => typeof q.text === 'string').text; } catch { text = ''; }
+    const rec = { id: pg.id, version: pg.version, topic: pg.topic, lines: pg.lines, wrongLines: pg.wrongLines, key: pg.key, prompt: pg.q.prompt, engineStatus: (e.report?.lines || []).map(l => l.status), answerCorrect: answer.correct, marks,
+      rawNote: parseFull(text, { asked: [...Array(pg.lines.length).keys()], lines: pg.lines }).note, rawText: text, result, stats, ms: raw?.ms ?? null, status: raw?.status ?? null };
+    if (raw && raw.status === 200) fs.writeFileSync(cacheFile, JSON.stringify(rec));
+    out.push(rec);
+  }
+  fs.writeFileSync(path.join(OUT, 'note-pages.json'), JSON.stringify(out, null, 1));
+  console.log(`note evaluation: ${out.length} pages, provider calls so far ${counter.calls} of ${BUDGET}`);
+  process.exit(0);
+}
 
 const ablationNoRef = new Set();   // pages also asked WITHOUT the reference (set below)
 const results = [];

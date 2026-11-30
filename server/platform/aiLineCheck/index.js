@@ -25,7 +25,8 @@ import { recordProviderCall, recordProviderUsage } from '../metrics.js';
 import { publicDescription } from '../lineInterpreter/givens.js';
 import { ruleInterpretation } from '../lineInterpreter/rules.js';
 import { verifyLines } from '../lineInterpreter/verifier.js';
-import { parseResponse, MAX_LINES } from './schema.js';
+import { parseFull, MAX_LINES } from './schema.js';
+import { cleanNote, cleanMarkJustification, explainEngineLines, verifiedFixSteps, engineFact, LABEL } from './feedback.js';
 import { buildRequest, LAYER_VERSION } from './request.js';
 import { commentFor } from './sanitise.js';
 import { engineCheckLine, endValueOf, correctionHolds } from './veto.js';
@@ -237,12 +238,16 @@ const tally = items => ({
  *   reserve    async () => { ok, release? }  the spend gate (budget.js)
  * @returns {Promise<null | { version, lines, counts, status, ... }>}  null: show exactly what is shown today
  */
-export async function runAiLineCheck({ question, questionId = null, working, report, reference = '', answer = null, env = process.env, fetchImpl = globalThis.fetch, reserve = null, now = Date.now(), signal = null, stats = null }) {
+export async function runAiLineCheck({ question, questionId = null, working, report, reference = '', answer = null, marks = null, env = process.env, fetchImpl = globalThis.fetch, reserve = null, now = Date.now(), signal = null, stats = null }) {
   if (!aiLineCheckEnabled(env)) return null;
   const lines = nonBlankLines(working);
   if (!lines.length || lines.length > MAX_LINES) return null;
   const open = openIndices(report, lines);
-  if (!open.length) return null;
+  // The lines the engine DECIDED, up to and including its first cross: the model puts the engine's verdict into specific words (verdict unchanged).
+  const reportLines = Array.isArray(report?.lines) && report.lines.length === lines.length ? report.lines : [];
+  const breakAt = reportLines.findIndex(l => l?.status === 'break');
+  const explain = reportLines.flatMap((l, i) => ((l?.status === 'ok' || l?.status === 'break') && (breakAt < 0 || i <= breakAt) ? [i] : []));
+  if (!open.length && !explain.length) return null;
   // No question id, no cache: a page is never matched to a result by its text alone.
   const key = questionId ? cacheKey(questionId, lines, question?.prompt ?? '') : null;
   const hit = key ? recall(key, now) : null;
@@ -256,7 +261,8 @@ export async function runAiLineCheck({ question, questionId = null, working, rep
   }
   const body = buildRequest({
     prompt: publicDescription(question).prompt ?? String(question?.prompt ?? ''), lines,
-    engine: engineVerdicts(report, lines.length), check: open, reference,
+    engine: engineVerdicts(report, lines.length), check: open, explain, engineReasons: reportLines.map(engineFact), reference,
+    marks, firstWrongLine: breakAt >= 0 ? breakAt : null, answerCorrect: answer ? answer.correct === true : null,
     model: config.model, reasoningEffort: config.reasoningEffort, temperature: temperatureSupported ? 0 : null
   });
   const result = await callProvider({ config, body, fetchImpl, signal });
@@ -268,9 +274,18 @@ export async function runAiLineCheck({ question, questionId = null, working, rep
     if (result.status === 'unreachable' && reservation?.release) { try { await reservation.release(); } catch { /* the unit stays spent */ } }
     return null;
   }
-  const parsed = parseResponse(result.text, { asked: open, lines });
-  const items = decide({ question, lines, report, parsed, open, reference, answer });
-  const value = { version: LAYER_VERSION, lines: items, counts: tally(items), asked: open.length };
+  const full = parseFull(result.text, { asked: [...open, ...explain], lines });
+  const prompt = String(question?.prompt ?? '');
+  const items = decide({ question, lines, report, parsed: full.lines, open, reference, answer });
+  const explained = explainEngineLines({ parsed: full.lines, indices: explain, lines, report, prompt, reference });
+  const doubtLines = items.filter(x => x.kind === 'ai-doubt').map(x => x.index + 1);
+  const note = cleanNote({ note: full.note, lines, report, prompt, reference, marks, firstBreakLine: breakAt >= 0 ? breakAt + 1 : null, doubtLines });
+  const justification = cleanMarkJustification({ items: full.markJustification, rows: marks?.rows, lines, report, prompt, reference, marks });
+  const wrong = answer && answer.correct === false && breakAt >= 0;
+  const fix = wrong ? verifiedFixSteps({ steps: full.fixSteps, lines, wrongIndex: breakAt, prompt, key: answer?.key ?? null }) : null;
+  const feedback = { label: LABEL, note, markJustification: justification, fixSteps: fix, fixFallback: !!wrong && !fix, marksBasis: marks ? { awarded: marks.awarded, possible: marks.possible } : null };
+  const all = [...items, ...explained];
+  const value = { version: LAYER_VERSION, lines: all, counts: { ...tally(items), explained: explained.length }, asked: open.length, feedback };
   if (key) remember(key, value, now);
   return value;
 }
@@ -283,8 +298,12 @@ const NOTE_FALLBACK = 'Pri could not check this line against the question.';
  * stay `note` lines (so any older reader still sees "not checked") and carry `ai` for the page. A line the layer did not speak on is
  * returned as it was. Marks never read this: it is called on the reply after every mark was computed.
  */
-export function applyAiLineCheck({ report, result, working }) {
-  if (!result || !Array.isArray(result.lines) || !result.lines.length) return report || null;
+export function applyAiLineCheck({ report, result, working, marksFinal = null }) {
+  let fb = result?.feedback;
+  // the mark justification was checked against the engine's award as computed before the commit; if the commit's mark differs, no sentence about marks is shown
+  if (fb && fb.marksBasis && marksFinal && (fb.marksBasis.awarded !== marksFinal.awarded || fb.marksBasis.possible !== marksFinal.possible)) fb = { ...fb, markJustification: [] };
+  const hasFeedback = !!fb && (fb.note || fb.fixFallback || fb.fixSteps || (fb.markJustification || []).length);
+  if (!result || !Array.isArray(result.lines) || (!result.lines.length && !hasFeedback)) return report || null;
   const texts = nonBlankLines(working);
   const base = Array.isArray(report?.lines) ? report.lines : null;
   if (base && base.length !== texts.length) return report;
@@ -292,6 +311,8 @@ export function applyAiLineCheck({ report, result, working }) {
   const lines = texts.map((text, i) => {
     const own = base ? base[i] : null;
     const x = byIndex.get(i);
+    // the model's words for a line the engine decided: the engine's own line, unchanged, plus the comment
+    if (x && x.kind === 'engine-explain' && decided(own)) return { ...own, aiComment: { comment: x.comment, v: 1 } };
     if (!x || decided(own)) return own || { text, status: 'note', unverified: true, state: 'unverified', note: NOTE_FALLBACK };
     if (x.kind === 'engine-proved') {
       return { ...(own || {}), text, status: 'ok', state: 'verified', unverified: undefined, note: x.sentence, valueChain: { rule: x.rule }, explain: { short: x.short, sentence: x.sentence }, fromAiLayer: true };
@@ -308,6 +329,7 @@ export function applyAiLineCheck({ report, result, working }) {
     ...(report || { source: 'value-chain', firstBreak: -1, diagnosis: null }),
     lines,
     aiLineCheck: { version: result.version, ...result.counts },
+    ...(hasFeedback ? { aiFeedback: fb } : {}),
     summary: {
       ...prior,
       total: lines.length,

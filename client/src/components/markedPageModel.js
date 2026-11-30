@@ -167,6 +167,7 @@ export function buildMarkedPage({ model, boxes = null, markReady = true } = {}) 
     // `unread`: the lines Pri could not read at all (the reading floor), a subset of `lines`; they get their own sentence.
     collapsed: quiet.length ? { lines: quiet, count: quiet.length, list: listOf(quiet), unread: cards.filter(c => c.status === 'unread').map(c => c.n), reason: model.unverified?.reason || null } : null,
     aligned,
+    aiFeedback: model.aiFeedback ?? null,
     firstError: first ? first.n : null,
     // The engine's own index of the first break (0-based line index), when its report carries one.
     firstBreakLine: Number.isInteger(model.firstBreakIndex) && model.firstBreakIndex >= 0 && model.firstBreakIndex < cards.length ? model.firstBreakIndex + 1 : null

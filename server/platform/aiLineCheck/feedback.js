@@ -1,0 +1,138 @@
+// ─────────────────────────────────────────────────────────────────────────────
+// Pri Learning · AI line check · the written feedback: line explanations, the page note, the mark justification, how to fix it
+//
+// OWNER INSTRUCTION, 1 December 2026: "build the whole structure where open ai gives the feedback too and detailed feedback".
+// Every text field the model returns passes the sanitiser and the anti-hallucination guard (sanitise.js) SENTENCE BY SENTENCE: a sentence that
+// carries a number or relation that is not in the page, the question, the worked solution or an engine-computed value is dropped, and so is
+// one that contradicts what the engine decided. The engine's verdicts, marks and corrected values are never replaced by the model's.
+//
+//   explainEngineLines   the model words WHY the engine ticked or crossed a line; the verdict stays the engine's; a contradiction is discarded
+//   cleanNote            3 to 6 sentences for the Examiner's note slot; sentences that fail are dropped; nothing left, no note
+//   cleanMarkJustification  one sentence per criterion, validated against the engine's award data (a different mark: discarded)
+//   verifiedFixSteps     the shortest correct continuation from the first wrong line; each step is proved by the engine or dropped;
+//                        fewer than two survivors: none (the page then points to the question's own worked solution)
+// Nothing here sets or reads a mark except to COMPARE a sentence with the engine's own award.
+// ─────────────────────────────────────────────────────────────────────────────
+import { sanitiseComment } from './sanitise.js';
+import { engineCheckLine, endValueOf } from './veto.js';
+import { MAX_SENTENCE_CHARS } from './schema.js';
+
+export const LABEL = 'Feedback written by AI. Marks are set by Pri’s engine.';
+const ERRORISH = /(?<!\bno\s)(?<!\bnot\s)(?<!\bwithout\s)(?<!\bany\s)\b(?:error|errors|mistake|mistakes|slip|slips|incorrect|wrong|incorrectly)\b/i;
+// The engine cannot certify a whole page, so no sentence may say the page has no error or is all correct.
+const WHOLE_PAGE_CLAIM = /\b(?:nothing|no (?:errors?|mistakes?|slips?)|nothing is (?:identified as )?wrong|everything is correct|all (?:the )?(?:lines|working|steps) (?:are|is) correct|no (?:wrong|incorrect) (?:lines?|steps?)|according to the recorded)\b/i;
+const sentencesOf = text => String(text ?? '').replace(/\s+/g, ' ').trim().split(/(?<=[.!?])\s+(?=[A-Z0-9(])/).map(s => s.trim()).filter(Boolean);
+
+/** The text the engine itself holds for a line (its reason, its diagnosis, its corrected line): numbers in it are the engine's own. */
+export function engineTextOf(line) {
+  if (!line) return '';
+  const d = line.diagnosis || {};
+  return [line.note, d.message, d.whatChanged, d.whyWrong, d.corrected, d.check, line.explain?.short, line.explain?.sentence].filter(x => typeof x === 'string').join(' ');
+}
+
+/** What the model is told the engine said, per line (short): so a generic engine reason can be put in words. */
+export function engineFact(line) {
+  const t = engineTextOf(line).replace(/\$/g, '').replace(/\s+/g, ' ').trim();
+  return t.slice(0, 200);
+}
+
+/**
+ * Comments on the lines the engine DECIDED. Returns [{ index, kind: 'engine-explain', comment }].
+ * A comment that contradicts the engine (calls an engine tick wrong, an engine cross correct), says "cannot tell", fails the sanitiser, or
+ * is the model's reading of a line it was not asked about, is discarded: there is no generic fallback here (the engine's own reason stands).
+ */
+export function explainEngineLines({ parsed, indices, lines, report, prompt, reference }) {
+  const out = [];
+  const rl = Array.isArray(report?.lines) ? report.lines : [];
+  for (const i of indices) {
+    const p = parsed.get(i);
+    const e = rl[i];
+    if (!p || !e) continue;
+    if (e.status === 'ok' && p.verdict !== 'correct') continue;
+    if (e.status === 'break' && p.verdict !== 'incorrect') continue;
+    if (e.status !== 'ok' && e.status !== 'break') continue;
+    const clean = sanitiseComment(p.comment, { line: lines[i], above: lines[i - 1] ?? '', prompt, solution: reference, extra: engineTextOf(e), lineCount: lines.length });
+    if (clean) out.push({ index: i, kind: 'engine-explain', comment: clean });
+  }
+  return out;
+}
+
+const pageContext = ({ lines, report, prompt, reference, marks }) => ({
+  line: lines.join('\n'), above: '', prompt, solution: reference, lineCount: lines.length,
+  extra: `${(report?.lines || []).map(engineTextOf).join(' ')} ${marks ? `${marks.awarded} ${marks.possible}` : ''}`
+});
+
+/** The Examiner's note: the sentences that pass, at most six, or null. `firstBreakLine` is 1-based or null (the engine's first cross). */
+export function cleanNote({ note, lines, report, prompt, reference, marks, firstBreakLine, doubtLines = [] }) {
+  const ctx = pageContext({ lines, report, prompt, reference, marks });
+  const kept = [];
+  for (const s of sentencesOf(note)) {
+    const clean = sanitiseComment(s, ctx, { allowAdvice: true, maxChars: MAX_SENTENCE_CHARS });
+    if (!clean || WHOLE_PAGE_CLAIM.test(clean)) continue;
+    // line numbers it names must be real lines; the one it calls an error must be the engine's first cross
+    const named = [...clean.matchAll(/\bline\s+(\d+)/gi)].map(m => Number(m[1]));
+    if (named.some(n => n < 1 || n > lines.length)) continue;
+    if (ERRORISH.test(clean)) {
+      if (!firstBreakLine && !doubtLines.length) continue;                                    // the engine found nothing wrong: no sentence may say there is
+      if (firstBreakLine && named.length && !named.includes(firstBreakLine) && !named.every(n => n > firstBreakLine)) continue;
+    }
+    kept.push(clean);
+    if (kept.length === 6) break;
+  }
+  return kept.length ? kept.join(' ') : null;
+}
+
+const MARK_N = /(\d+(?:\.\d+)?)\s*(?:\/\s*(\d+(?:\.\d+)?)\s*)?marks?\b/gi;
+/**
+ * rows: the engine's award data [{ text, marks, awarded, lines: [1-based] }]. A sentence is kept for a criterion only if it passes the sanitiser (marks may
+ * be named here), says nothing the engine's award contradicts (the number of marks, earned or lost) and names only that criterion's lines.
+ */
+export function cleanMarkJustification({ items, rows, lines, report, prompt, reference, marks }) {
+  if (!Array.isArray(rows) || !rows.length) return [];
+  const ctx = pageContext({ lines, report, prompt, reference, marks });
+  ctx.extra += ` ${rows.map(r => `${r.text} ${r.marks} ${r.lines?.join(' ') ?? ''}`).join(' ')}`;
+  const seen = new Set();
+  const out = [];
+  for (const it of items) {
+    const row = rows[it.criterion];
+    if (!row || seen.has(it.criterion)) continue;
+    const clean = sanitiseComment(it.sentence, ctx, { allowMarks: true, allowAdvice: true, maxChars: MAX_SENTENCE_CHARS });
+    if (!clean) continue;
+    let bad = false;
+    for (const m of clean.matchAll(MARK_N)) {
+      const a = Number(m[1]), b = m[2] === undefined ? null : Number(m[2]);
+      if (b !== null ? !(a === (row.awarded ? row.marks : 0) && b === row.marks) : !(a === row.marks || a === (row.awarded ? row.marks : 0))) bad = true;
+    }
+    for (const m of clean.matchAll(/\b(\d+)\s+of\s+(\d+)\b/g)) if (!(Number(m[1]) === (row.awarded ? row.marks : 0) && Number(m[2]) === row.marks)) bad = true;
+    if (row.awarded && /\b(?:lost|not awarded|no mark|missed|was not earned|not earned)\b/i.test(clean)) bad = true;
+    if (!row.awarded && /\b(?:earned|awarded|gained|full marks?|was given)\b/i.test(clean) && !/\bnot\b/i.test(clean)) bad = true;
+    const lineRefs = [...clean.matchAll(/\blines?\s+(\d+)/gi)].map(m => Number(m[1]));
+    if (lineRefs.some(n => n < 1 || n > lines.length)) bad = true;
+    // a sentence about a criterion may name only the lines the engine tied to it (when it tied any)
+    if (Array.isArray(row.lines) && row.lines.length && lineRefs.some(n => !row.lines.includes(n))) bad = true;
+    if (!bad) { seen.add(it.criterion); out.push({ criterion: it.criterion, sentence: clean }); }
+  }
+  return out;
+}
+
+/**
+ * How to fix it. Steps are taken in order; each must be PROVED by the engine against the line before it (the wrong line's predecessor, then the
+ * kept steps). A step the engine cannot prove is dropped. With a numeric key, the last kept step must end on it. Fewer than two kept steps: null.
+ */
+export function verifiedFixSteps({ steps, lines, wrongIndex, prompt, key = null }) {
+  if (!Number.isInteger(wrongIndex) || wrongIndex < 0) return null;
+  const above = lines.slice(0, wrongIndex);
+  const kept = [];
+  for (const raw of steps) {
+    const step = String(raw ?? '').replace(/\s+/g, ' ').trim();
+    if (!step || /[<>{}$\\`]|https?:/i.test(step)) continue;
+    const r = engineCheckLine(step, { above: [...above, ...kept], prompt });
+    if (r.proved) kept.push(step);
+  }
+  if (kept.length < 2) return null;
+  if (key && key.kind === 'numeric') {
+    const end = endValueOf(kept[kept.length - 1]);
+    if (end === null || Math.abs(end - key.value) > 1e-9 * Math.max(1, Math.abs(key.value))) return null;
+  }
+  return kept;
+}

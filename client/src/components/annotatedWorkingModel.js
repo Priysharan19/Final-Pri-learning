@@ -33,6 +33,18 @@ const aiOf = l => {
   if (!a || (a.verdict !== 'checked' && a.verdict !== 'doubt') || typeof a.comment !== 'string' || !a.comment) return null;
   return { verdict: a.verdict, comment: a.comment.slice(0, 200), generic: a.generic === true, corrected: typeof a.corrected === 'string' && a.corrected ? a.corrected.slice(0, 120) : null };
 };
+// An AI model's words for a line the ENGINE decided (server/platform/aiLineCheck/feedback.js): the engine's verdict and reason are unchanged; this only says what the line did.
+const aiExplainOf = l => (typeof l?.aiComment?.comment === 'string' && l.aiComment.comment ? l.aiComment.comment.slice(0, 200) : null);
+// The page-level feedback the AI wrote (the Examiner's note, the mark justification, how to fix it), already guarded on the server.
+export const aiFeedbackOf = r => {
+  const f = r?.aiFeedback;
+  if (!f || typeof f !== 'object') return null;
+  const note = typeof f.note === 'string' && f.note.trim() ? f.note.trim().slice(0, 900) : null;
+  const justification = (Array.isArray(f.markJustification) ? f.markJustification : []).filter(x => x && Number.isInteger(x.criterion) && typeof x.sentence === 'string').slice(0, 8).map(x => ({ criterion: x.criterion, sentence: x.sentence.slice(0, 260) }));
+  const steps = Array.isArray(f.fixSteps) && f.fixSteps.length >= 2 ? f.fixSteps.filter(t => typeof t === 'string').slice(0, 6).map(t => t.slice(0, 160)) : null;
+  const fallback = f.fixFallback === true && !steps;
+  return note || justification.length || steps || fallback ? { label: typeof f.label === 'string' ? f.label : null, note, justification, steps, fallback } : null;
+};
 const aiStatus = (status, ai) => (ai && status === 'not-verified' ? (ai.verdict === 'checked' ? 'ai-checked' : 'ai-doubt') : status);
 
 /** 6, 7, 8 → "6–8"; 2, 4 → "2, 4". */
@@ -125,7 +137,8 @@ export function buildAnnotatedWorking({ lines, stepReport, receipt = null, solut
       tickClass: status === 'checked' && typeof l?.tickClass === 'string' ? l.tickClass : null,
       answerLine: status === 'checked' && (l?.answerLine === true || (Number.isInteger(stepReport?.answerLine) && stepReport.answerLine === i && l?.status === 'ok')),
       corrected: status === 'first-error' ? correctedOf(l) : null,
-      comment: commentOf(l), facts: status === 'first-error' ? factsOf(l) : null
+      comment: commentOf(l), facts: status === 'first-error' ? factsOf(l) : null,
+      aiExplain: aiExplainOf(l)
     };
   });
 
@@ -163,7 +176,7 @@ export function buildAnnotatedWorking({ lines, stepReport, receipt = null, solut
   const marks = receipt && Number.isFinite(Number(receipt.awarded)) && Number(receipt.possible) > 0
     ? { awarded: Number(receipt.awarded), possible: Number(receipt.possible), receiptId: typeof receipt.id === 'string' && receipt.id ? receipt.id.slice(-8) : null } : null;
   const firstBreakIndex = breakIndexOf(stepReport);
-  return { cards, proof, summary, marks, criteria, jumps, followThrough, source, firstBreakIndex, allChecked, noneChecked, aiChecked, aiDoubt, attempt: Number.isInteger(attempt) && attempt > 1 ? attempt : null };
+  return { cards, proof, summary, marks, criteria, jumps, followThrough, source, firstBreakIndex, allChecked, noneChecked, aiChecked, aiDoubt, aiFeedback: aiFeedbackOf(stepReport), attempt: Number.isInteger(attempt) && attempt > 1 ? attempt : null };
 }
 
 /**
@@ -186,7 +199,8 @@ function buildValueChainModel({ report: reportIn, stepReport, receipt, source, a
     diagnosis: l?.state === 'wrong' ? (l.diagnosis || null) : null, note: l?.state === 'wrong' || l?.state === 'given' || l?.state === 'incomplete' || l?.state === 'arithmetic' || l?.state === 'verified' ? (l.note || null) : null,
     previousText: null, text: String(l?.text ?? ''), restated: l?.state === 'given' && l?.solutionMatch === true, restates: l?.restates === true, answerLine: l?.answerLine === true || (Number.isInteger(stepReport?.answerLine) && stepReport.answerLine === i && l?.status === 'ok'), tickClass: typeof l?.tickClass === 'string' ? l.tickClass : null, notRequired: l?.notRequired === true, followsFromError: l?.followsFromError === true ? (Number.isInteger(l.followsFrom) ? l.followsFrom : true) : null, fact: l?.fact || null, explain: l?.explain && typeof l.explain.short === 'string' ? l.explain : null, how: l?.how || null,
     corrected: l?.state === 'wrong' ? correctedOf(l) : null,
-    comment: commentOf(l), facts: l?.state === 'wrong' ? factsOf(l) : null
+    comment: commentOf(l), facts: l?.state === 'wrong' ? factsOf(l) : null,
+    aiExplain: aiExplainOf(l)
   }));
   const summaryOf = stepReport.summary || {};
   const unverified = cards.filter(c => c.status === 'not-verified' || c.status === 'unread').map(c => c.n);
@@ -207,7 +221,7 @@ function buildValueChainModel({ report: reportIn, stepReport, receipt, source, a
     cards, proof: null, summary, marks: receipt && Number.isFinite(Number(receipt.awarded)) && Number(receipt.possible) > 0 ? { awarded: Number(receipt.awarded), possible: Number(receipt.possible), receiptId: typeof receipt.id === 'string' && receipt.id ? receipt.id.slice(-8) : null } : null,
     criteria: [], jumps: [], followThrough: [], source, attempt: Number.isInteger(attempt) && attempt > 1 ? attempt : null,
     allChecked: unverified.length === 0 && aiChecked.length === 0 && aiDoubt.length === 0 && firstBreak < 0 && !cards.some(c => c.status === 'incomplete'),
-    aiChecked, aiDoubt,
+    aiChecked, aiDoubt, aiFeedback: aiFeedbackOf(stepReport),
     noneChecked: checked === 0 && firstBreak < 0,
     onlyArithmetic, mixedAll,
     unverified: unverified.length ? { lines: unverified, reason: summaryOf.reason || null } : null

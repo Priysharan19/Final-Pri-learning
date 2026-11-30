@@ -384,6 +384,6 @@
     "test:notes:pages:browser": "node client/test/notes-pages-check.mjs",
     "test:notes:e3": "node client/test/notes-e3-check.mjs && node client/test/notes-coverage-check.mjs",
     "test:author:approvals": "node tools/author-approvals.mjs --check && node tools/author-approvals.mjs --gate && node client/test/criteria-table-check.mjs",
-    "test:marked:tour": "node client/test/tour-marked-page.mjs && node client/test/tour-teacher-marked-page.mjs"
+    "test:marked:tour": "node client/test/tour-marked-page.mjs && node client/test/tour-teacher-marked-page.mjs && node client/test/tour-ai-line-check.mjs"
   }
 }

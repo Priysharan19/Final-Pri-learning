@@ -48,8 +48,10 @@ globalThis.fetch = (url, init) => {
   const claim = { kind: 'unparseable', quantity: 'none', subject: '', label: '', at: '', parts: [] };
   // a scripted model that is deliberately unreliable: it ticks, doubts and abstains in turn, and tries to speak for lines it was not asked about
   const items = data.check.map((index, k) => ({ index, verdict: ['correct', 'incorrect', 'cannot_tell'][(index + k) % 3], comment: 'Consistent with the line above.', wrong_span: '', corrected_rhs: '', claim }));
+  for (const index of data.explain) items.push({ index, verdict: data.lines[index].engine === 'crossed' ? 'incorrect' : 'correct', comment: 'Works the line out from the one above it.', wrong_span: '', corrected_rhs: '', claim });
   items.push({ index: 0, verdict: 'correct', comment: 'extra', wrong_span: '', corrected_rhs: '', claim });
-  return Promise.resolve({ ok: true, status: 200, json: async () => ({ output_text: JSON.stringify({ lines: items }), usage: { input_tokens: 800, output_tokens: 120 } }), text: async () => '' });
+  const note = 'Line 1 sets the question out. The working keeps each step on its own line. Next, check each substitution against the original function.';
+  return Promise.resolve({ ok: true, status: 200, json: async () => ({ output_text: JSON.stringify({ lines: items, note, mark_justification: [], fix_steps: [] }), usage: { input_tokens: 800, output_tokens: 120 } }), text: async () => '' });
 };
 
 const studentPage = q => ['Let k = 7, m = 3', ...authoredLines(q).map(l => l.text), 'At x = 2: k + m = 10 so the working holds'];
@@ -108,11 +110,13 @@ try {
         c.ok(on.called === 1, `${label}: one provider call for the page`);
         c.ok(onLines.length >= offLines.length, `${label}: the page keeps every line`);
         const changed = onLines.filter((l, i) => JSON.stringify(l) !== JSON.stringify(offLines[i]));
-        c.ok(changed.every((l, i) => l.ai || l.fromAiLayer), `${label}: a line differs only if the layer spoke on it`);
-        c.ok(onLines.every((l, i) => !(offLines[i]?.status === 'ok' || offLines[i]?.status === 'break') || JSON.stringify(l) === JSON.stringify(offLines[i])), `${label}: every engine tick and cross is byte-identical`);
+        c.ok(changed.every((l, i) => l.ai || l.fromAiLayer || l.aiComment), `${label}: a line differs only if the layer spoke on it`);
+        c.ok(onLines.every((l, i) => !(offLines[i]?.status === 'ok' || offLines[i]?.status === 'break') || JSON.stringify({ ...l, aiComment: undefined }) === JSON.stringify(offLines[i])), `${label}: every engine tick and cross is identical apart from an AI comment`);
         c.ok(onLines.every((l, i) => !l.ai || (l.status === 'note' && offLines[i]?.status === 'note')), `${label}: an AI line is a note line, never a tick or a cross`);
         c.ok(on.replyData.stepReport?.firstBreak === off.replyData.stepReport?.firstBreak, `${label}: the first break is the engine's`);
         if (onLines.some(l => l.ai)) withAi++;
+        c.ok(on.replyData.stepReport?.aiFeedback?.note && /Next, check/.test(on.replyData.stepReport.aiFeedback.note) && /^Feedback written by AI\. Marks are set by Pri/.test(on.replyData.stepReport.aiFeedback.label), `${label}: the page note and its label are on the reply`);
+        c.ok(onLines.every((l, i) => !l.aiComment || (l.status === offLines[i]?.status && l.state === offLines[i]?.state && l.note === offLines[i]?.note)), `${label}: a comment on an engine line leaves its verdict and reason alone`);
         if (onLines.some(l => l.fromAiLayer)) withEngine++;
         // the reply is stored with the AI lines, and a replay is the same bytes with no second call
         const stored = JSON.parse((await h.db.get("SELECT response_json FROM idempotency_keys WHERE account_id=? AND scope='practice-grade' AND key=?", [a.account.id, `${on.qid}:${on.id}`]))?.response_json || 'null');

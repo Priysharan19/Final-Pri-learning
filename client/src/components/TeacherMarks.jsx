@@ -231,6 +231,7 @@ export function MarkList({ prose = null, page, marks, lineOpen, toggleLine, read
               <button type="button" className="mp-link" data-mp-plain={w.head} onClick={() => pick(l.n, true)}>{m.kind === 'right' ? <Say mark={m} prose={prose} /> : w.head}</button>
               {w.tail ? <span className="hand"> {w.tail}</span> : null}
               {w.corrected ? <span> {w.corrected}</span> : null}
+              {w.aiExplain ? <span className="mp-t-aiw" data-mp-ai-explain> {w.aiExplain}</span> : null}
               {w.mark ? <span> {w.mark}</span> : null}
             </span>
           </li>
@@ -295,7 +296,16 @@ export function Assessment({ model, rowFocus, setRowFocus, tracedRows, examinerN
       )}
       <p className="mp-t-foot" data-mp-foot>{model.footer}</p>
       {model.aiNote && <p className="mp-t-ainote" data-mp-ai-note>{model.aiNote}</p>}
-      {examinerNote && <div className="mp-t-note" data-mp-examiner-note><h4 className="mp-t-caps mp-t-h">{TEXT.note}</h4><p>{examinerNote}</p></div>}
+      {(examinerNote || model.feedback?.note) && <div className="mp-t-note" data-mp-examiner-note><h4 className="mp-t-caps mp-t-h">{TEXT.note}</h4><p>{examinerNote || model.feedback.note}</p></div>}
+      {model.feedback && model.feedback.justification.length > 0 && (
+        <div className="mp-t-just" data-mp-mark-justification><h4 className="mp-t-caps mp-t-h">{TEXT.markJustification}</h4>
+          <ol>{model.feedback.justification.map(j => <li key={j.n}><span className="mp-t-ord" aria-hidden="true">{String(j.n).padStart(2, '0')}</span> {j.sentence}</li>)}</ol></div>
+      )}
+      {model.feedback && (model.feedback.steps || model.feedback.fallback) && (
+        <div className="mp-t-fix" data-mp-how-to-fix><h4 className="mp-t-caps mp-t-h">{TEXT.howToFix}</h4>
+          {model.feedback.steps ? <ol>{model.feedback.steps.map((t, i) => <li key={i}>{t}</li>)}</ol> : <p>{TEXT.fixFallback}</p>}</div>
+      )}
+      {model.feedback && <p className="mp-t-ailabel" data-mp-ai-label>{model.feedback.label}</p>}
       {children}
     </details>
   );

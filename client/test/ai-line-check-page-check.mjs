@@ -12,7 +12,7 @@ import '../../server/test/support/hermetic.mjs';
 import { readFileSync } from 'node:fs';
 import { stepEvidence } from '../../server/platform/markerOps.js';
 import { applyAiLineCheck } from '../../server/platform/aiLineCheck/index.js';
-import { buildAnnotatedWorking } from '../src/components/annotatedWorkingModel.js';
+import { buildAnnotatedWorking, aiFeedbackOf } from '../src/components/annotatedWorkingModel.js';
 import { buildMarkedPage } from '../src/components/markedPageModel.js';
 import { buildTeacherMarks, tallyOf, buildAssessment, detailFor, markLabel, listWords, lineWord, TEXT, aiPhrase } from '../src/components/markedPageTeacher.js';
 
@@ -91,6 +91,30 @@ const copy = [TEXT.aiChecked, TEXT.aiDoubt, TEXT.aiDoubtLead, TEXT.aiWhat, TEXT.
 ok(!/[—–]/.test(copy) && !/\p{Extended_Pictographic}/u.test(copy), 'no em dash, no en dash, no emoji in the new copy');
 const jsx = readFileSync(new URL('../src/components/TeacherMarks.jsx', import.meta.url), 'utf8');
 ok(!/[—–]/.test(jsx.split('\n').filter(l => /ai|doubt/i.test(l)).join('\n')), 'no dash in the new component lines');
+
+// ── the whole structure (owner instruction, 1 December 2026): line explanations, the Examiner's note, mark justification, how to fix it ──
+{
+  const FB = { label: 'Feedback written by AI. Marks are set by Pri’s engine.', note: 'Line 5 applies the product rule with u′ = 4 and v′ = 2. Next, write u′ and v′ before substituting.',
+    markJustification: [{ criterion: 0, sentence: 'Line 5 earned the 1 mark for the product rule.' }], fixSteps: ['= 8x + 4 + 8x − 6', '= 16x − 2'], fixFallback: false };
+  const withFb = { ...view, aiFeedback: FB, lines: view.lines.map((l, i) => (l.status === 'ok' && i === 5 ? { ...l, aiComment: { comment: 'Expanded both brackets: 4(2x+1) = 8x + 4 and (4x−3)(2) = 8x − 6.', v: 1 } } : l)) };
+  const m2 = buildAnnotatedWorking({ lines: PAGE, stepReport: withFb, receipt: { awarded: 1, possible: 1 }, page: true });
+  const p2 = buildMarkedPage({ model: m2, markReady: true });
+  ok(m2.aiFeedback && m2.aiFeedback.note === FB.note && m2.aiFeedback.steps.length === 2 && p2.aiFeedback === m2.aiFeedback, 'the page model carries the guarded feedback');
+  const marks2 = buildTeacherMarks({ page: p2 });
+  const six = marks2.find(m => m.n === 6);
+  ok(six.kind === 'right' && six.aiExplain.startsWith('Expanded both brackets') && six.phrase === marks.find(m => m.n === 6).phrase, 'an engine tick keeps its engine phrase and class and gains the AI sentence');
+  ok(detailFor(six).lines.some(l => l.some(x => x.v.startsWith(`${TEXT.aiExplained} Expanded both brackets`))) && listWords(six).aiExplain.startsWith(TEXT.aiExplained), 'the popover and the list carry it, labelled "Explained by AI"');
+  const a2 = buildAssessment({ page: p2, table: null, attempt: 1 });
+  ok(a2.feedback.note === FB.note && a2.feedback.label === TEXT.aiFeedbackLabel && a2.feedback.justification[0].n === 1 && a2.feedback.steps.length === 2 && !a2.feedback.fallback, 'the workspace gets the note, the justification and the steps, with the one label');
+  ok(TEXT.aiFeedbackLabel === 'Feedback written by AI. Marks are set by Pri’s engine.' && TEXT.markJustification === 'Mark justification' && TEXT.howToFix === 'How to fix it', 'the headings and the label are the owner\'s words');
+  const m3 = buildAnnotatedWorking({ lines: PAGE, stepReport: { ...view, aiFeedback: { ...FB, note: null, fixSteps: null, fixFallback: true, markJustification: [] } }, page: true });
+  ok(buildAssessment({ page: buildMarkedPage({ model: m3 }), table: null }).feedback.fallback === true, 'with fewer than two engine-proved steps the page points to the question\'s own worked solution');
+  ok(buildAssessment({ page: off.page, table: null }).feedback === null && aiFeedbackOf(null) === null && aiFeedbackOf({ aiFeedback: { note: '', markJustification: [], fixSteps: ['x'], fixFallback: false } }) === null, 'no feedback, no section; one step is not a fix');
+  const jsx2 = readFileSync(new URL('../src/components/TeacherMarks.jsx', import.meta.url), 'utf8');
+  ok(jsx2.split('data-mp-ai-label').length === 2, 'the label stands once on the page');
+  const copy2 = [FB.label, TEXT.aiExplained, TEXT.markJustification, TEXT.howToFix, TEXT.fixFallback, a2.feedback.note].join(' ');
+  ok(!/[—–]/.test(copy2.replace(/−/g, '-')), 'no em or en dash in the new copy');
+}
 
 if (failures.length) { console.error(failures.join('\n')); console.error(`AI LINE CHECK PAGE: FAIL (${failures.length})`); process.exit(1); }
 console.log(`AI LINE CHECK PAGE: PASS — ${pass} checks`);
