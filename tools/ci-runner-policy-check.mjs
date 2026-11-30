@@ -489,11 +489,11 @@ for (const [id, shards] of [['suites', ['suites-shard', 'suites-contracts']], ['
   }
 }
 const suiteShards = job('suites-shard');
-assert.match(suiteShards, /shard: \[1, 2, 3, 4\]/, 'the suite matrix is shards 1..4');
-assert.match(suiteShards, /node tools\/ci-suite-shard\.mjs --of=4 --shard=\$\{\{ matrix\.shard \}\} --manifest=suite-shard\.json 2>&1 \| tee suites\.log/,
+assert.match(suiteShards, /shard: \[1, 2, 3, 4, 5, 6\]/, 'the suite matrix is shards 1..6');
+assert.match(suiteShards, /node tools\/ci-suite-shard\.mjs --of=6 --shard=\$\{\{ matrix\.shard \}\} --manifest=suite-shard\.json 2>&1 \| tee suites\.log/,
   'each suite shard runs its share of npm test and writes a manifest');
-assert.match(job('suites'), /test "\$\(ls -d suite-shards\/suites-shard-\* \| wc -l\)" -eq 4\n\s+node tools\/ci-suite-shard\.mjs --verify --of=4 /,
-  'the suites gate proves all four manifests together completed every npm test suite exactly once');
+assert.match(job('suites'), /test "\$\(ls -d suite-shards\/suites-shard-\* \| wc -l\)" -eq 6\n\s+node tools\/ci-suite-shard\.mjs --verify --of=6 /,
+  'the suites gate proves all six manifests together completed every npm test suite exactly once');
 assert.match(job('suites'), /- name: Exact coverage invariants\n/, 'the suites gate keeps the exact coverage invariants');
 assert.match(job('browser'), /- name: Browser coverage invariants\n/, 'the browser gate keeps the browser coverage invariants');
 // The platform halves: the Postgres suite runs on its own runner with its own throwaway Postgres.

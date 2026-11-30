@@ -22,13 +22,13 @@ jobs:
   # every suite completed exactly once, and runs the unchanged invariant block
   # against the concatenated shard logs.
   suites-shard:
-    name: Suites shard ${{ matrix.shard }}/4
+    name: Suites shard ${{ matrix.shard }}/6
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2, 3, 4]
+        shard: [1, 2, 3, 4, 5, 6]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
@@ -45,10 +45,10 @@ jobs:
       # real platform server in-process (client/test/support/online-authority.mjs).
       - name: Install server dependencies
         run: npm ci --prefix server
-      - name: Deterministic suites, shard ${{ matrix.shard }} of 4
+      - name: Deterministic suites, shard ${{ matrix.shard }} of 6
         run: |
           set -o pipefail
-          node tools/ci-suite-shard.mjs --of=4 --shard=${{ matrix.shard }} --manifest=suite-shard.json 2>&1 | tee suites.log
+          node tools/ci-suite-shard.mjs --of=6 --shard=${{ matrix.shard }} --manifest=suite-shard.json 2>&1 | tee suites.log
       - name: Shard log
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -202,9 +202,9 @@ jobs:
       - name: Every suite of npm test completed exactly once
         run: |
           set -euo pipefail
-          test "$(ls -d suite-shards/suites-shard-* | wc -l)" -eq 4
-          node tools/ci-suite-shard.mjs --verify --of=4 suite-shards/suites-shard-*/suite-shard.json
-          for shard in 1 2 3 4; do cat "suite-shards/suites-shard-$shard/suites.log"; done > suites.log
+          test "$(ls -d suite-shards/suites-shard-* | wc -l)" -eq 6
+          node tools/ci-suite-shard.mjs --verify --of=6 suite-shards/suites-shard-*/suite-shard.json
+          for shard in 1 2 3 4 5 6; do cat "suite-shards/suites-shard-$shard/suites.log"; done > suites.log
       - name: Exact coverage invariants
         run: |
           set -euo pipefail
