@@ -334,6 +334,159 @@ function integralCheck(text, { above, prompt }) {
   return bad ? { refuted: { why: 'it does not differentiate back to the integrand' } } : { proved: { kind: 'antiderivative', short: 'Differentiates back', sentence: 'Differentiating this gives the integrand.' } };
 }
 
+
+// ── closed numeric relations, linear inequality steps, exact trig values ─────────────────────────────────────────────────────────
+// PRINCIPLE: when both sides of a relation are closed numeric expressions the engine can evaluate, the ENGINE decides: a false link vetoes any AI tick, a true chain is
+// the engine's own tick. Words, units and letters make an operand "not closed" and nothing is said about it.
+const factorialOf = n => { if (!Number.isInteger(n) || n < 0 || n > 20) return null; let r = 1; for (let i = 2; i <= n; i++) r *= i; return r; };
+const nCr = (n, r) => { if (!Number.isInteger(n) || !Number.isInteger(r) || r < 0 || r > n || n > 60) return null; let x = 1; for (let i = 1; i <= r; i++) x = x * (n - r + i) / i; return Math.round(x); };
+const nPr = (n, r) => { if (!Number.isInteger(n) || !Number.isInteger(r) || r < 0 || r > n || n > 20) return null; let x = 1; for (let i = 0; i < r; i++) x *= (n - i); return x; };
+const TRIG = '(?:sin|cos|tan|sec|csc|cosec|cot)';
+
+/** log_b(arg) / log_b arg with a number base: the argument is a number with an optional ^ and a balanced bracket or number; rewritten as (ln(arg)/ln(b)). */
+function rewriteLogs(t) {
+  const re = /\blog\s*_\s*\(?(\d+(?:\.\d+)?)\)?\s*/gi;
+  let out = '', last = 0, m;
+  while ((m = re.exec(t))) {
+    let i = re.lastIndex;
+    const start = i;
+    const take = () => {                                  // one operand: a number, or a balanced (...)
+      if (t[i] === '(') { let d = 0; for (; i < t.length; i++) { if (t[i] === '(') d++; else if (t[i] === ')' && --d === 0) { i++; return true; } } return false; }
+      const n = /^-?\d+(?:\.\d+)?/.exec(t.slice(i)); if (!n) return false; i += n[0].length; return true;
+    };
+    if (!take()) return null;
+    if (/^\s*\^/.test(t.slice(i))) { i += t.slice(i).indexOf('^') + 1; while (t[i] === ' ') i++; if (!take()) return null; }
+    out += t.slice(last, m.index) + `(ln(${t.slice(start, i)})/ln(${m[1]}))`;
+    last = i; re.lastIndex = i;
+  }
+  return out + t.slice(last);
+}
+
+/** Rewrite the closed-form notations the engine's parser does not read ("60°", "sin π/6", "5!", "C(5,2)", "|-3|", "20% of 50", "log_2 8", "√8") into plain arithmetic, or null. */
+function closedForm(text, mode = 'rad') {
+  let t = tidy(plainTeX(String(text ?? '')));
+  if (!t || t.length > 90) return null;
+  t = t.replace(/π/g, 'pi').replace(/√\s*\(?(\d+(?:\.\d+)?)\)?/g, 'sqrt($1)').replace(/\\?\bcosec\b/g, 'csc');
+  t = t.replace(/(-?\d+(?:\.\d+)?)\s*°/g, '(($1)*pi/180)');
+  if (mode === 'deg') t = t.replace(new RegExp(`\\b(${TRIG})\\s*\\(?\\s*(-?\\d+(?:\\.\\d+)?)\\s*\\)?(?![\\d.*/]|\\s*\\*)`, 'g'), '$1((($2))*pi/180)');
+  t = t.replace(new RegExp(`\\b(${TRIG})\\s+(-?\\d+(?:\\.\\d+)?|\\(\\([^()]*\\)\\*pi/180\\)|pi(?:\\s*/\\s*\\d+)?)`, 'g'), '$1($2)');
+  let bad = false;
+  t = t.replace(/(\d+)\s*!/g, (m, n) => { const f = factorialOf(Number(n)); if (f === null) bad = true; return `(${f})`; });
+  t = t.replace(/\^\(?(\d+)\)?\s*C\s*_?\(?(\d+)\)?|\bC\s*\(\s*(\d+)\s*,\s*(\d+)\s*\)|\b(\d+)\s*C\s*(\d+)\b/g, (m, a, b, c, d, e, f) => { const v = nCr(Number(a ?? c ?? e), Number(b ?? d ?? f)); if (v === null) bad = true; return String(v); });
+  t = t.replace(/\^\(?(\d+)\)?\s*P\s*_?\(?(\d+)\)?|\bP\s*\(\s*(\d+)\s*,\s*(\d+)\s*\)|\b(\d+)\s*P\s*(\d+)\b/g, (m, a, b, c, d, e, f) => { const v = nPr(Number(a ?? c ?? e), Number(b ?? d ?? f)); if (v === null) bad = true; return String(v); });
+  if ((t.match(/\|/g) || []).length % 2 || /\|\s*_|_\s*\|/.test(t)) return null;      // an evaluation bar (g|_x=1) is not an absolute value
+  if (/\b(?:ln|log|exp|sqrt)\s+[A-Za-z\d]/i.test(t)) return null;                      // "ln e^(11)": the argument is ambiguous
+  t = t.replace(/\|\s*([^|]+?)\s*\|/g, 'abs($1)');
+  t = t.replace(/(\d+(?:\.\d+)?)\s*%\s*of\s*(\d+(?:\.\d+)?)/gi, '(($1)/100*($2))').replace(/(\d+(?:\.\d+)?)\s*%/g, '(($1)/100)');
+  t = rewriteLogs(t);
+  if (t === null) return null;
+  if (bad || /[A-Za-z]{2,}/.test(t.replace(/\b(?:sin|cos|tan|sec|csc|cot|ln|log|sqrt|exp|abs|pi|arcsin|arccos|arctan)\b/g, ''))) return null;
+  return t;
+}
+/** { v, decimal } for a closed numeric operand, or null. */
+function closedOperand(text, mode = 'rad') {
+  const t = closedForm(text, mode);
+  if (!t) return null;
+  const e = exprOf(t);
+  if (!e || e.vars.length) return null;
+  const v = valueAt(e, {});
+  return v === null ? null : { v, decimal: /\d\.\d/.test(String(text)) };
+}
+const bareTrig = new RegExp(`\\b${TRIG}\\s*\\(?\\s*-?\\d+(?:\\.\\d+)?\\s*\\)?(?![\\d.]|\\s*[°]|\\s*\\*\\s*pi)`);
+/** The angle modes a prompt leaves open: degrees fixed by "°"/"degrees", radians fixed by "radians"/π; else both are possible. */
+const modesFor = (text, prompt) => {
+  if (!bareTrig.test(tidy(String(text)))) return ['rad'];
+  const p = String(prompt ?? '');
+  if (/°|degree/i.test(p)) return ['deg'];
+  if (/radian|π|\bpi\b/i.test(p)) return ['rad'];
+  return ['rad', 'deg'];
+};
+const RELS = /(<=|>=|!=|≠|≤|≥|=|<|>)/;
+const holds = (rel, a, b, decimal) => {
+  const scale = Math.max(1, Math.abs(a), Math.abs(b));
+  const near = Math.abs(a - b) <= 1e-9 * scale;
+  const roughly = decimal && Math.abs(a - b) <= 0.006 * scale;
+  switch (rel) {
+    case '=': return near ? true : roughly ? null : false;
+    case '≠': case '!=': return near ? false : roughly ? null : true;
+    case '<': return a < b ? (roughly ? null : true) : roughly ? null : false;
+    case '>': return a > b ? (roughly ? null : true) : roughly ? null : false;
+    case '≤': case '<=': return a <= b + 1e-9 * scale ? true : roughly ? null : false;
+    case '≥': case '>=': return a >= b - 1e-9 * scale ? true : roughly ? null : false;
+    default: return null;
+  }
+};
+
+/** Every link of "a rel b rel c" between two closed numeric operands: false vetoes, an all-true closed chain is the engine's tick. */
+function relationCheck(text, { prompt }) {
+  const raw = tidy(plainTeX(String(text)));
+  if (/\|\s*_|_\s*[{(]?\s*[a-z]\s*=/i.test(raw)) return null;        // an evaluation bar or a subscripted condition holds an "=" of its own
+  if (!raw || /=>|⇒|→|->|\b(?:or|and)\b/i.test(raw) || /[,;:]/.test(raw.replace(/\([^()]*\)/g, ''))) return null;
+  const parts = raw.split(RELS).map(x => x.trim());
+  if (parts.length < 3) return null;
+  const operands = [], rels = [];
+  for (let i = 0; i < parts.length; i += 2) operands.push(parts[i]);
+  for (let i = 1; i < parts.length; i += 2) rels.push(parts[i]);
+  if (operands[0] === '') { operands.shift(); rels.shift(); }          // a leading "= ..." continues the line above: its own links are judged here
+  if (operands.some(o => !o) || !rels.length) return null;
+  let anyClosed = false, allClosed = true, allTrue = true;
+  for (let i = 0; i < rels.length; i++) {
+    const modes = [...new Set([...modesFor(operands[i], prompt), ...modesFor(operands[i + 1], prompt)])];
+    const outcomes = [];
+    for (const mode of modes) {
+      const a = closedOperand(operands[i], mode), b = closedOperand(operands[i + 1], mode);
+      if (!a || !b) { outcomes.push('open'); continue; }
+      const h = holds(rels[i], a.v, b.v, a.decimal || b.decimal);
+      outcomes.push(h === true ? 'true' : h === false ? 'false' : 'unsure');
+    }
+    if (outcomes.includes('open')) { allClosed = false; continue; }
+    anyClosed = true;
+    if (outcomes.every(o => o === 'false')) return { refuted: { why: `${operands[i]} ${rels[i]} ${operands[i + 1]} is false` } };   // false in every angle mode the question leaves open
+    if (!outcomes.every(o => o === 'true')) allTrue = false;
+  }
+  if (anyClosed && allClosed && allTrue) return { proved: { kind: 'closed-relation', short: 'Both sides evaluate as written', sentence: 'The engine evaluated both sides of each relation on this line, and each holds.' } };
+  return null;
+}
+
+const FLIP = { '<': '>', '>': '<', '≤': '≥', '≥': '≤' };
+/** { v, rel, c }: a single-variable linear inequality solved as "v rel c", or null. */
+function inequalityOf(text) {
+  const t = tidy(plainTeX(String(text ?? ''))).replace(/<=/g, '≤').replace(/>=/g, '≥');
+  if (!t || /[,;:=≠]|\b(?:or|and)\b/i.test(t) || /=>|⇒|→|->/.test(t)) return null;
+  const m = /^([^<>≤≥]+)([<>≤≥])([^<>≤≥]+)$/.exec(t);
+  if (!m) return null;
+  const l = exprOf(m[1]), r = exprOf(m[3]);
+  if (!l || !r) return null;
+  const vars = [...new Set([...l.vars, ...r.vars])];
+  if (vars.length !== 1) return null;
+  const v = vars[0];
+  const f = x => { const a = valueAt(l, { [v]: x }), b = valueAt(r, { [v]: x }); return a === null || b === null ? null : a - b; };
+  const f0 = f(0), f1 = f(1), f2 = f(2), f3 = f(-3.5);
+  if ([f0, f1, f2, f3].some(x => x === null)) return null;
+  const a = f1 - f0;
+  if (Math.abs(a) < 1e-12 || Math.abs((f2 - f1) - a) > 1e-9 * Math.max(1, Math.abs(a)) || Math.abs(f3 - (f0 - 3.5 * a)) > 1e-9 * Math.max(1, Math.abs(f0), Math.abs(a))) return null;
+  const bare = x => new RegExp(`^\\(?${v}\\)?$`).test(x.trim());
+  const solved = (bare(m[1]) && r.vars.length === 0) || (bare(m[3]) && l.vars.length === 0);
+  return { v, rel: a > 0 ? m[2] : FLIP[m[2]], c: -f0 / a, solved };
+}
+function promptInequality(prompt) {
+  let t = ''; try { t = tidy(plainTeX(String(prompt ?? ''))).replace(/[$]/g, ''); } catch { return null; }
+  const m = /\bsolve\b[^<>≤≥=]*?([^<>≤≥=]{1,60}(?:<=|>=|<|>|≤|≥)[^<>≤≥=]{1,60}?)(?:\.\s|\.$|$|\s+for\b|\?)/i.exec(t);
+  return m ? inequalityOf(m[1].trim().replace(/^:\s*/, '')) : null;
+}
+/** An inequality line against the nearest inequality above it (else the question's): the solution sets must be the same. */
+function inequalityStep(text, { above, prompt }) {
+  const cur = inequalityOf(text);
+  if (!cur) return null;
+  let prev = null;
+  for (let i = above.length - 1; i >= 0 && !prev; i--) prev = inequalityOf(above[i]);
+  if (!prev || prev.v !== cur.v || (prev.solved && cur.solved)) return null;       // two solved lines (x < -3, then x > 1) are separate cases of an answer, not a step
+  const same = prev.rel === cur.rel && Math.abs(prev.c - cur.c) <= 1e-9 * Math.max(1, Math.abs(prev.c));
+  return same
+    ? { proved: { kind: 'same-solutions', short: 'Same solutions as above', sentence: 'This inequality has the same solutions as the one above.' } }
+    : { refuted: { why: 'the inequality has different solutions from the one above (a sign may need turning when multiplying or dividing by a negative)' } };
+}
+
 /**
  * What the engine can establish about one line.
  * @param {string} text      the line
@@ -349,9 +502,11 @@ export function engineCheckLine(text, { above = [], prompt = '', reference = '',
     if (extra) return { refuted: extra };
     // the line against the equation in force and the question's own, an antiderivative against its integrand, a conclusion against the line above
     let more = [];
-    for (const f of [solutionCheck, integralCheck]) { try { const r = f(text, { above, prompt }); if (r) more.push(r); } catch { /* unknown */ } }
+    for (const f of [solutionCheck, integralCheck, relationCheck, inequalityStep]) { try { const r = f(text, { above, prompt }); if (r) more.push(r); } catch { /* unknown */ } }
     const hit = more.find(r => r.refuted);
     if (hit) return hit;
+    const closed = more.find(r => r.proved && r.proved.kind === 'closed-relation');
+    if (closed) return closed;                       // both sides closed and true: the engine's own evaluation outranks a reading of the notation ("sin π/6")
     if (primary.refuted) return primary;
     if (primary.unknown) {
       const proof = more.find(r => r.proved);

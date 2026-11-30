@@ -226,6 +226,64 @@ clearCache();
       const routeSrc = readFileSync(new URL('../platform/practice.js', import.meta.url), 'utf8');
       ok(/router\.post\('\/:id\/feedback'[\s\S]{0,400}Object\.keys\(req\.body \?\? \{\}\)\.length[\s\S]{0,700}'off'/.test(routeSrc), 'the route rejects a non-empty body, then asks the edition-checked switch first');
     }
+    // ── the third review: a lying model ("correct" for everything) on closed numeric relations, inequalities and exact values ──
+    {
+      const lying = (prompt, lines) => { const parsed = new Map(lines.map((_, i) => [i, { verdict: 'correct', comment: 'Consistent with the line above.', wrongSpan: '', correctedRhs: '', claim: CLAIM }])); return decide({ question: { prompt }, lines, report: null, parsed, open: lines.map((_, i) => i), reference: '', answer: null }); };
+      const ticks = (items, i) => items.filter(x => x.index === i && (x.kind === 'ai-checked' || x.kind === 'engine-proved'));
+      const cases = [
+        // [prompt, lines, index of the line under test, wrong?]
+        ['Solve 2x - 3 > 5.', ['2x - 3 > 5', '2x > 8', 'x < 4'], 2, true],
+        ['Solve 2x - 3 > 5.', ['2x - 3 > 5', '2x > 8', 'x > 4'], 2, false],
+        ['Solve 3 - 2x > 1.', ['3 - 2x > 1', '-2x > -2', 'x > 1'], 2, true],
+        ['Solve 3 - 2x > 1.', ['3 - 2x > 1', '-2x > -2', 'x < 1'], 2, false],
+        ['Solve 4 - x ≥ 1.', ['4 - x ≥ 1', '-x ≥ -3', 'x ≥ 3'], 2, true],
+        ['Solve 4 - x ≥ 1.', ['4 - x ≥ 1', '-x ≥ -3', 'x ≤ 3'], 2, false],
+        ['Solve 3x + 1 ≤ 10.', ['3x + 1 ≤ 10', '3x ≤ 9', 'x ≥ 3'], 2, true],
+        ['Solve 3x + 1 ≤ 10.', ['3x + 1 ≤ 10', '3x ≤ 9', 'x ≤ 3'], 2, false],
+        ['Solve 5 > 2x - 1.', ['5 > 2x - 1', '6 > 2x', '3 > x'], 2, false],
+        ['Solve 5 > 2x - 1.', ['5 > 2x - 1', '6 > 2x', '3 < x'], 2, true],
+        ['Find q if q = 3 + 4.', ['q = 3 + 4', 'q = 7 > 10'], 1, true],
+        ['Find q if q = 3 + 4.', ['q = 3 + 4', 'q = 7 > 1'], 1, false],
+        ['Find sin 60°.', ['sin 60° = 1/2'], 0, true],
+        ['Find sin 60°.', ['sin 60° = √3/2'], 0, false],
+        ['Find cos π/3.', ['cos π/3 = √3/2'], 0, true],
+        ['Find cos π/3.', ['cos π/3 = 1/2'], 0, false],
+        ['Find tan 45°.', ['tan 45° = 0'], 0, true],
+        ['Find tan 45°.', ['tan 45° = 1'], 0, false],
+        ['Evaluate log_2 8.', ['log_2 8 = 4'], 0, true],
+        ['Evaluate log_2 8.', ['log_2 8 = 3'], 0, false],
+        ['Evaluate e^0.', ['e^0 = 0'], 0, true],
+        ['Evaluate e^0.', ['e^0 = 1'], 0, false],
+        ['Find 5!.', ['5! = 100'], 0, true],
+        ['Find 5!.', ['5! = 120'], 0, false],
+        ['Find the number of ways.', ['C(5,2) = 20'], 0, true],
+        ['Find the number of ways.', ['C(5,2) = 10'], 0, false],
+        ['Find the number of ways.', ['8P2 = 28'], 0, true],
+        ['Find the number of ways.', ['8P2 = 56'], 0, false],
+        ['Simplify.', ['|-3| = -3'], 0, true],
+        ['Simplify.', ['|-3| = 3'], 0, false],
+        ['Simplify.', ['√8 = 3√2'], 0, true],
+        ['Simplify.', ['√8 = 2√2'], 0, false],
+        ['Find 20% of 50.', ['20% of 50 = 20'], 0, true],
+        ['Find 20% of 50.', ['20% of 50 = 10'], 0, false],
+        ['Add the fractions.', ['1/2 + 1/3 = 2/5'], 0, true],
+        ['Add the fractions.', ['1/2 + 1/3 = 5/6'], 0, false]
+      ];
+      for (const [prompt, lines, at, wrong] of cases) {
+        const items = lying(prompt, lines);
+        const veto = engineCheckLine(lines[at], { above: lines.slice(0, at), prompt });
+        if (wrong) ok(ticks(items, at).length === 0 && !!veto.refuted, `lying model: ${JSON.stringify(lines[at])} (wrong) is not ticked and the veto refutes it`);
+        else ok(!veto.refuted, `true control: ${JSON.stringify(lines[at])} is not refuted by the veto`);
+      }
+      // the angle mode: a bare number that is true in one mode is not vetoed on that basis; the prompt fixing the mode decides
+      ok(!engineCheckLine('sin 30 = 1/2', { above: [], prompt: '' }).refuted && !engineCheckLine('sin 30 = 1/2', { above: [], prompt: 'Find sin 30.' }).refuted, 'a bare sin 30 = 1/2 is true in degrees: not vetoed when the mode is open');
+      ok(engineCheckLine('sin 30 = 1/2', { above: [], prompt: 'Find sin 30 in radians.' }).refuted && !engineCheckLine('sin 30 = 1/2', { above: [], prompt: 'Find sin 30 degrees.' }).refuted, 'and the prompt fixing the mode decides it');
+      ok(engineCheckLine('sin 30 = 0.7', { above: [], prompt: '' }).refuted, 'a value false in both angle modes is vetoed');
+      // a chain: every link between closed operands is judged
+      ok(engineCheckLine('2 + 2 = 4 = 5', { above: [], prompt: '' }).refuted && !engineCheckLine('2 + 2 = 4 < 5', { above: [], prompt: '' }).refuted, 'every link of a chain is checked');
+      ok(!engineCheckLine('x = 2 < 3', { above: ['x^2 = 4'], prompt: '' }).refuted, 'a link with a letter is left alone');
+      ok(!engineCheckLine('1/3 = 0.333', { above: [], prompt: '' }).refuted && !engineCheckLine('sin 60° = 0.866', { above: [], prompt: '' }).refuted, 'a rounded decimal is not judged');
+    }
     // the key and the worked solution
     ok(!allCorrect(['x = 5', 'Therefore 6'], '', { key: { kind: 'numeric', value: 5 }, correct: false, submitted: 6 }).some(x => x.index === 1 && x.kind === 'ai-checked'), 'the last line contradicting the key is not AI-checked');
     const withRef = (lines, reference) => { const parsed = new Map(lines.map((_, i) => [i, { verdict: 'correct', comment: 'Fine.', wrongSpan: '', correctedRhs: '', claim: CLAIM }])); return decide({ question: { prompt: '' }, lines, report: null, parsed, open: lines.map((_, i) => i), reference, answer: null }); };
