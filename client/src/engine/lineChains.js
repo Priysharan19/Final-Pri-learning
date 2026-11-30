@@ -21,6 +21,8 @@ import { infoOf, cleanStatement, exactForm } from './arithmeticLines.js';
 import { evaluate, parse, normalize, withEvaluationBudget } from './expr.js';
 import { contextAllowsCross, pageBlocksCross, readingIsAmbiguous, falseStepFacts, readPoly, crossDiagnosis, readDefinitions, factorsOfQuestion, isProductRuleStatement, isContextLine, isRealVariable, isPartialWork, derivativeClaims, stepHow, readDerivativeStatements, isRuleSubstitution, contextAllowsNumericCross, stepHowWide } from './falseStep.js';
 import { wideReadable, strictlyDiffer, closedNumbersDiffer, isPartialWide } from './wideFalseStep.js';
+import { mathsExact, questionOf } from './lineRecognisers.js';
+import { isAustralianQuestion } from './australianQuestion.js';
 
 const BUDGET = 120000;
 const MAX_LINES = 20;
@@ -389,7 +391,8 @@ function run(q, report, warn, opts = null) {
         out[i] = { text: l.text, status: 'ok', state: 'verified', note: `This is the product rule, written with ${defs[0].name} and ${defs[1].name}.`, fact: { kind: 'rule-statement', rule: 'product-rule' } };
         continue;
       }
-      if (isContextLine(l.text)) {
+      // a task or method line is neutral only when its maths is the question's own, exactly (a changed digit, sign, exponent or relation is ordinary maths, judged as such)
+      if (isContextLine(l.text) && (!isAustralianQuestion(q) || mathsExact(questionOf(q), l.text))) {
         setups++; contextLines.push(i + 1); above = null;
         out[i] = { text: l.text, status: 'note', state: 'unverified', unverified: true, context: true, note: 'This line states the task or names the method; there is no step in it to check.' };
         continue;

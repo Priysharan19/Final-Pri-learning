@@ -28,6 +28,7 @@ import { pageProofs3 } from './pageProofs3.js';
 import { pageProofs2, NEUTRAL as NEUTRAL_CLASSES2 } from './pageProofs2.js';
 import { pageProofs4, NEUTRAL4 } from './pageProofs4.js';
 const NEUTRAL_CLASSES = { has: c => NEUTRAL_CLASSES2.has(c) || NEUTRAL4.has(c) };
+import { styleProofs } from './styleProofs.js';
 
 const MINUS = /[−–—]/g;
 const clean = t => String(t ?? '').replace(MINUS, '-').replace(/\s+/g, ' ').trim();
@@ -460,6 +461,8 @@ export function provedLines(q, meta, report, ctx = null) {
   try { const p3 = pageProofs3(q, final, limit, (l, i) => openNote(l)); if (p3.n) { final = p3.lines; pageN += p3.n; } } catch { /* the earlier passes stand */ }
   // The fourth page pass (pageProofs4.js): a value or a short list of values stated with no relation to check.
   try { const p4 = pageProofs4(q, final, limit, (l, i) => openNote(l), ctx); if (p4.n) { final = p4.lines; pageN += p4.n; } } catch { /* the earlier passes stand */ }
+  // The style pass (styleProofs.js): the lines around the working (a restated question over several lines, `Let u = ..., v = ...`, a rule statement, its expansion, `At x = a:`, a substitution into the derivative).
+  try { const p4 = styleProofs(q, final, limit, (l, i) => openNote(l)); if (p4.n) { final = p4.lines; pageN += p4.n; } } catch { /* the earlier passes stand */ }
   if (!n && !pageN) return report;
   return withLines(report, final);
 }
@@ -480,6 +483,7 @@ export function provedLinesBank(q, report, ctx = null) {
   if (p2.n) { lines = p2.lines; n += p2.n; }
   try { const p3 = pageProofs3(q, lines, limit, (l, i) => openNote(l)); if (p3.n) { lines = p3.lines; n += p3.n; } } catch { /* the earlier passes stand */ }
   try { const p4 = pageProofs4(q, lines, limit, (l, i) => openNote(l), ctx); if (p4.n) { lines = p4.lines; n += p4.n; } } catch { /* the earlier passes stand */ }
+  try { const p4 = styleProofs(q, lines, limit, (l, i) => openNote(l)); if (p4.n) { lines = p4.lines; n += p4.n; } } catch { /* the earlier passes stand */ }
   return n ? withLines(report, lines) : report;
 }
 
@@ -503,7 +507,7 @@ export function withLines(report, lines) {
  * lines ticked, `displayed` is the report the page would draw without them. Only a line that is still an unjudged note there takes the proved tick;
  * every other line (ticked, crossed, folded) stays exactly as it is, so this can only turn a note into a tick.
  */
-const DISPLAY_FIELDS = ['tickClass', 'notRequired', 'reasonId', 'correctedLine', 'correctedRhs', 'followsFromError', 'followsFrom'];
+const DISPLAY_FIELDS = ['tickClass', 'notRequired', 'reasonId', 'correctedLine', 'correctedRhs', 'followsFromError', 'followsFrom', 'explain'];
 export function adoptProved(displayed, shown) {
   if (!displayed || !shown || !Array.isArray(displayed.lines) || !Array.isArray(shown.lines) || displayed.lines.length !== shown.lines.length) return displayed;
   const brk = displayed.lines.findIndex(l => l?.status === 'break');
@@ -515,11 +519,11 @@ export function adoptProved(displayed, shown) {
       // a heading is context, never a tick; a page-proved tick may replace any open note, an older proved tick only an unjudged one
       if (w.context === true && (['heading', 'restated', 'substitution-defined', 'method-stated', 'defines'].includes(w.tickClass) || NEUTRAL_CLASSES.has(w.tickClass)) && openNote(l)) { n++; return w; }
       // a line of integration working (integrationLines.js) that is provably false is crossed on the displayed page, and only on it (no mark reads the shown report)
-      if (w.status === 'break' && w.fact?.proof === 'integration-false' && openNote(l)) { n++; return w; }
+      if (w.status === 'break' && (w.fact?.proof === 'integration-false' || w.fact?.proof === 'style-false' || w.fact?.proof === 'answer-contradiction') && openNote(l)) { n++; return w; }
       if (w.status === 'ok' && (unjudged(l) || (w.fact?.kind === 'proved' && openNote(l)))) { n++; return w; }
     }
     // display-only fields (displayFields.js) are copied onto a line that keeps its own status and state
-    const add = Object.fromEntries(DISPLAY_FIELDS.filter(k => w[k] !== undefined && l[k] === undefined && (k !== 'tickClass' || l.status === 'ok') && (k !== 'notRequired' || l.status === 'ok')).map(k => [k, w[k]]));
+    const add = Object.fromEntries(DISPLAY_FIELDS.filter(k => w[k] !== undefined && l[k] === undefined && (k !== 'tickClass' || l.status === 'ok') && (k !== 'notRequired' || l.status === 'ok') && (k !== 'explain' || l.status === 'ok')).map(k => [k, w[k]]));
     if (!Object.keys(add).length) return l;
     n++;
     return { ...l, ...add };

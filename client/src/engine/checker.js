@@ -1600,8 +1600,16 @@ function stepCheckSingle(meta, workingText, system = null, { loneBranches = fals
             return vals.every(v => Number.isFinite(v) && Math.abs(v - vals[0]) <= 1e-9 * Math.max(1, Math.abs(v)));
           } catch { return false; }
         })();
+        // The derivative of a PART of the function (`u′ = 4`, `dv/dx = 2`, `dy/du = 2u`) is a different quantity from the derivative of the function in the
+        // question, and a bare number with no letter in it is a value, not a derivative: neither is crossed for not being the question's derivative.
+        const partOfFunction = /^\s*(?:d\s*[uvw]\s*\/\s*d\s*[a-z]|d\s*[a-z]\s*\/\s*d\s*[uvw]|[uvw]\s*['′’‘]|[uvw]\s*['′’‘]?\s*\(\s*[a-z]\s*\)\s*['′’‘])/i.test(String(proseClean).split('=')[0] + '=') && String(proseClean).includes('=');
+        const bareConstant = !/[A-Za-z]/.test(String(proseClean)) && !String(proseClean).includes('=');
         const assessed = arithmeticOnly
           ? { status: 'note', note: 'This is a true statement of arithmetic, not a claim about the derivative, so it is not checked as one.' }
+          : partOfFunction
+          ? { status: 'note', note: 'This is the derivative of a part of the function, not of the whole function in the question, so it is not checked against it.' }
+          : bareConstant
+          ? { status: 'note', note: 'This gives a value, not a derivative, so it is not checked as one.' }
           : namesAValue(proseClean, meta)
           ? { status: 'note', note: 'This gives a value, not a derivative, so it is not checked as one.' }
           : (named

@@ -138,3 +138,13 @@ export const AU_FINAL_ANSWER_NOTE = Object.freeze({
 export const AU_STATED_VALUES = Object.freeze({
   count: n => `${n} value${n === 1 ? '' : 's'} without working.`
 });
+
+// Wording that exists only in the Prithagoras edition (no shared English key, no Hindi): the marked page and the lines summary below it speak the same words, so a statement
+// (the question restated, a condition, a heading) is neither checked nor "not verified". Looked up by i18n/core.js in the Prithagoras build only; the India build gets an empty object.
+export const AU_EXTRA_STRINGS = Object.freeze({
+  'verdict.workingWhichNeutralAll': 'Lines checked: {checked}. Lines {neutral} restate the question, give a condition or head the working, so there was nothing in them to check.',
+  'verdict.workingWhichNeutralRest': 'Lines checked: {checked}. Lines {neutral} restate the question, give a condition or head the working. Not verified: {rest}.',
+  'verdict.workingWhichNeutralUnread': 'Lines checked: {checked}. Lines {neutral} restate the question, give a condition or head the working. Could not be read as maths: {unread}.',
+  'verdict.workingWhichNeutralMixed': 'Lines checked: {checked}. Lines {neutral} restate the question, give a condition or head the working. Could not be read as maths: {unread}. Not verified: {rest}.',
+  'verifiedMarks.finalAcceptedAllChecked': 'Final answer accepted. Every line of your working was checked, or restates the question or gives a condition.',
+});

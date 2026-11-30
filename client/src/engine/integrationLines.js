@@ -31,6 +31,7 @@
 import { normalize, parse, evaluate, variablesOf, ambiguousForms } from './expr.js';
 import { differentiateAst } from './reason-v2.js';
 import { texToPlain } from './texToPlain.js';
+import { isAustralianQuestion } from './australianQuestion.js';
 
 export const INTEGRATION_CLASSES = Object.freeze([
   'substitution-defined', 'substitution-consistent', 'derivative-of-substitution', 'differential-form', 'change-of-variable', 'integral-rewritten',
@@ -190,7 +191,7 @@ function makeState(q) {
   const prompt = String(q?.prompt ?? '');
   const m = /\\int(?:\s*_\s*\{?[^$]*?\}?\s*\^\s*\{?[^$]*?\}?)?[^$]*?\\?,?\s*\\?(?:mathrm\{)?d\s*([a-z])\b/.exec(prompt) || /∫[^$]*?\bd\s*([a-z])\b/.exec(prompt);
   const v = m && /^[a-z]$/.test(m[1]) && m[1] !== 'e' ? m[1] : 'x';
-  return { v, prompt, subs: new Map(), ambiguous: new Set(), usedAfter: new Set(), antiderivInSub: false };
+  return { v, prompt, au: isAustralianQuestion(q), subs: new Map(), ambiguous: new Set(), usedAfter: new Set(), antiderivInSub: false };
 }
 function envAt(st, x) {
   const env = { [st.v]: x };
@@ -345,6 +346,16 @@ function numberVerdict(value, w, text) {
 }
 const showSub = s => `${s.L} = ${plain(s.text)}`;
 
+/** The function the prompt defines for a letter (`$y = x^{2}(x + 1)$`) as a function of the page's variable, or null. */
+function promptDefinition(prompt, L, v) {
+  for (const m of String(prompt ?? '').replace(/\\\$/g, '\u0001').matchAll(/\$\s*([a-z])\s*=\s*([^$=]+)\$/g)) {
+    if (m[1] !== L) continue;
+    let plain = null; try { plain = texToPlain(m[2]); } catch { plain = null; }
+    const ast = plain ? tryParse(plain) : null;
+    if (ast) { const fn = x => ev(ast, { [v]: x }); return fn; }
+  }
+  return null;
+}
 /** `Let u = x² + 8`: a new substitution, or the same one again. */
 function defClaim(c, st, lineNo, back) {
   const eqs = sidesOf(c.text);
@@ -360,6 +371,9 @@ function defClaim(c, st, lineNo, back) {
   if (!ast || [...lettersOf(ast)].some(x => x !== st.v) || !lettersOf(ast).has(st.v)) return null;
   const dAst = diff(ast, st.v);
   const val = x => ev(ast, { [st.v]: x });
+  // a letter the QUESTION itself defines (`y = x^2(x + 1)`) cannot be set to another expression by a restating line: that is a changed question, not a substitution
+  const given = st.au ? promptDefinition(st.prompt, L, st.v) : null;
+  if (given && compare(given, val).verdict !== 'same') return unknown('differs from the function the question defines');
   const have = st.subs.get(L);
   if (have) {
     const cmp = compare(have.fn, val);

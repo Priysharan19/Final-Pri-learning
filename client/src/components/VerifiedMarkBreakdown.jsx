@@ -1,6 +1,7 @@
 import React from 'react';
 import { useT } from '../i18n/index.js';
 import { verifiedMarkBreakdown } from './verifiedMarkRows.js';
+import { everyLineAccountedFor } from './attemptEvidence.js';
 
 // The eval header already states the authoritative overall mark. The server
 // reports aggregate method credit, not invented "step 1 got 1 mark" rows.
@@ -21,7 +22,7 @@ export default function VerifiedMarkBreakdown({ result, grade }) {
         </p>
       )}
       <p data-final-answer-credit={evidence.finalAnswer}>
-        {t(evidence.finalAnswer === 'accepted' ? 'verifiedMarks.finalAccepted' : 'verifiedMarks.finalNotAccepted')}
+        {t(evidence.finalAnswer === 'accepted' ? (everyLineAccountedFor(result.stepReport) ? 'verifiedMarks.finalAcceptedAllChecked' : 'verifiedMarks.finalAccepted') : 'verifiedMarks.finalNotAccepted')}
       </p>
       {evidence.workingEvidence === 'not-read' && (
         <p className="muted" data-method-unread>{t('verifiedMarks.unread')}</p>

@@ -140,7 +140,9 @@ const TICK = {
   'equivalent-expressions': 'equivalentExpressions', 'definite-integral-evaluated': 'definiteIntegral', 'several-claims': 'severalClaims',
   'given-data': 'givenData', 'method-stated': 'methodStated', 'formula-value': 'formulaValue', defines: 'defines', 'method-claim': 'methodClaim', 'condition-value': 'conditionValue', model: 'model', 'substitution-formula': 'substitutionFormula', 'conclusion-sentence': 'conclusionSentence',
   'function-value': 'functionValue', 'equation-solved': 'equationSolved', 'condition-stated': 'conditionStated', 'derivative-of-function': 'derivativeOfFunction', 'conclusion-extremum': 'conclusionExtremum',
-  'check-values-list': 'checkValuesList', 'figure-label': 'figureLabel', 'point-on-curve': 'pointOnCurve', 'exact-value': 'exactValue', 'binomial-coefficient': 'binomialCoefficient', 'triangle-value': 'triangleValue', 'solutions-in-interval': 'solutionsInInterval', 'stated-value': 'statedValue'
+  'check-values-list': 'checkValuesList', 'figure-label': 'figureLabel', 'point-on-curve': 'pointOnCurve', 'exact-value': 'exactValue', 'binomial-coefficient': 'binomialCoefficient', 'triangle-value': 'triangleValue', 'solutions-in-interval': 'solutionsInInterval', 'stated-value': 'statedValue',
+  // the style pass (engine/styleProofs.js): the lines around the working
+  'factors-defined': 'factors', 'part-derivatives': 'differentiation', 'rule-statement': 'ruleStatement', 'rule-expansion': 'differentiation', 'substitution-into-derivative': 'substitution'
 };
 // ids the engine gives a tick when it had no specific proof to name; a named rule the page itself read between the two lines (`card.rules`) is more specific, so it is shown instead
 const WEAK_TICK = new Set(['true-as-written', 'matches-worked-step']);

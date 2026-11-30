@@ -1,0 +1,30 @@
+{
+  "sample": "full",
+  "measuredAt": "2026-12-01",
+  "overall": {
+    "pages": 2224,
+    "trueLines": 10955,
+    "trueTickedOrNeutralPct": 73.2,
+    "notCheckedPct": 26.8,
+    "trueCrossed": 0,
+    "ticksSpecificPct": 37.8,
+    "ticksClassPct": 34.7,
+    "ticksTrueAsWrittenPct": 27.5,
+    "trueAsWrittenOfTrueLinesPct": 11.1,
+    "planted": 887,
+    "plantedCaughtPct": 39.5,
+    "plantedMissedPct": 60.5,
+    "wrongTicks": 0,
+    "wrongNeutrals": 0,
+    "pagesFullyCleanPct": 32.3
+  },
+  "plantedCaughtPctByKind": {
+    "arithmetic-slip": 62.4,
+    "boxed-value": 35.6,
+    "definition": 41.2,
+    "derivative-term": 81.8,
+    "formula": 69.6,
+    "substitution": 16.7
+  },
+  "note": "Synthetic student-style pages (tools/student-page-corpus.mjs). notCheckedPct and ticksTrueAsWrittenPct may only go down; plantedCaughtPct (overall and per kind) may only go up; wrongTicks, wrongNeutrals and trueCrossed must stay 0."
+}

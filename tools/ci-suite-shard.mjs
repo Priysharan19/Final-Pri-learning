@@ -256,7 +256,10 @@ const WEIGHTS = {
   'test:ink:sets': 1,
   'test:ink:strip-blind': 1,
   'test:writing-hand': 1,
-  'test:working:evidence': 1
+  'test:working:evidence': 1,
+  // new in the student-style PR (1 Dec 2026), estimated on this scale from local runs (35 s and 50 s) at the ratio the neighbouring marking suites show:
+  'test:student:style': 110,
+  'test:restated:mutation': 130
 };
 const DEFAULT_WEIGHT = 3;
 

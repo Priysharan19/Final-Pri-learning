@@ -22,6 +22,7 @@
 // thousands space is one number). Pure, deterministic, no model.
 // ─────────────────────────────────────────────────────────────────────────────
 import { texToPlain } from './texToPlain.js';
+import { isAustralianQuestion } from './australianQuestion.js';
 import { NUM_SOURCE, numOf } from './groupedNumber.js';
 import { variablesOf } from './expr.js';
 import { astOf, unwrap, closed, valueOf, same, polyOf, equalByEngine, findSubstitution, printPlain, printTex, printCanon } from './stepExplain.js';
@@ -67,7 +68,7 @@ export function questionOf(q) {
   // the domain the question gives a letter: `0 <= t <= 4` (and the strict forms) -> t: [0, 4]. Only these two numbers are "the endpoints" of t.
   const domains = new Map();
   for (const m of lc(plain).replace(/≤/g, '<=').matchAll(/(-?\d+(?:\.\d+)?)\s*<=?\s*([a-z])\s*<=?\s*(-?\d+(?:\.\d+)?)/g)) domains.set(m[2], [Number(m[1]), Number(m[3])]);
-  const out = { prompt, plain, facts, numbers, formulas, spans, items: itemsOf(plain), words, slots, bound, domains };
+  const out = { prompt, plain, facts, numbers, formulas, spans, items: itemsOf(plain), words, slots, bound, domains, strict: isAustralianQuestion(q) };
   if (q && typeof q === 'object') cache.set(q, out);
   return out;
 }
@@ -207,30 +208,33 @@ const runKey = run => {
   return n && !/^[-\d.]+$/.test(t) ? `E:${printCanon(n)}` : `T:${t}`;
 };
 /** The maths runs of a text, as keys: [{ key, text }]. A lone word or number is not a run (the other checks bind those to the prompt's words). */
-export function mathsRuns(raw) {
+export function mathsRuns(raw, strict = false) {
   const toks = lc(String(raw ?? '').replace(/\*\*/g, '')).split(/\s+/).filter(Boolean);
   const runs = [];
   let cur = [];
-  const flush = () => { if (cur.some(mathy)) runs.push(cur.join(' ')); cur = []; };
+  const flush = () => { if (cur.some(mathy) || (strict && cur.length >= 3 && cur.includes('-'))) runs.push(cur.join(' ')); cur = []; };
   for (let i = 0; i < toks.length; i++) {
     const t = toks[i];
     const opOnly = /^[=<>^+*/≤≥_-]+$/.test(t);
-    const joined = cur.length && (opOnly || /^[=<>^+*/≤≥_]/.test(t) || /[=<>^+*/≤≥_]$/.test(cur[cur.length - 1]) || (mathy(t) && mathy(cur[cur.length - 1])) || /^[-]/.test(t) && !/^-\s*$/.test(t) && mathy(cur[cur.length - 1]));
+    const joined = cur.length && ((strict && cur[cur.length - 1] === '-') || opOnly || /^[=<>^+*/≤≥_]/.test(t) || /[=<>^+*/≤≥_]$/.test(cur[cur.length - 1]) || (mathy(t) && mathy(cur[cur.length - 1])) || /^[-]/.test(t) && !/^-\s*$/.test(t) && mathy(cur[cur.length - 1]));
     if (cur.length && !joined) flush();
-    if (opOnly || mathy(t) || cur.length) cur.push(t);
+    // a spaced minus between two short operands (`a - b`, `x - 3`) is maths, not a dash: the operand before it starts the run, so a changed sign is a changed run
+    // an operator that starts a run takes the short operand before it (`y = ...`, `a - b`): a label or the left side of a spaced minus is part of the maths, so changing it changes the run
+    if (strict && !cur.length && opOnly && i > 0 && /^[a-z0-9(]{1,3}$/.test(toks[i - 1]) && (!/^[-−]$/.test(t) || (i + 1 < toks.length && /^[a-z0-9(]{1,3}[).,;:]*$/.test(toks[i + 1])))) cur.push(toks[i - 1], t);
+    else if (opOnly || mathy(t) || cur.length) cur.push(t);
     if (!(opOnly || mathy(t) || cur.length)) continue;
   }
   flush();
   return runs.map(r => ({ text: r, key: runKey(r) })).filter(r => r.key);
 }
-const promptRunKeys = Q => { if (!Q.runKeys) Q.runKeys = new Set(mathsRuns(Q.plain).map(r => r.key)); return Q.runKeys; };
+const promptRunKeys = Q => { if (!Q.runKeys) Q.runKeys = new Set(mathsRuns(Q.plain, Q.strict === true).map(r => r.key)); return Q.runKeys; };
 /** Every maths run of the line is a whole maths run of the prompt. */
 export function mathsExact(Q, text) {
   const keys = promptRunKeys(Q);
-  const mine = mathsRuns(text);
+  const mine = mathsRuns(text, Q.strict === true);
   // the run's own pieces too: a student may write one clause of a prompt run (`x = 1` out of `y = 2 and x = 1`) but never a changed one
   const pieces = new Set([...keys]);
-  for (const r of mathsRuns(Q.plain)) for (const part of r.text.split(/\s*(?:,|;|\band\b)\s*/)) { const k = runKey(part); if (k) pieces.add(k); }
+  for (const r of mathsRuns(Q.plain, Q.strict === true)) for (const part of r.text.split(/\s*(?:,|;|\band\b)\s*/)) { const k = runKey(part); if (k) pieces.add(k); }
   return mine.every(r => pieces.has(r.key) || pieces.has(runKey(r.text.replace(/[()]/g, ''))));
 }
 
@@ -266,6 +270,8 @@ const TITLE = new Set(['to', 'number', 'of', 'find', 'total', 'amount', 'value',
 function titleRestated(Q, l, text) {
   const t = strip(text).replace(/:$/, '');
   if (/[=<>+*^]/.test(t) || NEGATION.test(t) || !mathsExact(Q, t)) return null;
+  // a label that claims a value (`Answer: 10 m/s`, `Total 815`) is a claim, never a title, whatever the question's own numbers are
+  if (Q.strict === true && /\b(?:answer|ans|total|amount|value|result|solution)\b\s*[:=]?\s*[-−]?\d/i.test(t)) return null;
   const words = (t.match(/[A-Za-z]+/g) || []).map(w => w.toLowerCase()).filter(w => !STOP.has(w));
   if (words.length < 2 || words.length > 10) return null;
   const run = Q.plain.toLowerCase();

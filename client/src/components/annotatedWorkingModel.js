@@ -114,6 +114,7 @@ export function buildAnnotatedWorking({ lines, stepReport, receipt = null, solut
       tickClass: status === 'checked' && typeof l?.tickClass === 'string' ? l.tickClass : null,
       // a value stated with no working (engine/pageProofs4.js): neutral, but never counted as a checked line and never hidden from the summary
       stated: l?.context === true && l?.tickClass === 'stated-value',
+      explain: status === 'checked' && l?.explain && typeof l.explain.short === 'string' ? l.explain : null, fact: status === 'checked' ? (l?.fact || null) : null, notRequired: status === 'checked' && l?.notRequired === true,
       answerLine: status === 'checked' && (l?.answerLine === true || (Number.isInteger(stepReport?.answerLine) && stepReport.answerLine === i && l?.status === 'ok')),
       corrected: status === 'first-error' ? correctedOf(l) : null,
       comment: commentOf(l), facts: status === 'first-error' ? factsOf(l) : null

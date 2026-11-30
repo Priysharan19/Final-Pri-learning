@@ -11,7 +11,10 @@ export const PAGES = {
  seats: { prompt: 'A theatre has 29 seats in the first row, and each later row has 2 more seats than the row before. The first $n$ rows hold $\\frac{n(58+2(n-1))}{2}$ seats. How many seats are in the first 20 rows?', key: '960',
   lines: ['Number of seats in the first 20 rows','First row has 29 seats, and each later row has 2 more seats.','The first n rows hold n(58+2(n−1))/2 seats.','Method: Substitute n = 20 into the given formula.','= 20(58 + 2(20 − 1))/2','= 20(58 + 2(19))/2','= 20(58 + 38)/2','= 20(96)/2','= 1920/2','= 960','There are [960] seats in the first 20 rows.'] },
  users: { prompt: 'A phone app starts with 815 users and the number is multiplied by 2 every week. How many are there after 4 weeks?', key: '13040',
-  lines: ['Solution:','Given: Initial users = 815, and the number of users doubles every week.','Method: Use a geometric sequence with common ratio r = 2.','Working:','Let U_n be the number of users after n weeks.','Then U_n = 815 × 2^n.','After 4 weeks (n = 4),','U_4 = 815 × 2^4','= 815 × 16','= 13 040.','Conclusion: There are [13 040] users after 4 weeks.'] }
+  lines: ['Solution:','Given: Initial users = 815, and the number of users doubles every week.','Method: Use a geometric sequence with common ratio r = 2.','Working:','Let U_n be the number of users after n weeks.','Then U_n = 815 × 2^n.','After 4 weeks (n = 4),','U_4 = 815 × 2^4','= 815 × 16','= 13 040.','Conclusion: There are [13 040] users after 4 weeks.'] },
+ // the fifth owner page (27 November 2026): the product rule. The reader's twelve lines; the question is synthetic (the owner's own is not stored).
+ productrule: { prompt: 'Use the product rule to find the gradient of $y = (4x - 3)(2x + 1)$ at the point where $x = -1$.', key: '-18',
+  lines: ['Use the product rule to find the gradient of y = (4x−3)(2x+1)','at the point where x = −1.','Let u = 4x − 3, v = 2x + 1','dy/dx = u′v + uv′','= 4(2x+1) + (4x−3)(2)','= 8x + 4 + 8x − 6','= 16x − 2','At x = −1:','dy/dx = 16(−1) − 2','= −16 − 2','= −18','Gradient = −18'] }
 };
 export function run(name, lines0 = null, key0 = null, prompt0 = null) {
   const P = PAGES[name] || { prompt: prompt0, key: key0, lines: lines0 };

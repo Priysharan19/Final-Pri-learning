@@ -17,26 +17,26 @@
  "total": {
   "total": 5592,
   "full": 397,
-  "trueOnly": 2472,
-  "uncovered": 2723,
+  "trueOnly": 2473,
+  "uncovered": 2722,
   "fullPct": 7.1,
-  "trueOnlyPct": 44.21,
-  "uncoveredPct": 48.69
+  "trueOnlyPct": 44.22,
+  "uncoveredPct": 48.68
  },
  "halves": {
-  "trueHalfPasses": 2869,
+  "trueHalfPasses": 2870,
   "trueHalfPassesWithUnverifiableStatedValues": 125,
-  "trueHalfPassesWithoutThem": 2744,
-  "trueHalfPassPct": 51.31,
+  "trueHalfPassesWithoutThem": 2745,
+  "trueHalfPassPct": 51.32,
   "wrongHalfPasses": 657,
   "wrongHalfPassPct": 11.75,
-  "allLinesTickedAndNoneCrossed": 3571,
-  "allLinesPct": 63.86,
-  "answerLineRecognisedAndKeyCorrect": 1586,
+  "allLinesTickedAndNoneCrossed": 3573,
+  "allLinesPct": 63.89,
+  "answerLineRecognisedAndKeyCorrect": 1587,
   "answerLineOfKeyedUnits": 4309,
-  "answerLinePct": 36.81,
+  "answerLinePct": 36.83,
   "answerHalfNotApplicableNoKey": 1283,
-  "linesTickedOnlyAsTrueAsWritten": 1992
+  "linesTickedOnlyAsTrueAsWritten": 1994
  },
  "byKind": {
   "bank": {
@@ -60,34 +60,34 @@
   "generated": {
    "total": 1131,
    "full": 137,
-   "trueOnly": 497,
-   "uncovered": 497,
+   "trueOnly": 498,
+   "uncovered": 496,
    "fullPct": 12.11,
-   "trueOnlyPct": 43.94,
-   "uncoveredPct": 43.94
+   "trueOnlyPct": 44.03,
+   "uncoveredPct": 43.85
   }
  },
  "causes": {
   "wrong step missed": {
-   "count": 2342,
+   "count": 2343,
    "example": {
     "id": "gen:y11-functions:d2:30a64c2",
     "line": "x=-(4/(2*1))=-2"
    },
    "byKind": {
-    "generated": 478,
+    "generated": 479,
     "bank": 734,
     "bank-worked": 1130
    }
   },
   "answer line not recognised (numeric)": {
-   "count": 445,
+   "count": 446,
    "example": {
     "id": "gen:y11-quadfunc:d1:c2b8b95",
     "line": "Δ > 0"
    },
    "byKind": {
-    "generated": 39,
+    "generated": 40,
     "bank": 406
    }
   },
@@ -104,25 +104,25 @@
    }
   },
   "trig step": {
-   "count": 364,
+   "count": 363,
    "example": {
     "id": "gen:y11-trigfunc:d1:053540f",
     "line": "sin 30° = 10/L"
    },
    "byKind": {
-    "generated": 76,
+    "generated": 75,
     "bank": 126,
     "bank-worked": 162
    }
   },
   "algebra equation": {
-   "count": 272,
+   "count": 271,
    "example": {
     "id": "gen:y11-quadfunc:d2:aaadc5a",
     "line": "y=0"
    },
    "byKind": {
-    "generated": 91,
+    "generated": 90,
     "bank": 81,
     "bank-worked": 100
    }
@@ -1147,11 +1147,11 @@
   "gen:y11-quadfunc": {
    "total": 35,
    "full": 7,
-   "trueOnly": 7,
-   "uncovered": 21,
+   "trueOnly": 8,
+   "uncovered": 20,
    "fullPct": 20,
-   "trueOnlyPct": 20,
-   "uncoveredPct": 60
+   "trueOnlyPct": 22.86,
+   "uncoveredPct": 57.14
   },
   "gen:y11-sine-cosine-rule": {
    "total": 21,
@@ -2895,11 +2895,11 @@
   "gen:y11-quadfunc.3": {
    "total": 10,
    "full": 0,
-   "trueOnly": 0,
-   "uncovered": 10,
+   "trueOnly": 1,
+   "uncovered": 9,
    "fullPct": 0,
-   "trueOnlyPct": 0,
-   "uncoveredPct": 100
+   "trueOnlyPct": 10,
+   "uncoveredPct": 90
   },
   "gen:y11-sine-cosine-rule.1": {
    "total": 11,
