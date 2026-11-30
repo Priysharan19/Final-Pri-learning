@@ -45,12 +45,6 @@ export const AU_STRINGS = Object.freeze({
   'login.point1': 'Generated practice questions for NSW Mathematics',
   'settings.freeCourses': 'NSW Mathematics',
   'settings.premiumAdds': 'HSC Pass will remove the daily practice and exam-simulation limits, and add advanced Pri Explain and advanced analytics. Your work, history and progress are kept if HSC Pass ends.',
-  // The marked page and the lines summary below it speak the same words: a statement (the question restated, a condition, a heading) is neither checked nor "not verified".
-  'verdict.workingWhichNeutralAll': 'Lines checked: {checked}. Lines {neutral} restate the question, give a condition or head the working, so there was nothing in them to check.',
-  'verdict.workingWhichNeutralRest': 'Lines checked: {checked}. Lines {neutral} restate the question, give a condition or head the working. Not verified: {rest}.',
-  'verdict.workingWhichNeutralUnread': 'Lines checked: {checked}. Lines {neutral} restate the question, give a condition or head the working. Could not be read as maths: {unread}.',
-  'verdict.workingWhichNeutralMixed': 'Lines checked: {checked}. Lines {neutral} restate the question, give a condition or head the working. Could not be read as maths: {unread}. Not verified: {rest}.',
-  'verifiedMarks.finalAcceptedAllChecked': 'Final answer accepted. Every line of your working was checked, or restates the question or gives a condition.',
   'verifiedMarks.notOfficial': 'Pri practice feedback, not an official NESA marking guideline.',
   'verdict.boardStyleNote': 'Step marking worked out from this question’s own solution. It is not an official NESA marking guideline.',
   'inst.stepMarksNote': 'Pri practice feedback, not an official NESA marking guideline.',
@@ -137,4 +131,14 @@ export const AU_STRINGS = Object.freeze({
 export const AU_FINAL_ANSWER_NOTE = Object.freeze({
   pick: line => `Pri looked at this line for your final answer: ${line} Tap the answer you mean, or type it here.`,
   none: line => `Pri looked at this line for your final answer: ${line} It does not give one Pri can take. Type it here.`
+});
+
+// Wording that exists only in the Prithagoras edition (no shared English key, no Hindi): the marked page and the lines summary below it speak the same words, so a statement
+// (the question restated, a condition, a heading) is neither checked nor "not verified". Looked up by i18n/core.js in the Prithagoras build only; the India build gets an empty object.
+export const AU_EXTRA_STRINGS = Object.freeze({
+  'verdict.workingWhichNeutralAll': 'Lines checked: {checked}. Lines {neutral} restate the question, give a condition or head the working, so there was nothing in them to check.',
+  'verdict.workingWhichNeutralRest': 'Lines checked: {checked}. Lines {neutral} restate the question, give a condition or head the working. Not verified: {rest}.',
+  'verdict.workingWhichNeutralUnread': 'Lines checked: {checked}. Lines {neutral} restate the question, give a condition or head the working. Could not be read as maths: {unread}.',
+  'verdict.workingWhichNeutralMixed': 'Lines checked: {checked}. Lines {neutral} restate the question, give a condition or head the working. Could not be read as maths: {unread}. Not verified: {rest}.',
+  'verifiedMarks.finalAcceptedAllChecked': 'Final answer accepted. Every line of your working was checked, or restates the question or gives a condition.',
 });

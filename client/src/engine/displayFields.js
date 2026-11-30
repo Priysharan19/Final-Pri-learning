@@ -295,7 +295,19 @@ function withNamedAnswers(q, lines, limit, ctx) {
     let na = null; try { na = namedAnswerOf(q, String(l.text ?? '')); } catch { na = null; }
     if (!na) return l;
     let yes = false; try { yes = ctx.accepts(na.valueText) === true; } catch { yes = false; }
-    if (!yes) return l;
+    if (!yes) {
+      // The answer was marked correct and the line above comes to an accepted value, but this line names another one: the line contradicts the working it concludes. The computed
+      // value of the line above is the evidence; nothing is crossed when there is no such line, or when the line above does not itself come to the accepted answer.
+      let j = i - 1; while (j >= 0 && lines[j] && lines[j].context === true) j--;
+      const prev = j >= 0 ? lines[j] : null;
+      if (!prev || prev.status !== 'ok' || prev.context === true || lines.slice(0, i).some(x => x?.status === 'break')) return l;
+      const last = resultTexts(unboxed(String(prev.text ?? ''), q.answerType), q.answerType).find(c => /^-?\d+(?:\.\d+)?$/.test(String(c).replace(/\s+/g, '')) && (() => { try { return ctx.accepts(c) === true; } catch { return false; } })());
+      const wv = last === undefined ? NaN : Number(String(last).replace(/\s+/g, '')), vv = Number(na.valueText);
+      if (!Number.isFinite(wv) || !Number.isFinite(vv) || Math.abs(wv - vv) <= 1e-9 * Math.max(1, Math.abs(wv))) return l;
+      changed = true;
+      const shownW = String(wv).replace(/^-/, '\u2212');
+      return { text: l.text, status: 'break', state: 'wrong', note: `The line above comes to ${shownW}, so this line should say ${shownW}, not ${na.valueText.replace(/^-/, '\u2212')}.`, diagnosis: { code: 'answer-contradiction', title: 'This line does not match the working above it', message: `The line above comes to ${shownW}, so this line should say ${shownW}, not ${na.valueText.replace(/^-/, '\u2212')}.`, fix: 'Copy the value your working reached.', confidence: 'high', corrected: `${na.label} = ${wv}` }, fact: { kind: 'proved', proof: 'answer-contradiction' } };
+    }
     changed = true;
     return { text: l.text, status: 'ok', state: 'arithmetic', note: `This line states the answer the check accepts: ${na.label} = ${na.valueText}.`, valueChain: { rule: 'proved' }, fact: { kind: 'proved', proof: 'conclusion-matches' }, tickClass: 'conclusion-matches' };
   });

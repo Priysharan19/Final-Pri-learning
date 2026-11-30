@@ -211,13 +211,15 @@ export function mathsRuns(raw) {
   const toks = lc(String(raw ?? '').replace(/\*\*/g, '')).split(/\s+/).filter(Boolean);
   const runs = [];
   let cur = [];
-  const flush = () => { if (cur.some(mathy)) runs.push(cur.join(' ')); cur = []; };
+  const flush = () => { if (cur.some(mathy) || (cur.length >= 3 && cur.includes('-'))) runs.push(cur.join(' ')); cur = []; };
   for (let i = 0; i < toks.length; i++) {
     const t = toks[i];
     const opOnly = /^[=<>^+*/≤≥_-]+$/.test(t);
-    const joined = cur.length && (opOnly || /^[=<>^+*/≤≥_]/.test(t) || /[=<>^+*/≤≥_]$/.test(cur[cur.length - 1]) || (mathy(t) && mathy(cur[cur.length - 1])) || /^[-]/.test(t) && !/^-\s*$/.test(t) && mathy(cur[cur.length - 1]));
+    const joined = cur.length && (cur[cur.length - 1] === '-' || opOnly || /^[=<>^+*/≤≥_]/.test(t) || /[=<>^+*/≤≥_]$/.test(cur[cur.length - 1]) || (mathy(t) && mathy(cur[cur.length - 1])) || /^[-]/.test(t) && !/^-\s*$/.test(t) && mathy(cur[cur.length - 1]));
     if (cur.length && !joined) flush();
-    if (opOnly || mathy(t) || cur.length) cur.push(t);
+    // a spaced minus between two short operands (`a - b`, `x - 3`) is maths, not a dash: the operand before it starts the run, so a changed sign is a changed run
+    if (!cur.length && /^[-−]$/.test(t) && i > 0 && i + 1 < toks.length && /^[a-z0-9(]{1,3}$/.test(toks[i - 1]) && /^[a-z0-9(]{1,3}[).,;:]*$/.test(toks[i + 1])) cur.push(toks[i - 1], '-');
+    else if (opOnly || mathy(t) || cur.length) cur.push(t);
     if (!(opOnly || mathy(t) || cur.length)) continue;
   }
   flush();

@@ -514,7 +514,7 @@ export function adoptProved(displayed, shown) {
       // a heading is context, never a tick; a page-proved tick may replace any open note, an older proved tick only an unjudged one
       if (w.context === true && (['heading', 'restated', 'substitution-defined', 'method-stated', 'defines'].includes(w.tickClass) || NEUTRAL_CLASSES.has(w.tickClass)) && openNote(l)) { n++; return w; }
       // a line of integration working (integrationLines.js) that is provably false is crossed on the displayed page, and only on it (no mark reads the shown report)
-      if (w.status === 'break' && w.fact?.proof === 'integration-false' && openNote(l)) { n++; return w; }
+      if (w.status === 'break' && (w.fact?.proof === 'integration-false' || w.fact?.proof === 'style-false' || w.fact?.proof === 'answer-contradiction') && openNote(l)) { n++; return w; }
       if (w.status === 'ok' && (unjudged(l) || (w.fact?.kind === 'proved' && openNote(l)))) { n++; return w; }
     }
     // display-only fields (displayFields.js) are copied onto a line that keeps its own status and state

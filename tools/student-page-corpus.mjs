@@ -32,7 +32,7 @@ const flag = n => argv.includes(`--${n}`);
 const valueOf = n => { const a = argv.find(x => x.startsWith(`--${n}=`)); return a ? a.slice(n.length + 3) : null; };
 
 // ── deterministic helpers ────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
-const hash = s => { let h = 2166136261; for (const c of String(s)) { h ^= c.charCodeAt(0); h = Math.imul(h, 16777619); } return h >>> 0; };
+export const hash = s => { let h = 2166136261; for (const c of String(s)) { h ^= c.charCodeAt(0); h = Math.imul(h, 16777619); } return h >>> 0; };
 const bit = (id, k) => (hash(`${id}:${k}`) & 1) === 1;
 const pick = (id, k, n) => hash(`${id}:${k}`) % n;
 
@@ -132,7 +132,7 @@ export function restatedText(prompt, minus) {
   return out.replace(/\u0001/g, '$').replace(/\s+/g, ' ').trim();
 }
 /** Wrap at spaces into 1 to 3 lines (a word is never broken; a maths expression with spaces may be, as a real page wraps). */
-function wrapText(text, parts) {
+export function wrapText(text, parts) {
   if (parts <= 1 || text.length < 50) return [text];
   const words = text.split(' '), lines = [], per = Math.ceil(text.length / parts);
   let cur = '';
@@ -430,7 +430,7 @@ export async function buildCorpus({ full = false } = {}) {
 const SCORED = new Set(['verified', 'construction', 'authored']);
 const blank = () => ({ pages: 0, trueLines: 0, ticked: 0, neutral: 0, unchecked: 0, trueCrossed: 0, specific: 0, klass: 0, taw: 0, planted: 0, caught: 0, missed: 0, wrongTick: 0, wrongNeutral: 0, fullyClean: 0, cleanEligible: 0 });
 export async function measure(pages, { onPage = null } = {}) {
-  const total = blank(), by = new Map(), kinds = new Map(), defects = [];
+  const total = blank(), by = new Map(), kinds = new Map(), defects = [], plants = new Map();
   const bucket = t => { if (!by.has(t)) by.set(t, blank()); return by.get(t); };
   for (const p of pages) {
     const m = await markCase(p);
@@ -441,6 +441,7 @@ export async function measure(pages, { onPage = null } = {}) {
     p.lines.forEach((l, i) => {
       const r = readLine(m.view, m.marks, i);
       if (i === planted) {
+        const pk = plants.get(p.plantKind) ?? { planted: 0, caught: 0, missed: 0, wrongTick: 0, wrongNeutral: 0 }; plants.set(p.plantKind, pk); pk.planted++; if (r.cat === 'crossed') pk.caught++; else if (r.cat === 'tick') pk.wrongTick++; else if (r.cat === 'neutral') pk.wrongNeutral++; else pk.missed++;
         for (const t of [total, b]) { t.planted++; if (r.cat === 'crossed') t.caught++; else if (r.cat === 'tick') { t.wrongTick++; defects.push({ type: 'WRONG TICK', page: p.id, plant: p.plantKind, text: l.text }); } else if (r.cat === 'neutral') { t.wrongNeutral++; defects.push({ type: 'WRONG NEUTRAL', page: p.id, plant: p.plantKind, text: l.text }); } else t.missed++; }
         return;
       }
@@ -458,7 +459,7 @@ export async function measure(pages, { onPage = null } = {}) {
     if (p.variant === 'true') for (const t of [total, b]) { t.cleanEligible++; if (clean) t.fullyClean++; }
     if (onPage) onPage(p, m);
   }
-  return { total, by: Object.fromEntries([...by].sort()), kinds: Object.fromEntries([...kinds].sort((a, b) => (b[1].unchecked + b[1].taw) - (a[1].unchecked + a[1].taw))), defects };
+  return { plants: Object.fromEntries([...plants].sort()), total, by: Object.fromEntries([...by].sort()), kinds: Object.fromEntries([...kinds].sort((a, b) => (b[1].unchecked + b[1].taw) - (a[1].unchecked + a[1].taw))), defects };
 }
 const pc = (a, b) => (b ? Math.round(1000 * a / b) / 10 : 0);
 export function summarise(t) {
@@ -493,6 +494,7 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
   const overall = summarise(res.total);
   console.log(format('OVERALL', overall));
   if (!flag('quiet')) for (const [t, v] of Object.entries(res.by)) console.log(format(t, summarise(v)));
+  console.log('\nPlanted errors by kind:'); for (const [k, v] of Object.entries(res.plants)) console.log(`  ${k.padEnd(18)} planted ${String(v.planted).padStart(4)}  crossed ${String(v.caught).padStart(4)} (${pc(v.caught, v.planted)}%)  missed ${String(v.missed).padStart(4)}  WRONG TICK ${v.wrongTick}  WRONG NEUTRAL ${v.wrongNeutral}`);
   const topK = Object.entries(res.kinds).slice(0, 15);
   if (flag('gaps') || !flag('quiet')) { console.log('\nTop line kinds still unchecked or "True as written":'); topK.forEach(([k, v], i) => console.log(`${String(i + 1).padStart(2)}. ${k.padEnd(28)} lines ${v.lines}  not checked ${v.unchecked}  true-as-written ${v.taw}  class ${v.class}  specific ${v.specific}  neutral ${v.neutral}  crossed ${v.crossed}   e.g. ${JSON.stringify(v.examples[0] ?? '')}`)); }
   for (const d of res.defects.slice(0, 40)) console.log('DEFECT', d.type, d.page, d.plant ?? '', JSON.stringify(d.text));

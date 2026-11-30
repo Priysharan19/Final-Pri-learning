@@ -21,6 +21,7 @@
 // number that merely appears in it proves nothing. A box, a label or a prefix never makes a line true. Pure, deterministic, answer-blind (the prompt only).
 // ─────────────────────────────────────────────────────────────────────────────
 import { evaluate, variablesOf } from './expr.js';
+import { differentiateAst } from './reason-v2.js';
 import { clean, lead, astOf, worldOf, fitPoly, restatedQuestion } from './pageProofs.js';
 import { printPlain, printTex, printCanon, findSubstitution } from './stepExplain.js';
 import { texToPlain } from './texToPlain.js';
@@ -35,7 +36,14 @@ const close = (a, b) => Number.isFinite(a) && Number.isFinite(b) && Math.abs(a -
 const evAt = (ast, v, x) => { try { const r = evaluate(ast, { [v]: x }); return Number.isFinite(r) ? r : NaN; } catch { return NaN; } };
 const onlyVar = (ast, v) => !!ast && ast.t !== 'equation' && [...variablesOf(ast)].every(x => x === v || x === 'e');
 const everyAt = (v, f) => SAMPLES.every(x => { const r = f(x); return r === true; });
-const derivOf = (ast, v) => x => { const h = 1e-4 * Math.max(1, Math.abs(x)); return (-evAt(ast, v, x + 2 * h) + 8 * evAt(ast, v, x + h) - 8 * evAt(ast, v, x - h) + evAt(ast, v, x - 2 * h)) / (12 * h); };
+/** The derivative of an expression of v as a function, exact (symbolic) when the engine can, else a finite difference. `.exact` says which. */
+const derivOf = (ast, v) => {
+  try { const d = differentiateAst(ast, v); if (d) { const f = x => evAt(d, v, x); f.exact = true; return f; } } catch { /* numeric */ }
+  const f = x => { const h = 1e-4 * Math.max(1, Math.abs(x)); return (-evAt(ast, v, x + 2 * h) + 8 * evAt(ast, v, x + h) - 8 * evAt(ast, v, x - h) + evAt(ast, v, x - 2 * h)) / (12 * h); };
+  f.exact = false; return f;
+};
+/** a and b differ by more than the method can blame: exactly for a symbolic derivative, by a wide margin for a finite difference. */
+const apart = (a, b, exact) => Number.isFinite(a) && Number.isFinite(b) && Math.abs(a - b) > (exact ? 1e-7 : 1e-3) * Math.max(1, Math.abs(a), Math.abs(b));
 const near = (a, b) => Number.isFinite(a) && Number.isFinite(b) && Math.abs(a - b) <= 1e-6 * Math.max(1, Math.abs(a), Math.abs(b));
 
 const topSplit = (s, seps) => {
@@ -202,6 +210,8 @@ function polyText(f, v) {
 
 // ── the lines ───────────────────────────────────────────────────────────────
 const tick = (l, cls, says, sentence, extra = {}) => ({ text: l.text, status: 'ok', state: 'arithmetic', note: sentence, valueChain: { rule: 'proved' }, fact: { kind: 'proved', proof: cls, says, saysSegs: [{ t: 'text', v: says }], sentence }, tickClass: cls, ...extra });
+/** A line proved FALSE by computing: a cross with the computed evidence and, where the engine knows it, the corrected line. Only ever on the displayed page (adoptProved); no mark reads it. */
+const cross = (l, note, corrected = null) => ({ text: l.text, status: 'break', state: 'wrong', note, diagnosis: { code: 'style-claim', title: 'This line does not check out', message: note, fix: 'Compute it again from the lines above.', confidence: 'high', ...(corrected ? { corrected } : {}) }, fact: { kind: 'proved', proof: 'style-false' } });
 const neutral = (l, cls, note) => ({ text: l.text, status: 'note', state: 'unverified', unverified: true, context: true, note, tickClass: cls });
 
 /**
@@ -223,6 +233,7 @@ export function styleProofs(q, lines, limit, open) {
   }
   if (!w || !w.name || !w.v) return { lines: n ? out : lines, n };
   const v = w.v;
+  const d1 = derivOf(w.ast, v);
   const st = { defs: {}, kind: null, derivs: {}, rule: null, head: false, D: null, a: undefined };
   const candidate = i => { const l = lines[i]; return !!l && !taken.has(i) && l.status === 'note' && open(l, i) && !l.unread && !l.unreadable && l.context !== true; };
   const dOfDef = k => { const d = st.defs[k]; return d ? derivOf(d.ast, v) : null; };
@@ -231,7 +242,7 @@ export function styleProofs(q, lines, limit, open) {
     // a chain side (or a labelled one) that equals the question's derivative at every value is the derivative the page established
     const sides = norm(lead(text)).replace(/^=\s*/, '').split('=').map(s => s.trim()).filter(Boolean);
     const last = sides[sides.length - 1]; const ast = last ? astOf(last) : null;
-    if (onlyVar(ast, v) && variablesOf(ast).has(v) && SAMPLES.every(x => near(evAt(ast, v, x), w.d1(x)))) st.D = { text: last, ast };
+    if (onlyVar(ast, v) && variablesOf(ast).has(v) && SAMPLES.every(x => near(evAt(ast, v, x), d1(x)))) st.D = { text: last, ast };
   };
   for (let i = 0; i < stop; i++) {
     const l = lines[i]; if (!l) { st.head = false; continue; }
@@ -245,7 +256,72 @@ export function styleProofs(q, lines, limit, open) {
       continue;
     }
     if (!candidate(i)) { if (!isCont) st.head = false; continue; }
-    let res = null;
+    let res = null, defsTried = null;
+    const falsity = () => {
+      const wrong = (note, corrected) => cross(l, note, corrected);
+      const sample = f => { for (const x of SAMPLES) { const r = f(x); if (r) return { x, ...r }; } return null; };
+      const at = x => num(x);
+      // wrong definition: u and v are the two factors of a product (or the parts of a quotient) the question and the page are about, and they are not
+      if (defsTried && defsTried.u && defsTried.v) {
+        let top = w.ast; while (top && top.t === 'group') top = top.v;
+        const prompt = String(q?.prompt ?? '');
+        const intent = (top?.op === '*' && (/product rule/i.test(prompt) || ruleOnPage(lines, 'product'))) || (top?.op === '/' && (/quotient rule/i.test(prompt) || ruleOnPage(lines, 'quotient')));
+        if (intent) {
+          const f = top.op === '*' ? (x => evAt(defsTried.u.ast, v, x) * evAt(defsTried.v.ast, v, x)) : (x => evAt(defsTried.u.ast, v, x) / evAt(defsTried.v.ast, v, x));
+          const bad = sample(x => (Number.isFinite(f(x)) && Number.isFinite(w.f(x)) && !near(f(x), w.f(x)) ? { got: f(x), want: w.f(x) } : null));
+          if (bad) return wrong(`u ${top.op === '*' ? '×' : '÷'} v is not the function in the question: at ${v} = ${at(bad.x)} it comes to ${at(bad.got)}, but ${w.name} is ${at(bad.want)} there.`, null);
+        }
+      }
+      // wrong derivative of a part
+      if (st.kind) {
+        const parts = partDerivativesOf(text);
+        if (parts && parts.every(p => st.defs[p.letter])) {
+          for (const p of parts) {
+            const rhs = astOf(p.rhs), d = dOfDef(p.letter);
+            if (!onlyVar(rhs, v) || !d) continue;
+            const bad = sample(x => (apart(evAt(rhs, v, x), d(x), d.exact) ? { got: evAt(rhs, v, x), want: d(x) } : null));
+            if (bad && Number.isFinite(bad.got) && Number.isFinite(bad.want)) { const pt = polyText(d, v); return wrong(`${p.letter}′ is the derivative of ${p.letter} = ${st.defs[p.letter].text.replace(/-/g, '−')}: at ${v} = ${at(bad.x)} it is ${at(bad.want)}, not ${at(bad.got)}.`, pt === null ? null : `${p.letter}′ = ${pt}`); }
+          }
+        }
+      }
+      // a rule statement that does not give dy/dx for the page's own u and v
+      if (st.kind && !isCont) {
+        const sides = norm(lead(text)).split('=');
+        if (sides.length === 2 && isD1Label(sides[0].replace(/\s/g, '')) && ruleStatementOf(text) === null) {
+          const f = formulaOf(sides[1]);
+          if (f) {
+            const du = dOfDef('u'), dv = dOfDef('v');
+            const bad = du && dv ? sample(x => { const got = f({ u: evAt(st.defs.u.ast, v, x), v: evAt(st.defs.v.ast, v, x), p: du(x), q: dv(x) }); return apart(got, d1(x), d1.exact && du.exact && dv.exact) ? { got, want: d1(x) } : null; }) : null;
+            if (bad) return wrong(`This formula does not give dy/dx for the u and v above: at ${v} = ${at(bad.x)} it gives ${at(bad.got)}, but dy/dx is ${at(bad.want)}.`, st.kind === 'product' ? 'dy/dx = u′v + uv′' : 'dy/dx = (u′v − uv′)/v²');
+          }
+        }
+      }
+      // a line of a chain that is not the chain's head quantity
+      if (st.head && isCont) {
+        const sides = norm(lead(text)).replace(/^=\s*/, '').split('=').map(x => x.trim()).filter(Boolean);
+        const asts = sides.map(astOf);
+        if (sides.length && asts.every(a => onlyVar(a, v) && variablesOf(a).has(v))) {
+          for (const a of asts) {
+            const bad = sample(x => (apart(evAt(a, v, x), d1(x), d1.exact) ? { got: evAt(a, v, x), want: d1(x) } : null));
+            if (bad && Number.isFinite(bad.got) && Number.isFinite(bad.want)) { const pt = polyText(d1, v); return wrong(`This line is not dy/dx of ${w.name} = ${w.expr.replace(/-/g, '−')}: at ${v} = ${at(bad.x)} it is ${at(bad.got)}, but dy/dx is ${at(bad.want)}.`, pt === null ? null : `= ${pt}`); }
+          }
+        }
+      }
+      // a substitution of the wrong value into the derivative the page established
+      if (st.D) {
+        const a = st.a !== undefined ? st.a : promptValueOf(q?.prompt, v);
+        const m = /^(?:(dy\/dx|y'|f'\(x\))\s*=\s*|=\s*)(.+)$/i.exec(norm(lead(text)).replace(/\s+/g, ' '));
+        if (a !== null && a !== undefined && m && (m[1] === undefined ? st.head : isD1Label(m[1].replace(/\s/g, '')))) {
+          const B = astOf(m[2].split('=')[0].trim());
+          const subs = B && B.t !== 'equation' ? findSubstitution(st.D.ast, B) : null;
+          if (subs && subs.length === 1 && subs[0].v === v) {
+            const b = valueOfNode(subs[0].node);
+            if (Number.isFinite(b) && !near(b, a)) return wrong(`The question gives ${v} = ${show(a)}, but this line puts ${v} = ${show(b)} into ${printPlain(st.D.ast)}. At ${v} = ${show(a)} it comes to ${show(evAt(st.D.ast, v, a))}.`, `${isCont ? '=' : 'dy/dx ='} ${show(evAt(st.D.ast, v, a))}`);
+          }
+        }
+      }
+      return null;
+    };
     try {
       // f. a condition the prompt states
       const c = /^(?:at|when|sub|substitute|substituting|put|for|if|set|take|using)?\s*,?\s*([a-z])\s*=\s*(-?\d+(?:\.\d+)?)\s*$/i.exec(t.replace(/[−–—]/g, '-'));
@@ -264,7 +340,7 @@ export function styleProofs(q, lines, limit, open) {
             st.kind = kind;
             const says = kind === 'product' ? 'u and v are the two factors of y' : 'u and v are the numerator and denominator of y';
             res = tick(l, CLASS4.factors, says, `${says.charAt(0).toUpperCase()}${says.slice(1)}: ${Object.entries(defs).map(([k, d]) => `${k} = ${d.text}`).join(', ')}, and u ${kind === 'product' ? '×' : '÷'} v is the function in the question, checked at several values.`);
-          } else for (const k of Object.keys(defs)) delete st.defs[k];
+          } else { defsTried = { ...st.defs }; for (const k of Object.keys(defs)) delete st.defs[k]; }
         }
       }
       // c. part derivatives
@@ -291,7 +367,7 @@ export function styleProofs(q, lines, limit, open) {
       if (!res && st.head && isCont) {
         const sides = norm(lead(text)).replace(/^=\s*/, '').split('=').map(s => s.trim()).filter(Boolean);
         const asts = sides.map(astOf);
-        if (sides.length && asts.every(a => onlyVar(a, v) && variablesOf(a).has(v)) && asts.every(a => SAMPLES.every(x => near(evAt(a, v, x), w.d1(x))))) {
+        if (sides.length && asts.every(a => onlyVar(a, v) && variablesOf(a).has(v)) && asts.every(a => SAMPLES.every(x => near(evAt(a, v, x), d1(x))))) {
           let says = null, sentence = null;
           if (st.kind === 'product' && st.rule === 'product' && sides.length === 1) {
             const ts = termsOf(sides[0]);
@@ -306,7 +382,7 @@ export function styleProofs(q, lines, limit, open) {
               }
             }
           }
-          if (!says) { says = `Equals dy/dx = ${polyText(w.d1, v) ?? 'the derivative'}`; sentence = `Every side of this line equals dy/dx of ${w.name} = ${w.expr.replace(/-/g, '−')}, the quantity this chain started with, checked at several values.`; if (polyText(w.d1, v) === null) says = 'Equals dy/dx of the function'; }
+          if (!says) { says = `Equals dy/dx = ${polyText(d1, v) ?? 'the derivative'}`; sentence = `Every side of this line equals dy/dx of ${w.name} = ${w.expr.replace(/-/g, '−')}, the quantity this chain started with, checked at several values.`; if (polyText(d1, v) === null) says = 'Equals dy/dx of the function'; }
           res = tick(l, CLASS4.expansion, says, sentence);
           learnD(text);
         }
@@ -325,7 +401,10 @@ export function styleProofs(q, lines, limit, open) {
           }
         }
       }
+      // h. lines the page's own facts prove FALSE (each needs a computed counter-value; a line that merely cannot be proved stays a note)
+      if (!res) res = falsity();
     } catch { res = null; }
+    if (res && res.status === 'break') { out[i] = res; n++; break; }
     if (res) {
       out[i] = res; n++; taken.add(i);
       if (res.status === 'ok' && (isCont ? st.head : isD1Label(t.split('=')[0] || ''))) { if (!isCont) st.head = true; learnD(text); }
@@ -392,4 +471,17 @@ export function namedAnswerOf(q, text) {
   if (ANSWER_WORD.test(label)) named = true;
   else if (asked) named = lower.length === 1 && label.length === 1 ? asked.letter === label : (asked.noun !== null && lower[lower.length - 1] === asked.noun && lower.every(x => asked.words.has(x)));
   return named ? { label, valueText: m[2].replace(/\s+/g, '') } : null;
+}
+
+/** Is a rule of this kind stated anywhere on the page? (the page's own intent, for a wrong definition) */
+function ruleOnPage(lines, kind) { return lines.some(l => { try { return ruleStatementOf(String(l?.text ?? ''))?.kind === kind; } catch { return false; } }); }
+/** A formula in the page's own letters (u, v and their primes) as a function of their values, or null: `u'v - uv'`, `(u'v - uv')/v^2`, `u'v'`. */
+function formulaOf(raw) {
+  let t = String(raw).replace(/[′’‘`´]/g, "'").replace(/[×·]/g, '*').replace(/−/g, '-').replace(/\s+/g, '').replace(/²/g, '^2');
+  t = t.replace(/u'/g, 'p').replace(/v'/g, 'q');
+  if (!t || /[^puvq0-9+\-*/^().]/.test(t) || !/[pq]/.test(t)) return null;
+  t = t.replace(/([puvq0-9)])(?=[puvq(])/g, '$1*').replace(/([0-9])\*([0-9])/g, '$1$2');
+  const ast = astOf(t);
+  if (!ast || ast.t === 'equation') return null;
+  return env => { try { const r = evaluate(ast, env); return Number.isFinite(r) ? r : NaN; } catch { return NaN; } };
 }

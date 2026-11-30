@@ -108,6 +108,35 @@ const phrase = (m, i) => m.marks.find(x => x.n === i + 1)?.phrase ?? null;
   ok(wrong.r.result.correct === false && !accepted(wrong, 11), 'a wrong final answer is not accepted as the answer line');
 }
 
+// ── provably false lines are crossed, with the computed value; a true line never is ─────────────────────────────────────────────────────────────
+{
+  const swap = (i, t) => { const p = PAGE.slice(); p[i] = t; return p; };
+  const crossed = (i, t, re, ans = '-18') => { const m = mark(swap(i, t), ans); const l = m.rep.lines[i]; ok(l.status === 'break' && re.test(String(l.note)), `crossed with the computed value: "${t}" (${l.status}: ${String(l.note).slice(0, 90)})`); ok(state(m, i) === 'first-error', `"${t}" is the first error on the page`); return m; };
+  crossed(2, 'Let u = 4x − 3, v = 2x + 2', /not the function in the question/);
+  crossed(2, 'Let u = 4x + 3, v = 2x + 1', /not the function in the question/);
+  crossed(3, 'dy/dx = u′v − uv′', /does not give dy\/dx/);
+  crossed(3, 'dy/dx = uv′', /does not give dy\/dx/);
+  crossed(3, 'dy/dx = u′v′', /does not give dy\/dx/);
+  crossed(4, '= 4(2x+1) + (4x−3)(3)', /not dy\/dx of/);
+  crossed(4, '= 4(2x+1) − (4x−3)(2)', /not dy\/dx of/);
+  crossed(4, '= 4(2x−1) + (4x−3)(2)', /not dy\/dx of/);
+  crossed(8, 'dy/dx = 16(−2) − 2', /./);   // the engine's own derivative check crosses a labelled dy/dx line first
+  const withParts = (t) => [...PAGE.slice(0, 3), t, ...PAGE.slice(3)];
+  for (const t of ['u′ = 3, v′ = 2', 'u′ = 4, v′ = 3']) { const m = mark(withParts(t)); ok(m.rep.lines[3].status === 'break' && /is the derivative of/.test(String(m.rep.lines[3].note)), `a wrong part derivative is crossed: ${t}`); }
+  // the corrected line is the computed one
+  const m1 = mark(swap(4, '= 4(2x+1) + (4x−3)(3)'));
+  ok(/16x/.test(String(m1.rep.lines[4].diagnosis?.corrected ?? '')) && /−\s*2/.test(String(m1.rep.lines[4].diagnosis?.corrected ?? '')), `the corrected line is the computed derivative (${m1.rep.lines[4].diagnosis?.corrected})`);
+  // a named answer that contradicts the working above it
+  const wrongBox = mark(PAGE.slice(0, 11).concat(['Gradient = −17']), '-18');
+  ok(wrongBox.rep.lines[11].status === 'break' && /line above comes to −18/.test(String(wrongBox.rep.lines[11].note)) && wrongBox.rep.lines[11].diagnosis.corrected === 'Gradient = -18', `a named answer against the line above: ${wrongBox.rep.lines[11].note}`);
+  // no cross when there is no working to contradict, when the answer was not accepted, or when the line above is not the accepted value
+  ok(mark(PAGE.slice(0, 11).concat(['Gradient = −17']), '-17').rep.lines[11].status !== 'break', 'a wrong final answer: the line is not crossed by the contradiction rule');
+  ok(mark(['Use the product rule', 'Gradient = −17'], '-18').page?.lines?.every(x => x.status !== 'first-error') !== false, 'no working above: nothing to contradict');
+  // true variants and roundings are never crossed
+  for (const t of ['= 4(2x+1) + (4x−3)(2)', '= (2x + 1)(4) + (4x − 3)(2)', '= 8x + 4 + 8x − 6', '= 16x − 2']) ok(mark(swap(4, t)).rep.lines[4].status !== 'break', `a true chain line is not crossed: ${t}`);
+  // (an arithmetic slip between two number lines is left to the engine's own chain check: a line that starts with = may continue a line other than the one above it, so no cross is made from adjacency)
+}
+
 // ── India: display passes never run for an India question ────────────────────────────────────────────────────────────────────────────────────
 {
   const NEW = new Set(['factors-defined', 'part-derivatives', 'rule-statement', 'rule-expansion', 'substitution-into-derivative']);
