@@ -6,6 +6,8 @@
 // A mutant that is equal to another expression of the prompt itself is not counted (it is a copy of the question, not a change of it). The unmutated copies are the controls: some must be recognised.
 //   node server/test/restated-mutation-scan-check.mjs            3 mutants per question
 //   node server/test/restated-mutation-scan-check.mjs --full     12 mutants per question
+import { astOf } from '../../client/src/engine/pageProofs.js';
+import { evaluate, variablesOf } from '../../client/src/engine/expr.js';
 import { buildCorpus, markCase, readerText, restatedText, wrapText, hash } from '../../tools/student-page-corpus.mjs';
 const full = process.argv.includes('--full');
 let pass = 0; const failures = [];
@@ -25,6 +27,8 @@ function mutants(span) {
   out.delete(span);
   return [...out];
 }
+// a mutant whose value is the original's (tan^1 45° = tan^2 45°) is another true statement about the same number, not a changed question
+const sameValue = (a, b) => { try { const deg = t => t.replace(/(\d+(?:\.\d+)?)°/g, '($1*pi/180)'), x = astOf(deg(a)), y = astOf(deg(b)); if (!x || !y || x.t === 'equation' || y.t === 'equation' || variablesOf(x).size || variablesOf(y).size) return false; const u = evaluate(x, {}), w = evaluate(y, {}); return Number.isFinite(u) && Number.isFinite(w) && Math.abs(u - w) <= 1e-9 * Math.max(1, Math.abs(u)); } catch { return false; } };
 let scanned = 0, recognised = 0, same = 0, controls = 0, controlsRecognised = 0, questions = 0; const hits = [];
 const seen = new Set();
 for (const pg of pages) {
@@ -33,7 +37,7 @@ for (const pg of pages) {
   questions++;
   const spans = [...String(q.prompt).replace(/\\\$/g, '\u0001').matchAll(/\$\$?([^$]+)\$\$?/g)].map(m => readerText(m[1], '-')).filter(r => r && r.length >= 3 && /[0-9=<>+\-]/.test(r));
   const pool = [];
-  for (const sp of spans) for (const m of mutants(sp)) { if (!rest.includes(sp)) continue; if (rest.includes(m)) { same++; continue; } pool.push({ sp, m }); }
+  for (const sp of spans) for (const m of mutants(sp)) { if (!rest.includes(sp)) continue; if (rest.includes(m) || sameValue(sp, m)) { same++; continue; } pool.push({ sp, m }); }
   const picked = pool.map(x => [hash(`${q.prompt}:${x.sp}:${x.m}`), x]).sort((a, b) => a[0] - b[0]).slice(0, PER).map(x => x[1]);
   const run = async (text, tag, control, at = -1) => {
     for (const parts of [1, 2, 3]) {

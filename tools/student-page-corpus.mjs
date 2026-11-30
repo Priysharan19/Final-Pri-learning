@@ -499,7 +499,7 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
   if (flag('gaps') || !flag('quiet')) { console.log('\nTop line kinds still unchecked or "True as written":'); topK.forEach(([k, v], i) => console.log(`${String(i + 1).padStart(2)}. ${k.padEnd(28)} lines ${v.lines}  not checked ${v.unchecked}  true-as-written ${v.taw}  class ${v.class}  specific ${v.specific}  neutral ${v.neutral}  crossed ${v.crossed}   e.g. ${JSON.stringify(v.examples[0] ?? '')}`)); }
   for (const d of res.defects.slice(0, 40)) console.log('DEFECT', d.type, d.page, d.plant ?? '', JSON.stringify(d.text));
   console.log(`\n${pages.length} pages in ${Math.round((Date.now() - t0) / 1000)} s`);
-  if (flag('write-floor')) { fs.writeFileSync(FLOOR_FILE, `${JSON.stringify({ sample: sh ? `shard ${sh}` : flag('sample') ? 'sample' : 'full', measuredAt: '2026-11-27', overall, note: 'Synthetic student-style pages (tools/student-page-corpus.mjs). notCheckedPct and ticksTrueAsWrittenPct may only go down; wrongTicks, wrongNeutrals and trueCrossed must stay 0.' }, null, 2)}\n`); console.log('floor written'); }
+  if (flag('write-floor')) { fs.writeFileSync(FLOOR_FILE, `${JSON.stringify({ sample: sh ? `shard ${sh}` : flag('sample') ? 'sample' : 'full', measuredAt: '2026-12-01', overall, plantedCaughtPctByKind: Object.fromEntries(Object.entries(res.plants).map(([k, v]) => [k, pc(v.caught, v.planted)])), note: 'Synthetic student-style pages (tools/student-page-corpus.mjs). notCheckedPct and ticksTrueAsWrittenPct may only go down; plantedCaughtPct (overall and per kind) may only go up; wrongTicks, wrongNeutrals and trueCrossed must stay 0.' }, null, 2)}\n`); console.log('floor written'); }
   if (flag('check')) {
     const fl = JSON.parse(fs.readFileSync(FLOOR_FILE, 'utf8')).overall; let bad = 0;
     const fail = m => { console.error('FAIL:', m); bad++; };
@@ -508,6 +508,9 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
     if (overall.trueCrossed !== 0) fail(`true lines crossed ${overall.trueCrossed} (must be 0)`);
     if (overall.notCheckedPct > fl.notCheckedPct) fail(`not checked ${overall.notCheckedPct}% above the floor ${fl.notCheckedPct}%`);
     if (overall.ticksTrueAsWrittenPct > fl.ticksTrueAsWrittenPct) fail(`"True as written" ${overall.ticksTrueAsWrittenPct}% of ticks above the floor ${fl.ticksTrueAsWrittenPct}%`);
+    if (overall.plantedCaughtPct < fl.plantedCaughtPct) fail(`planted errors crossed ${overall.plantedCaughtPct}% below the floor ${fl.plantedCaughtPct}%`);
+    const kf = JSON.parse(fs.readFileSync(FLOOR_FILE, 'utf8')).plantedCaughtPctByKind ?? {};
+    for (const [k, v] of Object.entries(res.plants)) if (kf[k] !== undefined && pc(v.caught, v.planted) < kf[k]) fail(`planted ${k}: crossed ${pc(v.caught, v.planted)}% below the floor ${kf[k]}%`);
     if (overall.pages !== fl.pages || overall.trueLines !== fl.trueLines) fail(`the sample changed: ${overall.pages} pages / ${overall.trueLines} true lines, the floor was measured on ${fl.pages} / ${fl.trueLines}; rewrite the floor with --write-floor in a reviewed change`);
     if (bad) process.exit(1);
     console.log(`student-page corpus: ok (not checked ${overall.notCheckedPct}% <= ${fl.notCheckedPct}%, True as written ${overall.ticksTrueAsWrittenPct}% <= ${fl.ticksTrueAsWrittenPct}%)`);

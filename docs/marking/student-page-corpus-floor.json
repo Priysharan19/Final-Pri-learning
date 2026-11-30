@@ -1,6 +1,6 @@
 {
   "sample": "full",
-  "measuredAt": "2026-11-27",
+  "measuredAt": "2026-12-01",
   "overall": {
     "pages": 1963,
     "trueLines": 8299,
@@ -18,5 +18,13 @@
     "wrongNeutrals": 0,
     "pagesFullyCleanPct": 51.3
   },
-  "note": "Synthetic student-style pages (tools/student-page-corpus.mjs). notCheckedPct and ticksTrueAsWrittenPct may only go down; wrongTicks, wrongNeutrals and trueCrossed must stay 0."
+  "plantedCaughtPctByKind": {
+    "arithmetic-slip": 62.4,
+    "boxed-value": 36.6,
+    "definition": 100,
+    "derivative-term": 75,
+    "formula": 69.6,
+    "substitution": 16.7
+  },
+  "note": "Synthetic student-style pages (tools/student-page-corpus.mjs). notCheckedPct and ticksTrueAsWrittenPct may only go down; plantedCaughtPct (overall and per kind) may only go up; wrongTicks, wrongNeutrals and trueCrossed must stay 0."
 }
