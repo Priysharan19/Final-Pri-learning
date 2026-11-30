@@ -95,10 +95,10 @@ function proseRestated(q, joined) {
 }
 const restatedAlone = (q, l) => { try { return !!restatedQuestion(q, l, String(l.text ?? ''), true); } catch { return false; } };
 /** Groups of 2 or 3 consecutive open lines whose joined text is the prompt's own words and maths, exactly. Returns [{ from, to }]. */
-function restatedGroups(q, lines, limit, open, taken) {
+function restatedGroups(q, lines, limit, open, taken, single = true) {
   const out = [];
   for (let i = 0; i < Math.min(limit, lines.length); i++) {
-    for (const len of [3, 2, 1]) {
+    for (const len of single ? [3, 2, 1] : [3, 2]) {
       if (i + len > Math.min(limit, lines.length)) continue;
       let all = true, fresh = 0;
       for (let k = i; k < i + len; k++) {
@@ -217,8 +217,8 @@ export function styleProofs(q, lines, limit, open) {
   const out = lines.slice();
   let n = 0;
   const taken = new Set();
-  // a. the question restated over consecutive lines
-  for (const g of restatedGroups(q, lines, stop, open, taken)) {
+  // a. the question restated over consecutive lines. A single line that restates a question defining a function (`Differentiate y = ...`) is left to the recognisers that tick it as the given function.
+  for (const g of restatedGroups(q, lines, stop, open, taken, !w)) {
     for (let k = g.from; k <= g.to; k++) { if (lines[k].context === true) continue; out[k] = neutral(lines[k], CLASS4.restated, 'This line is part of the question, copied over several lines; there is no step in it to check.'); n++; }
   }
   if (!w || !w.name || !w.v) return { lines: n ? out : lines, n };

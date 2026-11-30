@@ -95,8 +95,6 @@ export function buildAnnotatedWorking({ lines, stepReport, receipt = null, solut
     else if (l?.status === 'break' && i === firstBreak) status = 'first-error';
     else if (firstBreak >= 0 && i > firstBreak) status = prevValid ? 'follows' : 'not-verified';
     else if (l?.status === 'ok') status = 'checked';
-    // a stated context the engine recognised (a heading, the question restated, a condition the question gives) is shown as such, as on a value-chain page
-    else if (l?.status === 'note' && l?.context === true && !l.unread && !l.unreadable) status = 'condition';
     else status = 'not-verified';
     const from = a.steps[0]?.fromLine;
     return {
