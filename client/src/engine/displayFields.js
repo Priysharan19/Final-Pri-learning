@@ -22,12 +22,13 @@
 // ─────────────────────────────────────────────────────────────────────────────
 import { evaluate, variablesOf } from './expr.js';
 import { explainLines } from './stepExplain.js';
+import { namedAnswerOf } from './styleProofs.js';
 import { unboxed as unboxedText } from './boxes.js';
 // the line as the answer check reads it: without the box drawn round it, and without an "Answer:" label in front of it
 const unboxed = (t, type) => unboxedText(t, type).replace(/^\s*(?:final\s+answer|answer|ans)\s*[:=\-–]\s*/i, '');
 import { isHeading, worldOf, labelOf, clean, lead, astOf, constOf, fitPoly, polyD, rootsComplete } from './pageProofs.js';
 
-export const CLASSES = Object.freeze(['power-rule-differentiation', 'differentiation', 'factorisation', 'roots-of-a-product', 'equation-setup', 'substitution-evaluated', 'arithmetic-chain', 'second-derivative-value', 'sign-claim', 'nature-claim', 'point-claim', 'conclusion-matches', 'condition-line', 'restated-question', 'restated-function', 'heading', 'solution-list', 'rounded-value', 'labelled-substitution', 'identity', 'derivative-rule', 'true-as-written', 'matches-worked-step', 'equal-to-line-above', 'satisfies-equation-above', 'same-equation-as-line-above', 'substitution-defined', 'substitution-consistent', 'derivative-of-substitution', 'differential-form', 'change-of-variable', 'integral-rewritten', 'antiderivative-checked', 'back-substitution', 'equivalent-expressions', 'definite-integral-evaluated', 'several-claims', 'given-data', 'method-claim', 'method-stated', 'defines', 'condition-value', 'model', 'substitution-formula', 'conclusion-sentence', 'formula-value', 'function-value', 'equation-solved', 'condition-stated', 'derivative-of-function', 'conclusion-extremum', 'check-values-list', 'figure-label', 'point-on-curve', 'exact-value', 'binomial-coefficient', 'triangle-value', 'solutions-in-interval']);
+export const CLASSES = Object.freeze(['power-rule-differentiation', 'differentiation', 'factorisation', 'roots-of-a-product', 'equation-setup', 'substitution-evaluated', 'arithmetic-chain', 'second-derivative-value', 'sign-claim', 'nature-claim', 'point-claim', 'conclusion-matches', 'condition-line', 'restated-question', 'restated-function', 'heading', 'solution-list', 'rounded-value', 'labelled-substitution', 'identity', 'derivative-rule', 'true-as-written', 'matches-worked-step', 'equal-to-line-above', 'satisfies-equation-above', 'same-equation-as-line-above', 'substitution-defined', 'substitution-consistent', 'derivative-of-substitution', 'differential-form', 'change-of-variable', 'integral-rewritten', 'antiderivative-checked', 'back-substitution', 'equivalent-expressions', 'definite-integral-evaluated', 'several-claims', 'given-data', 'method-claim', 'method-stated', 'defines', 'condition-value', 'model', 'substitution-formula', 'conclusion-sentence', 'formula-value', 'function-value', 'equation-solved', 'condition-stated', 'derivative-of-function', 'conclusion-extremum', 'check-values-list', 'figure-label', 'point-on-curve', 'exact-value', 'binomial-coefficient', 'triangle-value', 'solutions-in-interval', 'factors-defined', 'part-derivatives', 'rule-statement', 'rule-expansion', 'substitution-into-derivative']);
 const PROVED = { listed: 'solution-list', rounded: 'rounded-value', substituted: 'labelled-substitution', restated: 'restated-question', identity: 'identity', derivative: 'derivative-rule' };
 const NUM = String.raw`-?\d+(?:\.\d+)?`;
 
@@ -280,6 +281,27 @@ function rootsFollow(prev, cur, v) {
   return !!co && rootsComplete(co, [...new Set(vals)]);
 }
 
+
+/**
+ * The answer line, named: `Gradient = -18`, `Area = 12 cm²`, `∴ k = 7`. An open note whose label is the quantity the question asks for (one quantity, by its own wording)
+ * and whose value the server's answer check accepted is the answer line. Only when the answer was marked correct, before the first cross, and never a boxed or labelled
+ * WRONG value: a label never makes a line true.
+ */
+function withNamedAnswers(q, lines, limit, ctx) {
+  if (!ctx || ctx.correct !== true || typeof ctx.accepts !== 'function' || !ANSWER_TYPES.has(q?.answerType)) return lines;
+  let changed = false;
+  const out = lines.map((l, i) => {
+    if (i >= limit || !l || l.status !== 'note' || l.context === true || l.unread || l.unreadable || l.candidate || l.slipFollow || !(l.state === undefined || l.state === 'unverified')) return l;
+    let na = null; try { na = namedAnswerOf(q, String(l.text ?? '')); } catch { na = null; }
+    if (!na) return l;
+    let yes = false; try { yes = ctx.accepts(na.valueText) === true; } catch { yes = false; }
+    if (!yes) return l;
+    changed = true;
+    return { text: l.text, status: 'ok', state: 'arithmetic', note: `This line states the answer the check accepts: ${na.label} = ${na.valueText}.`, valueChain: { rule: 'proved' }, fact: { kind: 'proved', proof: 'conclusion-matches' }, tickClass: 'conclusion-matches' };
+  });
+  return changed ? out : lines;
+}
+
 /**
  * @param q       the question
  * @param report  the report the page shows (shownReport, or the engine's report when nothing was proved)
@@ -288,12 +310,13 @@ function rootsFollow(prev, cur, v) {
 export function displayFields(q, report, ctx = null) {
   if (!report || !Array.isArray(report.lines)) return report;
   let w = null; try { w = worldOf(q); } catch { w = null; }
-  const lines = report.lines;
+  const brk0 = report.lines.findIndex(l => l?.status === 'break');
+  const lines = withNamedAnswers(q, report.lines, brk0 >= 0 ? brk0 : report.lines.length, ctx);
   const brk = lines.findIndex(l => l?.status === 'break');
   const limit = brk >= 0 ? brk : lines.length;
   let answerLine = -1; try { answerLine = answerLineOf(q, lines, ctx && ctx.accepts, ctx && ctx.correct, limit); } catch { answerLine = -1; }
   let explained = []; try { explained = explainLines(lines, limit, answerLine); } catch { explained = []; }
-  let changed = false;
+  let changed = lines !== report.lines;
   const v = w ? w.v : (/^[a-z]$/.test(String(q?.variable ?? '')) ? q.variable : 'x');
   const out = [];
   lines.forEach((l, i) => {
@@ -361,12 +384,13 @@ function bankClass(l) {
  */
 export function bankDisplayFields(q, report, ctx = null) {
   if (!report || !Array.isArray(report.lines)) return report;
-  const lines = report.lines;
+  const brk0 = report.lines.findIndex(l => l?.status === 'break');
+  const lines = withNamedAnswers(q, report.lines, brk0 >= 0 ? brk0 : report.lines.length, ctx);
   const brk = lines.findIndex(l => l?.status === 'break');
   const limit = brk >= 0 ? brk : lines.length;
   let answerLine = -1; try { answerLine = answerLineOf(q, lines, ctx && ctx.accepts, ctx && ctx.correct, limit); } catch { answerLine = -1; }
   let explained = []; try { explained = explainLines(lines, limit, answerLine); } catch { explained = []; }
-  let changed = false;
+  let changed = lines !== report.lines;
   const out = lines.map((l, i) => {
     if (!l || l.status !== 'ok') return l;
     const add = {};

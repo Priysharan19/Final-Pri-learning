@@ -40,7 +40,9 @@ const WEIGHTS = {
   'test:marking:mutation:g': 107, 'test:marking:mutation:m': 4, 'test:marking:mutation:b': 117, 'test:marking:mutation:s': 156,
   'test:page:proofs3:mutation': 62, 'test:page:proofs3': 6,
   // measured locally (26 Nov 2026): the annotation-coverage gate marks every Years 11-12 generator form and every bank part twice, about 25 s
-  'test:annotation:coverage': 30
+  'test:annotation:coverage': 30,
+  // the student-page corpus (tools/student-page-corpus.mjs, default sample of about 1,500 pages) and the style-pass check: about 35 s measured locally, 27 Nov 2026
+  'test:student:style': 35
 };
 const DEFAULT_WEIGHT = 3;
 

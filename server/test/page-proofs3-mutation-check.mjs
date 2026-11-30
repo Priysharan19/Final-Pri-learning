@@ -9,7 +9,6 @@ const C = await import('../../tools/annotation-coverage.mjs');
 const H = await import('../../tools/marking-mutation-harness.mjs');
 const { pageProofs3 } = await import('../../client/src/engine/pageProofs3.js');
 const { openNote } = await import('../../client/src/engine/provedLines.js');
-const { markerView } = await import('../platform/markerOps.js');
 const W = await C.loadWorld();
 const note = text => ({ text, status: 'note', state: 'unverified', unverified: true });
 // every tick is scanned except a bare antiderivative, which is right up to the constant (ln(2x) and ln(3x) are both right); a tick of the same equation or of the solutions in the interval is scanned too,

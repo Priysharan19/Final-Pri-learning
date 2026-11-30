@@ -266,6 +266,8 @@ const TITLE = new Set(['to', 'number', 'of', 'find', 'total', 'amount', 'value',
 function titleRestated(Q, l, text) {
   const t = strip(text).replace(/:$/, '');
   if (/[=<>+*^]/.test(t) || NEGATION.test(t) || !mathsExact(Q, t)) return null;
+  // a label that claims a value (`Answer: 10 m/s`, `Total 815`) is a claim, never a title, whatever the question's own numbers are
+  if (/\b(?:answer|ans|total|amount|value|result|solution)\b\s*[:=]?\s*[-−]?\d/i.test(t)) return null;
   const words = (t.match(/[A-Za-z]+/g) || []).map(w => w.toLowerCase()).filter(w => !STOP.has(w));
   if (words.length < 2 || words.length > 10) return null;
   const run = Q.plain.toLowerCase();

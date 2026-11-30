@@ -25,6 +25,7 @@ import { texToPlain } from './texToPlain.js';
 import { questionFacts } from './questionFacts.js';
 import { pageProofs } from './pageProofs.js';
 import { pageProofs3 } from './pageProofs3.js';
+import { styleProofs } from './styleProofs.js';
 import { pageProofs2, NEUTRAL as NEUTRAL_CLASSES } from './pageProofs2.js';
 
 const MINUS = /[−–—]/g;
@@ -456,6 +457,8 @@ export function provedLines(q, meta, report) {
   try { const p2 = pageProofs2(q, final, limit, (l, i) => openNote(l)); if (p2.n) { final = p2.lines; pageN += p2.n; } } catch { /* the first pass stands */ }
   // The third page pass (pageProofs3.js): chains of exact values (trigonometric, logarithmic, exponential, factorial and counting) the arithmetic check refuses.
   try { const p3 = pageProofs3(q, final, limit, (l, i) => openNote(l)); if (p3.n) { final = p3.lines; pageN += p3.n; } } catch { /* the earlier passes stand */ }
+  // The style pass (styleProofs.js): the lines around the working (a restated question over several lines, `Let u = ..., v = ...`, a rule statement, its expansion, `At x = a:`, a substitution into the derivative).
+  try { const p4 = styleProofs(q, final, limit, (l, i) => openNote(l)); if (p4.n) { final = p4.lines; pageN += p4.n; } } catch { /* the earlier passes stand */ }
   if (!n && !pageN) return report;
   return withLines(report, final);
 }
@@ -475,6 +478,7 @@ export function provedLinesBank(q, report) {
   const p2 = pageProofs2(q, lines, limit, (l, i) => openNote(l));
   if (p2.n) { lines = p2.lines; n += p2.n; }
   try { const p3 = pageProofs3(q, lines, limit, (l, i) => openNote(l)); if (p3.n) { lines = p3.lines; n += p3.n; } } catch { /* the earlier passes stand */ }
+  try { const p4 = styleProofs(q, lines, limit, (l, i) => openNote(l)); if (p4.n) { lines = p4.lines; n += p4.n; } } catch { /* the earlier passes stand */ }
   return n ? withLines(report, lines) : report;
 }
 
@@ -498,7 +502,7 @@ export function withLines(report, lines) {
  * lines ticked, `displayed` is the report the page would draw without them. Only a line that is still an unjudged note there takes the proved tick;
  * every other line (ticked, crossed, folded) stays exactly as it is, so this can only turn a note into a tick.
  */
-const DISPLAY_FIELDS = ['tickClass', 'notRequired', 'reasonId', 'correctedLine', 'correctedRhs', 'followsFromError', 'followsFrom'];
+const DISPLAY_FIELDS = ['tickClass', 'notRequired', 'reasonId', 'correctedLine', 'correctedRhs', 'followsFromError', 'followsFrom', 'explain'];
 export function adoptProved(displayed, shown) {
   if (!displayed || !shown || !Array.isArray(displayed.lines) || !Array.isArray(shown.lines) || displayed.lines.length !== shown.lines.length) return displayed;
   const brk = displayed.lines.findIndex(l => l?.status === 'break');
@@ -514,7 +518,7 @@ export function adoptProved(displayed, shown) {
       if (w.status === 'ok' && (unjudged(l) || (w.fact?.kind === 'proved' && openNote(l)))) { n++; return w; }
     }
     // display-only fields (displayFields.js) are copied onto a line that keeps its own status and state
-    const add = Object.fromEntries(DISPLAY_FIELDS.filter(k => w[k] !== undefined && l[k] === undefined && (k !== 'tickClass' || l.status === 'ok') && (k !== 'notRequired' || l.status === 'ok')).map(k => [k, w[k]]));
+    const add = Object.fromEntries(DISPLAY_FIELDS.filter(k => w[k] !== undefined && l[k] === undefined && (k !== 'tickClass' || l.status === 'ok') && (k !== 'notRequired' || l.status === 'ok') && (k !== 'explain' || l.status === 'ok')).map(k => [k, w[k]]));
     if (!Object.keys(add).length) return l;
     n++;
     return { ...l, ...add };

@@ -95,6 +95,8 @@ export function buildAnnotatedWorking({ lines, stepReport, receipt = null, solut
     else if (l?.status === 'break' && i === firstBreak) status = 'first-error';
     else if (firstBreak >= 0 && i > firstBreak) status = prevValid ? 'follows' : 'not-verified';
     else if (l?.status === 'ok') status = 'checked';
+    // a stated context the engine recognised (a heading, the question restated, a condition the question gives) is shown as such, as on a value-chain page
+    else if (l?.status === 'note' && l?.context === true && !l.unread && !l.unreadable) status = 'condition';
     else status = 'not-verified';
     const from = a.steps[0]?.fromLine;
     return {
@@ -112,6 +114,7 @@ export function buildAnnotatedWorking({ lines, stepReport, receipt = null, solut
       text: texts[i],
       // the engine's display fields (engine/displayFields.js), as the value-chain cards below carry them: the class of the proof that ticked the line and the answer-bearing line
       tickClass: status === 'checked' && typeof l?.tickClass === 'string' ? l.tickClass : null,
+      explain: status === 'checked' && l?.explain && typeof l.explain.short === 'string' ? l.explain : null, fact: status === 'checked' ? (l?.fact || null) : null, notRequired: status === 'checked' && l?.notRequired === true,
       answerLine: status === 'checked' && (l?.answerLine === true || (Number.isInteger(stepReport?.answerLine) && stepReport.answerLine === i && l?.status === 'ok')),
       corrected: status === 'first-error' ? correctedOf(l) : null,
       comment: commentOf(l), facts: status === 'first-error' ? factsOf(l) : null

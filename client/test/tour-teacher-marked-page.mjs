@@ -388,7 +388,9 @@ ok(got.ticks.length === CHECKED.length && (size === 'desktop' ? inGutter.length 
 // leader, only where the paper has no room). The words say what the line did, from the engine's verified facts (engine/stepExplain.js, lineRecognisers.js).
 const OWNER = {
   seats: { tally: '8 lines correct. 0 wrong. 0 not checked.', ticks: [2, 5, 6, 7, 8, 9, 10, 11], say: { 5: 'Substituted n = 20 into n(58 + 2(n − 1))/2', 6: '20 − 1 = 19', 7: '2 × 19 = 38', 8: '58 + 38 = 96', 9: '20 × 96 = 1920', 10: '1920 ÷ 2 = 960', 11: 'Correct answer' }, pop: [6, /Worked out the bracket/] },
-  users: { tally: '8 lines correct. 0 wrong. 0 not checked.', ticks: [2, 3, 6, 7, 8, 9, 10, 11], say: { 2: 'Given in the question', 3: 'Common ratio 2, from the question', 6: 'Correct model: start 815, ×2 each week', 7: 'n = 4, from the question', 8: 'Substituted n = 4 into 815 × 2^n', 9: '2⁴ = 16', 10: '815 × 16 = 13 040', 11: 'Correct answer' }, pop: [9, /Worked out the power/] }
+  users: { tally: '8 lines correct. 0 wrong. 0 not checked.', ticks: [2, 3, 6, 7, 8, 9, 10, 11], say: { 2: 'Given in the question', 3: 'Common ratio 2, from the question', 6: 'Correct model: start 815, ×2 each week', 7: 'n = 4, from the question', 8: 'Substituted n = 4 into 815 × 2^n', 9: '2⁴ = 16', 10: '815 × 16 = 13 040', 11: 'Correct answer' }, pop: [9, /Worked out the power/] },
+  // the fifth owner page (27 November 2026): the product rule, every line a verified fact or a stated statement
+  productrule: { tally: '9 lines correct. 0 wrong. 0 not checked.', ticks: [3, 4, 5, 6, 7, 9, 10, 11, 12], say: { 3: 'u and v are the two factors of y', 4: 'Product rule', 5: 'u′ = 4, v′ = 2', 7: '8x + 4 + 8x − 6 = 16x − 2', 9: 'Substituted x = −1 into 16x − 2', 10: '16 × (−1) = −16', 11: '−16 − 2 = −18', 12: 'Correct answer' }, pop: [5, /u′v \+ uv′ with u′ = 4 and v′ = 2/] }
 };
 for (const [name, want] of Object.entries(OWNER)) {
   for (const [label, viewport, card] of [['desktop', { width: 1440, height: 1000 }, ''], ['narrow card', { width: 1440, height: 1000 }, 'card=700'], ['phone', { width: 390, height: 844 }, '']]) {

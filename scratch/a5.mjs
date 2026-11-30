@@ -1,0 +1,12 @@
+import {G,markPage} from './h.mjs';
+import {withSchemePlan} from '../client/src/engine/schemePlans.js';
+const base=G.generateQuestion('y12-diff',2,8);const {stepcheck,...rest}=base;
+const q=withSchemePlan({...rest,prompt:'Use the product rule to find the gradient of $y = (4x - 3)(2x + 1)$ at the point where $x = -1$.',answer:{value:-18}},'y12-diff');
+const page=['Use the product rule to find the gradient of y = (4x−3)(2x+1)','at the point where x = −1.','Let u = 4x − 3, v = 2x + 1','dy/dx = u′v + uv′','= 4(2x+1) + (4x−3)(2)','= 8x + 4 + 8x − 6','= 16x − 2','At x = −1:','dy/dx = 16(−1) − 2','= −16 − 2','= −18','Gradient = −18'];
+const r=await markPage(q,page,'-18');
+console.log(r.tally);
+r.page.lines.forEach(l=>{const m=r.marks.find(m=>m.n===l.n);console.log(l.n,l.status,l.card.tickClass||'',m?m.phrase:'');});
+console.log('shown explain:',(r.run.evidence.shownReport?.lines||[]).map(l=>l.explain?.short?.slice(0,12)||'-').join('|'));
+console.log('final explain:',(r.report?.lines||[]).map(l=>l.explain?.short?.slice(0,12)||'-').join('|'));
+console.log(r.run.evidence.shownReport?.lines.map(l=>l.status[0]+(l.tickClass||'')).join('|'));
+let t=Date.now(); for(let i=0;i<20;i++) await markPage(q,page,'-18'); console.log((Date.now()-t)/20,'ms/page');
