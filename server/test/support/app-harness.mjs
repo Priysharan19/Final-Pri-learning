@@ -66,6 +66,13 @@ export async function startApp({
     listener.once('error', reject);
   });
   const origin = `http://127.0.0.1:${server.address().port}`;
+  // The harness client and the server share one event loop and one pooled socket. A suite that computes for
+  // longer than the server's idle keep-alive limit (5 s + 1 s) between two requests blocks that loop; when it
+  // resumes it writes the next request onto the pooled socket in the same turn in which the server's idle timer
+  // closes it, and the client dies with an uncaught `read ECONNRESET` (measured: a 7 s synchronous gap fails
+  // 6 of 6 times; qbank-sealed-check's step-figure loop is such a suite). The idle limit is a production
+  // setting for real networks, not a property under test: the harness owns both ends and closes them in close().
+  server.keepAliveTimeout = 0;
   // One keep-alive connection pool per harness, over node:http rather than the
   // global fetch dispatcher. Global fetch (undici 7) stops reusing connections
   // for the rest of the process after a DELETE that carries a body, so a long
