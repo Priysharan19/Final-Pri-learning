@@ -60,6 +60,8 @@ export const markerView = q => (q && typeof q._bank === 'string' && typeof q._fa
  * India's questions carry none of the three and are read exactly as before.
  */
 /** The extended TeX reading (engine/texToPlain.js) is the author bank's alone: a generator or paper question, however it is sealed, uses the default reader. */
+/** The server's own answer check as a yes/no on a text: the key accepts it (whatever was typed). */
+const acceptsKey = q => text => { try { return (checkBankAnswer(q, text) || {}).correct === true; } catch { return false; } };
 export const usesExtendedTex = q => !!q && typeof q._bank === 'string';
 // The equation-rewrite cross (engine/arithmeticLines.js, equationRewrite) is for an Australian Years 11-12 question (a bank question, or a generator of
 // y11, y12, me11, me12) that has ONE part: with several parts the equations of different parts follow one another on the page and are not rewritings.
@@ -469,7 +471,7 @@ export function stepEvidence(q, answer, steps, result, opts = null) {
   if (typeof steps === 'string' && steps.trim() && !OBJECTIVE.has(q.answerType) && q.answerType !== 'graph-sketch' && !Array.isArray(q.boardScheme) && !(opts && (opts.proved === false || opts.solutionMatch === false)) && /^gen:(?:y11|y12|me11|me12)-/.test(String(q.contentId ?? ''))) {
     try {
       const base = report || trueAsWritten(q, steps, opts);
-      const more = base ? provedLines(q, meta, base) : null;
+      const more = base ? provedLines(q, meta, base, { accepts: acceptsKey(q) }) : null;
       if (more && more !== base) shownReport = holdAmbiguous(more);
     } catch { /* the report stands */ }
   }
@@ -555,7 +557,7 @@ export function stepEvidence(q, answer, steps, result, opts = null) {
           const bareSteps = rawLines.map((t, k) => (rest.length && boxed[k] && rest.includes(k) ? bareOf(t) : t));
           const shadow = { ...base, lines: base.lines.map((l, k) => (rest.includes(k) ? { ...l, text: bareOf(l.text) } : l)) };
           let proved;
-          try { proved = typeof q._bank === 'string' ? provedLinesBank(q, shadow) : provedLines(q, meta, shadow); } catch { proved = shadow; }
+          try { proved = typeof q._bank === 'string' ? provedLinesBank(q, shadow, { accepts: acceptsKey(q) }) : provedLines(q, meta, shadow, { accepts: acceptsKey(q) }); } catch { proved = shadow; }
           let alt = null;
           try { alt = rawLines.length === base.lines.length ? trueAsWritten(q, bareSteps.join('\n'), opts) : null; } catch { alt = null; }
           let crossed = brk >= 0;
@@ -584,7 +586,7 @@ export function stepEvidence(q, answer, steps, result, opts = null) {
   try {
     if (typeof steps === 'string' && steps.trim() && !OBJECTIVE.has(q.answerType) && q.answerType !== 'graph-sketch' && !Array.isArray(q.boardScheme) && !(opts && (opts.proved === false || opts.solutionMatch === false)) && typeof q._bank === 'string') {
       const base = shownReport || report || trueAsWritten(q, steps, opts);
-      const more = base ? provedLinesBank(q, base) : null;
+      const more = base ? provedLinesBank(q, base, { accepts: acceptsKey(q) }) : null;
       if (more && more !== base) shownReport = holdAmbiguous(more);
     }
   } catch { /* the report stands */ }

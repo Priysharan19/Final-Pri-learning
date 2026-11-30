@@ -336,7 +336,7 @@ const ids = Object.keys(PAGES);
     'given-data': 'Given in the question', 'method-stated': 'Method stated', 'formula-value': 'Value of the formula', defines: 'Defines a letter', 'method-claim': 'Stated in the question', 'condition-value': 'Condition from the question',
     model: 'Correct model', 'substitution-formula': 'Correct substitution', 'conclusion-sentence': 'Correct conclusion', 'function-value': 'Correct function value', 'equation-solved': 'Correct solution of the equation',
     'condition-stated': 'Condition stated', 'derivative-of-function': 'Correct derivative', 'conclusion-extremum': 'Correct maximum or minimum', 'check-values-list': 'Values to check listed', 'figure-label': 'Label on the sketch', 'point-on-curve': 'Point on the curve',
-    'exact-value': 'Correct exact value', 'binomial-coefficient': 'Correct binomial coefficient', 'triangle-value': 'Correct value for the triangle', 'solutions-in-interval': 'All the solutions in the interval'
+    'exact-value': 'Correct exact value', 'binomial-coefficient': 'Correct binomial coefficient', 'triangle-value': 'Correct value for the triangle', 'solutions-in-interval': 'All the solutions in the interval', 'stated-value': 'A value stated without working'
   };
   const classes = DF.CLASSES;
   ok(classes.length === Object.keys(WANT).length - 1 && classes.every(c => c in WANT), `every engine class has a phrase in the table (${classes.length} classes)`);
