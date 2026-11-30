@@ -150,7 +150,7 @@ function select(strings, key, vars, language) {
   let entry = overridden ? AU_STRINGS[key] : extra ? AU_EXTRA_STRINGS[key] : strings[key];
   if (entry === undefined) entry = en[key];
   // Owner decision, 19 Nov 2026: the paid tier is "HSC Pass" in Prithagoras (i18n/tierName.js).
-  if (au && !overridden && !extra && entry !== undefined) entry = renameTier(entry);
+  if (au && !overridden && entry !== undefined) entry = renameTier(entry);
   if (entry === undefined) return key;
   if (typeof entry === 'string') return entry;
   const form = entry[pluralCategory(vars?.count, language)] ?? entry.other;

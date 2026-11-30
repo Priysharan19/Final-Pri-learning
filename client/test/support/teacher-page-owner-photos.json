@@ -662,7 +662,8 @@
       "state": "unverified",
       "unverified": true,
       "context": true,
-      "note": "This line states the task or names the method; there is no step in it to check."
+      "note": "This line repeats the question; there is no step in it to check.",
+      "tickClass": "restated"
      },
      {
       "text": "at the point where x = −1.",
@@ -970,10 +971,7 @@
       12
      ],
      "unread": [],
-     "reason": "Pri checks only the arithmetic on this question. These lines have none it can check on its own.",
-     "context": [
-      1
-     ]
+     "reason": "Pri checks only the arithmetic on this question. These lines have none it can check on its own."
     },
     "answerLine": 11
    },
