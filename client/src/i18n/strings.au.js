@@ -132,3 +132,9 @@ export const AU_FINAL_ANSWER_NOTE = Object.freeze({
   pick: line => `Pri looked at this line for your final answer: ${line} Tap the answer you mean, or type it here.`,
   none: line => `Pri looked at this line for your final answer: ${line} It does not give one Pri can take. Type it here.`
 });
+
+// Prithagoras only (no catalogue key, so no Hindi): the marked page counts a value stated with no working on its own; it is not "correct" and is not hidden.
+// The Priyabhata edition never reaches the pass that makes such a line, so its build carries an empty stub.
+export const AU_STATED_VALUES = Object.freeze({
+  count: n => `${n} value${n === 1 ? '' : 's'} without working.`
+});

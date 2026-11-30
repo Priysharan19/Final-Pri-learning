@@ -127,7 +127,7 @@ ok(run(QNO, [note('4, 3, 5'), note('1')]).every(l => l.status !== 'break'), 'the
     const { buildMarkedPage } = await import('../../client/src/components/markedPageModel.js');
     const cards = [{ n: 1, status: 'checked' }, { n: 2, status: 'condition', stated: true }, { n: 3, status: 'checked' }];
     const pg = buildMarkedPage({ model: { cards, allChecked: true } });
-    ok(pg.header.everyLine === false && pg.header.stated === 1 && pg.header.parts.some(x => x.key === 'mp.sum.stated'), 'a page with a stated value never reads "every line checked"');
+    ok(pg.header.everyLine === false && pg.header.stated === 1 && pg.header.parts.some(x => x.key === 'au.stated'), 'a page with a stated value never reads "every line checked"');
   }
   const t = page('y12-fin-exact', 3, 1, '97325', ['67,501', '77,861', '97325']).tally;
   ok(!/0 not checked/.test(t), `the page does not read clean: ${t}`);

@@ -4467,7 +4467,6 @@ export default {
   "mp.sum.right": {"one": "{count} line checked and correct.", "other": "{count} lines checked and correct."},
   "mp.sum.wrong": {"one": "{count} line wrong.", "other": "{count} lines wrong."},
   "mp.sum.unchecked": {"one": "{count} line not checked.", "other": "{count} lines not checked."},
-  "mp.sum.stated": {"one": "{count} value without working.", "other": "{count} values without working."},
   "mp.state.right": "Correct",
   "mp.state.wrong": "Wrong",
   "mp.state.unchecked": "Not checked",

@@ -4511,7 +4511,6 @@ export default {
   "mp.sum.right": {"one": "{count} पंक्ति जाँची गई और सही है।", "other": "{count} पंक्तियाँ जाँची गईं और सही हैं।"},
   "mp.sum.wrong": {"one": "{count} पंक्ति गलत है।", "other": "{count} पंक्तियाँ गलत हैं।"},
   "mp.sum.unchecked": {"one": "{count} पंक्ति जाँची नहीं गई।", "other": "{count} पंक्तियाँ जाँची नहीं गईं।"},
-  "mp.sum.stated": {"one": "{count} मान बिना कार्य के।", "other": "{count} मान बिना कार्य के।"},
   "mp.state.right": "सही",
   "mp.state.wrong": "गलत",
   "mp.state.unchecked": "जाँची नहीं गई",

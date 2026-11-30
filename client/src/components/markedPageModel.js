@@ -152,7 +152,7 @@ export function buildMarkedPage({ model, boxes = null, markReady = true } = {}) 
     if (counts.right) parts.push({ key: 'mp.sum.right', vars: { count: counts.right }, count: true });
     if (counts.wrong) parts.push({ key: 'mp.sum.wrong', vars: { count: counts.wrong }, count: true });
     if (counts.unchecked) parts.push({ key: 'mp.sum.unchecked', vars: { count: counts.unchecked }, count: true });
-    if (stated) parts.push({ key: 'mp.sum.stated', vars: { count: stated }, count: true });
+    if (stated) parts.push({ key: 'au.stated', au: true, vars: { count: stated }, count: true });  // Prithagoras wording (i18n/strings.au.js), no catalogue key
   }
   const mark = markOf;
 
