@@ -22,7 +22,7 @@ import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
 process.env.NODE_ENV = process.env.NODE_ENV || 'test';
-process.env.PRI_EDITION = 'prithagoras';
+process.env.PRI_EDITION = process.env.CORPUS_EDITION || 'prithagoras';
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(HERE, '..');
 const imp = p => import(pathToFileURL(path.join(ROOT, p)).href);
@@ -166,6 +166,8 @@ function stepLines(step, minus) {
 const NOUNS = ['gradient', 'area', 'volume', 'rate', 'value', 'derivative', 'speed', 'velocity', 'acceleration', 'distance', 'amount', 'balance', 'sum', 'total', 'probability', 'mean', 'length', 'angle', 'height', 'cost', 'profit', 'radius', 'perimeter', 'slope'];
 const askedNoun = prompt => { const m = new RegExp(`\\b(?:find|calculate|determine|what is|evaluate) (?:the )?(?:exact |total |maximum |minimum )?(${NOUNS.join('|')})\\b`, 'i').exec(String(prompt)); return m ? m[1].toLowerCase() : null; };
 const askedLetter = prompt => { const m = /\b(?:find|calculate|determine) (?:the )?(?:values? of )?(?:the )?(?:constant |unknown )?\$([a-z])\$/i.exec(String(prompt)); return m ? m[1] : null; };
+/** The decimal places a prompt asks for ("to 2 decimal places", "three decimal places"), or null. A named answer is rounded only where the question asks for rounding, and never to fewer places than it asks. */
+const askedDecimals = prompt => { const m = /\b(one|two|three|four|1|2|3|4)\s+decimal\s+places?/i.exec(String(prompt)); if (!m) return null; return { one: 1, two: 2, three: 3, four: 4 }[m[1].toLowerCase()] ?? Number(m[1]); };
 const cap = s => s.charAt(0).toUpperCase() + s.slice(1);
 const unitOf = steps => { const last = steps.at(-1)?.d ?? ''; const m = /\$\s*(?:[^$]*)\$\s*([A-Za-z][A-Za-z0-9 ²/]*)\s*$/.exec(last); const u = m ? m[1].trim() : ''; return /^(?:seats|users|terms|dollars|litres|cm|m|km|metres|years|days|hours|m\/s|m²|cm²|m²\/day|mg\/L per hour)$/.test(u) ? u : ''; };
 
@@ -174,22 +176,24 @@ const functionOf = prompt => { const m = /\$\s*(?:y|f\(x\)|A|V|C)\s*=\s*([^$]+)\
 const conditionOf = prompt => { const m = /(?:at|when|where|for)\b[^$.]*\$([a-z])\s*=\s*(-?\d+(?:\.\d+)?)\$/i.exec(String(prompt)); return m ? { v: m[1], a: m[2] } : null; };
 
 /** Method lines the worked solution implies. Each returns [{ text, kind, truth }] placed before the worked lines, and which worked lines it replaces. */
-function methodLines(q, steps, minus) {
+function methodLines(q, steps, minus, id = '') {
   const out = { before: [], formulaFor: null };
   const prompt = String(q.prompt);
   const hs = steps.map(s => String(s.h ?? '')).join(' | ');
   const f = functionOf(prompt);
   const fr = f ? readerText(f, minus) : null;
-  const U = (u, v) => ({ text: `Let u = ${u}, v = ${v}`, kind: 'definitions', truth: 'construction' });
+  const U = (u, v, variant = 'plain') => ({ text: `Let u = ${u}, v = ${v}`, kind: 'definitions', truth: 'construction', variant });
   if (/product rule/i.test(hs) && f) {
     const m = /^\(([^()]+)\)\s*\(([^()]+)\)$/.exec(f.replace(/\\left|\\right/g, '')) || /^(x\^\{?\d\}?)\s*\(([^()]+)\)$/.exec(f);
     if (m) {
       const a = readerText(m[1], minus), b = readerText(m[2], minus);
-      if (a && b) { out.before.push(U(a, b), { text: 'dy/dx = u′v + uv′', kind: 'formula', truth: 'construction', formula: 'product' }); out.formulaFor = 'product'; out.parts = [a, b]; }
+      // valid alternatives the student may choose: the factors the other way round (u x v is still y)
+      const swapped = bit(id, 'swapuv') && a && b;
+      if (a && b) { out.before.push(swapped ? U(b, a, 'swapped') : U(a, b), { text: 'dy/dx = u′v + uv′', kind: 'formula', truth: 'construction', formula: 'product' }); out.formulaFor = 'product'; out.parts = swapped ? [b, a] : [a, b]; }
     }
   } else if (/quotient rule/i.test(hs) && f) {
     const m = /^\\d?frac\{(.+)\}\{(.+)\}$/.exec(f);
-    if (m) { const a = readerText(m[1], minus), b = readerText(m[2], minus); if (a && b) { out.before.push(U(a, b), { text: 'dy/dx = (u′v − uv′)/v^2', kind: 'formula', truth: 'construction', formula: 'quotient' }); out.formulaFor = 'quotient'; out.parts = [a, b]; } }
+    if (m) { const a = readerText(m[1], minus), b = readerText(m[2], minus); if (a && b && bit(id, 'quotasproduct')) { out.before.push(U(a, `(${b})^(${minus}1)`, 'product-for-quotient'), { text: 'dy/dx = u′v + uv′', kind: 'formula', truth: 'construction', formula: 'product' }); out.formulaFor = 'product'; out.parts = [a, `(${b})^(-1)`]; } else if (a && b) { out.before.push(U(a, b), { text: 'dy/dx = (u′v − uv′)/v^2', kind: 'formula', truth: 'construction', formula: 'quotient' }); out.formulaFor = 'quotient'; out.parts = [a, b]; } }
   }
   return out;
 }
@@ -224,7 +228,7 @@ export function synthesise(q, id, topic) {
   if (bit(id, 'given') && functionOf(q.prompt)) { const fr = readerText(functionOf(q.prompt), minus); const lhs = /\$\s*(y|f\(x\)|A|V|C)\s*=/.exec(q.prompt)?.[1]; if (fr && lhs) push(`Given: ${lhs} = ${fr}`, 'given'); }
   if (bit(id, 'tofind') && noun) push(`To find: the ${noun}.`, 'aim');
   // 3-4  definitions and the formula the method implies
-  const method = methodLines(q, steps, minus);
+  const method = methodLines(q, steps, minus, id);
   if (method.before.length && bit(id, 'methodhead')) push(`Method: Use the ${method.formulaFor} rule.`, 'method');
   if (bit(id, 'working')) push('Working:', 'heading');
   for (const m of method.before) push(m.text, m.kind, m.truth, { formula: m.formula ?? null });
@@ -232,8 +236,12 @@ export function synthesise(q, id, topic) {
   const cond = conditionOf(q.prompt);
   let condDone = false;
   const worked = [];
+  const variant = method.before.find(l => l.kind === 'definitions')?.variant ?? 'plain';
   for (const st of steps) {
-    const sl = stepLines(st, minus);
+    let sl = stepLines(st, minus);
+    // the derivative lines of the parts are about the page's own u and v: swapped factors swap them; a quotient written as a product has no simple u′, v′ lines
+    if (variant === 'swapped') sl = sl.map(x => (/^[uv]′ = /.test(x.text) ? { ...x, text: x.text.replace(/^([uv])′/, (m, c) => `${c === 'u' ? 'v' : 'u'}′`) } : x));
+    if (variant === 'product-for-quotient') sl = sl.filter(x => !/^[uv]′ = /.test(x.text));
     const isSub = /substitut|evaluate|rate|gradient|value|total/i.test(String(st.h));
     if (cond && !condDone && isSub && sl.length) {
       const kinds = ['At', 'When', 'Sub'];
@@ -249,6 +257,9 @@ export function synthesise(q, id, topic) {
     for (const l of sl) worked.push(l);
   }
   for (const l of worked) lines.push(l);
+  // (c) a second method / check block: the student works the last line again under a "Check:" heading (true by construction: it is the worked line)
+  const lastWorked = [...lines].reverse().find(l => l.kind === 'chain-head' || l.kind === 'continuation');
+  if (lastWorked && bit(id, 'check') && lastWorked.kind === 'chain-head') { push('Check:', 'heading'); push(lastWorked.text, 'check', lastWorked.truth); }
   // 8  the answer line and a sentence
   const numeric = typeof q.answer?.value === 'number' && !q.answer.canonicalInput;
   const unit = unitOf(steps);
@@ -256,6 +267,13 @@ export function synthesise(q, id, topic) {
   if (numeric && letter && bit(id, 'named')) push(`${letter} = ${showNumber(answer, minus)}${unit ? ` ${unit}` : ''}`, 'answer-named', 'construction', { value: answer });
   else if (numeric && noun && bit(id, 'named')) push(`${cap(noun)} = ${showNumber(answer, minus)}${unit ? ` ${unit}` : ''}`, 'answer-named', 'construction', { value: answer });
   else if (bit(id, 'ans')) push(`Answer: ${showNumber(answer, minus)}${unit ? ` ${unit}` : ''}`, 'answer-labelled', 'construction', { value: answer });
+  // (b) a rounded named answer: the value to 4 places in the chain, then the answer to 1 to 4 places (a correct rounding of it), or as the exact fraction
+  const av = Number(answer);
+  if (numeric && Number.isFinite(av) && !Number.isInteger(av) && Math.abs(av) < 1e6 && bit(id, 'rounded') && askedDecimals(q.prompt) !== null) {
+    const dp = Math.min(4, Math.max(askedDecimals(q.prompt), 1 + pick(id, 'dp', 4)));
+    push(`= ${showNumber(av.toFixed(4), minus)}`, 'chain-rounded', 'construction', { subkind: 'rounded-chain' });
+    push(`Answer = ${showNumber(av.toFixed(dp), minus)}`, 'answer-rounded', 'construction', { value: av.toFixed(dp), dp });
+  }
   if (numeric && (noun || letter) && bit(id, 'concl')) push(letter ? `So ${letter} = ${showNumber(answer, minus)}${unit ? ` ${unit}` : ''}.` : `So the ${noun} is ${showNumber(answer, minus)}${unit ? ` ${unit}` : ''}.`, 'conclusion', 'construction', { value: answer });
   // a page needs working: at least one line of working besides the restated question, headings and the answer, and three lines in all (a marked page needs two)
   if (lines.filter(l => !['restated', 'heading', 'given', 'aim', 'method', 'answer-named', 'answer-labelled', 'conclusion'].includes(l.kind)).length < 1 || lines.length < 3) return null;
@@ -395,18 +413,18 @@ export function readLine(view, marks, i) {
 
 // ── the corpus ──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
 const SEEDS = [11, 23, 37, 51, 67, 83, 101, 127, 149, 163, 181, 197];
-export async function buildCorpus({ full = false } = {}) {
+export async function buildCorpus({ full = false, india = false } = {}) {
   const h = await harness();
   const cases = [];
-  const ids = Object.keys(h.G.GENERATORS).filter(i => /^(y11|y12|me11|me12)-/.test(i)).sort();
+  const ids = Object.keys(h.G.GENERATORS).filter(i => (india ? /^(?!(?:y11|y12|me11|me12|y7|y8|y9|y10)-)/ : /^(y11|y12|me11|me12)-/).test(i)).sort();
   const seeds = full ? SEEDS : SEEDS.slice(0, 3);
   for (const id of ids) for (let d = 1; d <= 4; d++) for (const s of seeds) {
     let q; try { q = h.G.generateQuestion(id, d, s); } catch { continue; }
     if (!q || typeof q.prompt !== 'string') continue;
-    try { h.sealForEdition(q, h.bankPolicy('prithagoras')); } catch { /* keep as generated */ }
+    if (!india) { try { h.sealForEdition(q, h.bankPolicy('prithagoras')); } catch { /* keep as generated */ } }
     cases.push({ cid: `gen:${id}:d${d}:s${s}`, topic: id, q });
   }
-  const entries = h.QB.qbankEntries().filter(e => e.entry && Array.isArray(e.entry.steps) && e.entry.steps.length || e.entry?.worked);
+  const entries = india ? [] : h.QB.qbankEntries().filter(e => e.entry && Array.isArray(e.entry.steps) && e.entry.steps.length || e.entry?.worked);
   const stride = full ? 1 : 9;
   entries.forEach((e, i) => {
     if (i % stride) return;

@@ -137,6 +137,48 @@ const phrase = (m, i) => m.marks.find(x => x.n === i + 1)?.phrase ?? null;
   // (an arithmetic slip between two number lines is left to the engine's own chain check: a line that starts with = may continue a line other than the one above it, so no cross is made from adjacency)
 }
 
+// ── review 1 Dec 2026: a valid decomposition is never crossed; a definition alone is not a claim about y ─────────────────────────────────────
+{
+  const { withSchemePlan } = await import('../../client/src/engine/schemePlans.js');
+  const { stepcheck: _s, ...rest } = G.generateQuestion('y12-diff', 2, 8);
+  const QQ = withSchemePlan({ ...rest, prompt: 'Use the quotient rule to find the gradient of $y = \\dfrac{3x + 1}{x - 2}$ at the point where $x = 1$.', answer: { value: -7 } }, 'y12-diff');
+  const head = 'Use the quotient rule to find the gradient of y = (3x+1)/(x−2) at x = 1';
+  const page = def => [head, def, "dy/dx = u′v + uv′", '= 3(x−2)^(−1) + (3x+1)(−1)(x−2)^(−2)', 'At x = 1:', 'dy/dx = −7', 'Gradient = −7'];
+  for (const d of ['Let u = 3x + 1, v = (x−2)^(−1)', 'Let u = 3x + 1, v = 1/(x−2)', 'Let v = 3x + 1, u = 1/(x − 2)']) {
+    const m = mark(page(d), '-7', QQ);
+    ok(m.rep.lines[1].status !== 'break' && m.page.lines[1].status === 'checked', `a valid decomposition is ticked, never crossed: ${d} (${m.page.lines[1].status})`);
+  }
+  const quot = mark([head, 'Let u = 3x + 1, v = x − 2', "dy/dx = (u′v − uv′)/v^2"], '-7', QQ);
+  ok(quot.page.lines[1].status === 'checked' && /numerator and denominator/.test(quot.marks.find(x => x.n === 2)?.phrase ?? ''), 'u/v with the quotient rule: the truthful reason');
+  const alone = mark([head, 'Let u = 3x + 1, v = x + 2', '= 5'], '-7', QQ);
+  ok(alone.page.lines[1].status !== 'first-error' && alone.page.lines[1].status !== 'checked', `a definition nobody uses is a note, not a cross (${alone.page.lines[1].status})`);
+  const used = mark([head, 'Let u = 3x + 1, v = x + 2', "dy/dx = (u′v − uv′)/v^2"], '-7', QQ);
+  ok(used.rep.lines[1].status === 'break' && /not the function in the question/.test(String(used.rep.lines[1].note)), 'a definition that no combination matches and that later lines use as the parts of y is crossed with the computed values');
+  // the product prompt written the other way round is also a valid decomposition
+  const swapped = mark(['Use the product rule to find the gradient of y = (4x−3)(2x+1) at the point where x = −1.', 'Let u = 2x + 1, v = 4x − 3', "dy/dx = u′v + uv′"], '-18');
+  ok(swapped.page.lines[1].status === 'checked', 'swapped u and v are ticked');
+  const constant = mark(['Use the product rule to find the gradient of y = (4x−3)(2x+1) at the point where x = −1.', 'Let u = 2(2x − 1.5), v = 2x + 1', "dy/dx = u′v + uv′"], '-18');
+  ok(constant.rep.lines[1].status !== 'break', 'a constant factored out is not crossed');
+}
+
+// ── review 1 Dec 2026: a rounded named answer is not a contradiction of the working above it ─────────────────────────────────────────────────
+{
+  const qi = G.generateQuestion('y12-integration', 2, 2);
+  const base = ['∫_0^2 (x^2 − x) dx', '= [x^3/3 − x^2/2]_0^2', '= 8/3 − 2', '= 2/3', '= 0.6667'];
+  ok(/x\^\{?2\}? - x/.test(qi.prompt) && Math.abs(qi.answer.value - 0.667) < 0.01, `the question is the reviewer's (${qi.prompt.slice(0, 60)}, key ${qi.answer.value})`);
+  for (const t of ['Answer = 0.67', 'Answer = 0.7', 'Answer = 0.667', 'Answer = 0.6667', 'Answer = 2/3', 'Answer: 0.67', 'Answer = 0.66', 'Answer = 0.6']) {
+    const m = mark([...base, t], '0.667', qi);
+    ok(m.rep.lines[5].status !== 'break', `a correct rounding, truncation or exact form is never crossed: ${t} (${m.rep.lines[5].status}: ${String(m.rep.lines[5].note).slice(0, 60)})`);
+  }
+  for (const t of ['Answer = 0.68', 'Answer = 0.65', 'Answer = 1.2']) { const m = mark([...base, t], '0.667', qi); ok(m.page?.lines?.[5]?.status !== 'checked', `a wrong value is not ticked: ${t}`); }
+  const { mayBeRoundingOf } = SP;
+  ok(mayBeRoundingOf('0.67', 2 / 3, '0.6667') && mayBeRoundingOf('0.7', 2 / 3, '') && mayBeRoundingOf('2/3', 0.6667, '0.6667') && mayBeRoundingOf('1200', 1234, '1234'), 'roundings to places and to figures, and an exact form');
+  ok(!mayBeRoundingOf('-17', -18, '-18') && !mayBeRoundingOf('0.68', 2 / 3, '0.6667') && !mayBeRoundingOf('4', 2.9, '2.9') && !mayBeRoundingOf('0.65', 0.6667, '0.6667'), 'a different value is not a rounding');
+  // a unit on the line: no cross from the contradiction rule
+  const withUnit = mark([...base, 'Area = 0.7 cm²'], '0.667', qi);
+  ok(withUnit.rep.lines[5].status !== 'break', 'a value with a unit is not crossed by the contradiction rule');
+}
+
 // ── India: display passes never run for an India question ────────────────────────────────────────────────────────────────────────────────────
 {
   const NEW = new Set(['factors-defined', 'part-derivatives', 'rule-statement', 'rule-expansion', 'substitution-into-derivative']);

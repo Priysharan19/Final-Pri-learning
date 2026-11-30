@@ -22,7 +22,7 @@
 // ─────────────────────────────────────────────────────────────────────────────
 import { evaluate, variablesOf } from './expr.js';
 import { explainLines } from './stepExplain.js';
-import { namedAnswerOf } from './styleProofs.js';
+import { namedAnswerOf, mayBeRoundingOf } from './styleProofs.js';
 import { unboxed as unboxedText } from './boxes.js';
 // the line as the answer check reads it: without the box drawn round it, and without an "Answer:" label in front of it
 const unboxed = (t, type) => unboxedText(t, type).replace(/^\s*(?:final\s+answer|answer|ans)\s*[:=\-–]\s*/i, '');
@@ -304,6 +304,8 @@ function withNamedAnswers(q, lines, limit, ctx) {
       const last = resultTexts(unboxed(String(prev.text ?? ''), q.answerType), q.answerType).find(c => /^-?\d+(?:\.\d+)?$/.test(String(c).replace(/\s+/g, '')) && (() => { try { return ctx.accepts(c) === true; } catch { return false; } })());
       const wv = last === undefined ? NaN : Number(String(last).replace(/\s+/g, '')), vv = Number(na.valueText);
       if (!Number.isFinite(wv) || !Number.isFinite(vv) || Math.abs(wv - vv) <= 1e-9 * Math.max(1, Math.abs(wv))) return l;
+      // a rounding or truncation of the value above at the places written, another exact form of it, or a value with a unit is not a contradiction (the answer check may not take it: that is a note)
+      if (na.unit || mayBeRoundingOf(na.valueText, wv, String(last))) return l;
       changed = true;
       const shownW = String(wv).replace(/^-/, '\u2212');
       return { text: l.text, status: 'break', state: 'wrong', note: `The line above comes to ${shownW}, so this line should say ${shownW}, not ${na.valueText.replace(/^-/, '\u2212')}.`, diagnosis: { code: 'answer-contradiction', title: 'This line does not match the working above it', message: `The line above comes to ${shownW}, so this line should say ${shownW}, not ${na.valueText.replace(/^-/, '\u2212')}.`, fix: 'Copy the value your working reached.', confidence: 'high', corrected: `${na.label} = ${wv}` }, fact: { kind: 'proved', proof: 'answer-contradiction' } };

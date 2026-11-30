@@ -144,16 +144,26 @@ function definitionsOf(text, w) {
   const keys = Object.keys(defs);
   return keys.length && keys.every(k => LETTER.test(k)) ? defs : null;
 }
-/** 'product' when u times v is the question's function, 'quotient' when u over v is, else null. */
+/**
+ * How the page's u and v make the question's function, or null: 'product' (u x v), 'quotient' (u / v), 'inverse' (v / u), 'sum' (u + v), 'difference' (u - v), 'reverse' (v - u).
+ * Whichever combination reproduces y identically at every value tried is the truthful one; the question's wording ("use the quotient rule") does not decide it.
+ */
 function factorKind(w, u, v) {
   if (!u || !v) return null;
-  // the function must BE a product (or a quotient) of two factors as the question writes it: a number that happens to make u x v or u / v equal to y is not the page's factorisation
-  let top = w.ast; while (top && top.t === 'group') top = top.v;
-  if (!top || top.t !== 'bin' || (top.op !== '*' && top.op !== '/')) return null;
-  if (top.op === '/') return SAMPLES.every(x => near(evAt(u.ast, w.v, x) / evAt(v.ast, w.v, x), w.f(x))) ? 'quotient' : null;
-  const prod = SAMPLES.every(x => near(evAt(u.ast, w.v, x) * evAt(v.ast, w.v, x), w.f(x)));
-  return prod ? 'product' : null;
+  const U = x => evAt(u.ast, w.v, x), V = x => evAt(v.ast, w.v, x);
+  const every = f => SAMPLES.every(x => near(f(x), w.f(x)));
+  if (every(x => U(x) * V(x))) return 'product';
+  if (every(x => U(x) / V(x))) return 'quotient';
+  if (every(x => V(x) / U(x))) return 'inverse';
+  if (every(x => U(x) + V(x))) return 'sum';
+  if (every(x => U(x) - V(x))) return 'difference';
+  if (every(x => V(x) - U(x))) return 'reverse';
+  return null;
 }
+const FACTOR_SAYS = {
+  product: ['u and v are the two factors of y', '×'], quotient: ['u and v are the numerator and denominator of y', '÷'],
+  inverse: ['v divided by u is y', 'v ÷ u'], sum: ['u and v add up to y', '+'], difference: ['u minus v is y', '−'], reverse: ['v minus u is y', 'v −']
+};
 
 // ── c. part derivatives ──────────────────────────────────────────────────────
 function partDerivativesOf(text) {
@@ -263,15 +273,16 @@ export function styleProofs(q, lines, limit, open) {
       const wrong = (note, corrected) => cross(l, note, corrected);
       const sample = f => { for (const x of SAMPLES) { const r = f(x); if (r) return { x, ...r }; } return null; };
       const at = x => num(x);
-      // wrong definition: u and v are the two factors of a product (or the parts of a quotient) the question and the page are about, and they are not
-      if (defsTried && defsTried.u && defsTried.v) {
+      // wrong definition: the page's u and v combine to y in NO standard way (product, quotient either way, sum, difference), the question or the page is about the product or the
+      // quotient rule, and LATER lines use u and v as a decomposition of y. A definition alone is a claim about u and v, not about y: otherwise it stays a note.
+      if (defsTried && defsTried.u && defsTried.v && factorKind(w, defsTried.u, defsTried.v) === null && definitionUsedLater(lines, i)) {
         let top = w.ast; while (top && top.t === 'group') top = top.v;
         const prompt = String(q?.prompt ?? '');
         const intent = (top?.op === '*' && (/product rule/i.test(prompt) || ruleOnPage(lines, 'product'))) || (top?.op === '/' && (/quotient rule/i.test(prompt) || ruleOnPage(lines, 'quotient')));
         if (intent) {
           const f = top.op === '*' ? (x => evAt(defsTried.u.ast, v, x) * evAt(defsTried.v.ast, v, x)) : (x => evAt(defsTried.u.ast, v, x) / evAt(defsTried.v.ast, v, x));
           const bad = sample(x => (Number.isFinite(f(x)) && Number.isFinite(w.f(x)) && !near(f(x), w.f(x)) ? { got: f(x), want: w.f(x) } : null));
-          if (bad) return wrong(`u ${top.op === '*' ? '×' : '÷'} v is not the function in the question: at ${v} = ${at(bad.x)} it comes to ${at(bad.got)}, but ${w.name} is ${at(bad.want)} there.`, null);
+          if (bad) return wrong(`u ${top.op === '*' ? '×' : '÷'} v is not the function in the question: at ${v} = ${at(bad.x)} it comes to ${at(bad.got)}, but ${w.name} is ${at(bad.want)} there. Later lines use u and v as the parts of ${w.name}.`, null);
         }
       }
       // wrong derivative of a part
@@ -337,11 +348,17 @@ export function styleProofs(q, lines, limit, open) {
         const defs = definitionsOf(text, w);
         if (defs) {
           Object.assign(st.defs, defs);
-          const kind = factorKind(w, st.defs.u, st.defs.v);
-          if (kind) {
-            st.kind = kind;
-            const says = kind === 'product' ? 'u and v are the two factors of y' : 'u and v are the numerator and denominator of y';
-            res = tick(l, CLASS4.factors, says, `${says.charAt(0).toUpperCase()}${says.slice(1)}: ${Object.entries(defs).map(([k, d]) => `${k} = ${d.text}`).join(', ')}, and u ${kind === 'product' ? '×' : '÷'} v is the function in the question, checked at several values.`);
+          let kind = factorKind(w, st.defs.u, st.defs.v);
+          // a product reading is true of any y that u times v makes; a quotient, inverse, sum or difference reading is ticked only when y is written that way (a quotient read of a
+          // product, `v = e^(3x)` for y = x^2 e^(-3x), is a true statement about the numbers that the page is unlikely to mean: it is left a note, never crossed)
+          let top0 = w.ast; while (top0 && top0.t === 'group') top0 = top0.v;
+          const op0 = top0 && top0.t === 'bin' ? top0.op : null;
+          if (kind && kind !== 'product' && !((kind === 'quotient' || kind === 'inverse') && op0 === '/') && !((kind === 'sum' || kind === 'difference' || kind === 'reverse') && (op0 === '+' || op0 === '-'))) kind = 'undecided';
+          if (kind === 'undecided') { for (const k of Object.keys(defs)) delete st.defs[k]; }
+          else if (kind) {
+            st.kind = kind === 'product' || kind === 'quotient' ? kind : null;
+            const [says, sign] = FACTOR_SAYS[kind];
+            res = tick(l, CLASS4.factors, says, `${says.charAt(0).toUpperCase()}${says.slice(1)}: ${Object.entries(defs).map(([k, d]) => `${k} = ${d.text}`).join(', ')}, and ${kind === 'product' || kind === 'quotient' ? `u ${sign} v` : sign === '+' || sign === '−' ? `u ${sign} v` : sign} is the function in the question, checked at several values.`);
           } else { defsTried = { ...st.defs }; for (const k of Object.keys(defs)) delete st.defs[k]; }
         }
       }
@@ -472,9 +489,18 @@ export function namedAnswerOf(q, text) {
   let named = false;
   if (ANSWER_WORD.test(label)) named = true;
   else if (asked) named = lower.length === 1 && label.length === 1 ? asked.letter === label : (asked.noun !== null && lower[lower.length - 1] === asked.noun && lower.every(x => asked.words.has(x)));
-  return named ? { label, valueText: m[2].replace(/\s+/g, '') } : null;
+  return named ? { label, valueText: m[2].replace(/\s+/g, ''), unit: String(m[3] ?? '').trim() } : null;
 }
 
+/** Do lines after line i USE u and v as a decomposition of y (a rule statement, a derivative of a part, dy/du)? A definition nobody uses is not a claim about y. */
+function definitionUsedLater(lines, i) {
+  for (let k = i + 1; k < lines.length; k++) {
+    const t = String(lines[k]?.text ?? '');
+    try { if (ruleStatementOf(t)) return true; if (partDerivativesOf(t)) return true; } catch { /* next */ }
+    if (/\bd[uv]\s*\/\s*dx|\bdy\s*\/\s*d[uv]/i.test(t)) return true;
+  }
+  return false;
+}
 /** Is a rule of this kind stated anywhere on the page? (the page's own intent, for a wrong definition) */
 function ruleOnPage(lines, kind) { return lines.some(l => { try { return ruleStatementOf(String(l?.text ?? ''))?.kind === kind; } catch { return false; } }); }
 /** A formula in the page's own letters (u, v and their primes) as a function of their values, or null: `u'v - uv'`, `(u'v - uv')/v^2`, `u'v'`. */
@@ -486,4 +512,28 @@ function formulaOf(raw) {
   const ast = astOf(t);
   if (!ast || ast.t === 'equation') return null;
   return env => { try { const r = evaluate(ast, env); return Number.isFinite(r) ? r : NaN; } catch { return NaN; } };
+}
+
+/** The number a plain decimal, integer or `a/b` text stands for, or NaN. */
+const numberOfText = t => { const m = /^(-?\d+(?:\.\d+)?)(?:\/(\d+(?:\.\d+)?))?$/.exec(String(t).replace(/\s+/g, '')); return m ? (m[2] ? Number(m[1]) / Number(m[2]) : Number(m[1])) : NaN; };
+/**
+ * Could `written` be the value `exact` (a line above comes to it, written as `exactText`) correctly rounded, or truncated, at the places or significant figures it shows? Or equal to it
+ * as another exact form (a fraction)? When it could, a line that says it is not wrong: nothing is crossed. The exact value may itself be a rounding (0.6667 for 2/3), so the allowed gap
+ * includes half a unit of ITS last place.
+ */
+export function mayBeRoundingOf(writtenText, exact, exactText = '') {
+  const v = numberOfText(writtenText);
+  if (!Number.isFinite(v) || !Number.isFinite(exact)) return true;
+  if (Math.abs(v - exact) <= 1e-9 * Math.max(1, Math.abs(exact))) return true;
+  const dW = (/^-?\d+\.(\d+)$/.exec(String(exactText).replace(/\s+/g, '')) || [, ''])[1].length;
+  const slack = dW ? 0.5 * 10 ** -dW : 0;
+  const plain = String(writtenText).replace(/\s+/g, '').replace(/^-/, '');
+  if (plain.includes('/')) return Math.abs(v - exact) <= slack + 1e-9;
+  const d = (plain.split('.')[1] || '').length;
+  const gap = Math.abs(v - exact);
+  if (gap <= 0.5 * 10 ** -d * (1 + 1e-9) + slack + 1e-12) return true;                              // a correct rounding
+  if (gap < 10 ** -d * (1 - 1e-9) + slack && Math.sign(v) === Math.sign(exact) && Math.abs(v) <= Math.abs(exact) + slack) return true;   // a truncation
+  const digits = plain.replace('.', '').replace(/^0+/, '');                                          // significant figures, written
+  for (let sf = Math.max(1, digits.replace(/0+$/, '').length); sf <= Math.max(1, digits.length); sf++) { if (Math.abs(Number(exact.toPrecision(sf)) - v) <= 1e-12 * Math.max(1, Math.abs(v)) + slack) return true; }
+  return false;
 }
