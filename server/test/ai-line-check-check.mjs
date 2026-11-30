@@ -284,6 +284,61 @@ clearCache();
       ok(!engineCheckLine('x = 2 < 3', { above: ['x^2 = 4'], prompt: '' }).refuted, 'a link with a letter is left alone');
       ok(!engineCheckLine('1/3 = 0.333', { above: [], prompt: '' }).refuted && !engineCheckLine('sin 60° = 0.866', { above: [], prompt: '' }).refuted, 'a rounded decimal is not judged');
     }
+    // ── the fourth review: sampled inequalities, bound names, the wording of a closed-relation tick, follow-through ──
+    {
+      const lying = (prompt, lines) => { const parsed = new Map(lines.map((_, i) => [i, { verdict: 'correct', comment: 'Consistent with the line above.', wrongSpan: '', correctedRhs: '', claim: CLAIM }])); return decide({ question: { prompt }, lines, report: null, parsed, open: lines.map((_, i) => i), reference: '', answer: null }); };
+      const ticked = (items, i) => items.some(x => x.index === i && (x.kind === 'ai-checked' || x.kind === 'engine-proved'));
+      const eng = (items, i) => items.some(x => x.index === i && x.kind === 'engine-proved');
+      const cases = [
+        ['Solve |x| < 3.', ['|x| < 3', 'x < 3'], 1, true],
+        ['Solve |x| < 3.', ['|x| < 3', '-3 < x < 3'], 1, false],
+        ['Solve |x| > 3.', ['|x| > 3', '-3 < x < 3'], 1, true],
+        ['Solve |x| > 3.', ['|x| > 3', 'x < -3 or x > 3'], 1, false],
+        ['Solve x^2 > 4.', ['x^2 > 4', 'x > 2'], 1, true],
+        ['Solve x^2 > 4.', ['x^2 > 4', 'x < -2 or x > 2'], 1, false],
+        ['Solve x^2 < 9.', ['x^2 < 9', '-3 < x < 3'], 1, false],
+        ['Solve x^2 < 9.', ['x^2 < 9', 'x < 3'], 1, true],
+        ['Solve (x - 1)(x - 3) < 0.', ['(x - 1)(x - 3) < 0', 'x < 1 or x > 3'], 1, true],
+        ['Solve (x - 1)(x - 3) < 0.', ['(x - 1)(x - 3) < 0', '1 < x < 3'], 1, false],
+        ['Solve 1/x > 2.', ['1/x > 2', '1 > 2x'], 1, true],
+        ['Solve 1/x > 2.', ['1/x > 2', '0 < x < 1/2'], 1, false],
+        ['Solve x^2 - 4 > 0 for x > 0.', ['x^2 - 4 > 0', 'x > 2'], 1, false],
+        ['Solve x^2 > 4 for x < 0.', ['x^2 > 4', 'x < -2'], 1, false],
+        ['Solve x^2 - 4 > 0.', ['x^2 - 4 > 0', 'x > 2'], 1, true],
+        ['Solve x^2 > 4.', ['x < -3', 'x > 1'], 1, false],                     // two solved lines are separate cases, never compared
+        // a name given a computed value holds it
+        ['Find q.', ['q = 3 + 5', 'q = 7 > 1'], 1, true],
+        ['Find q.', ['q = 3 + 5', 'q = 8 > 1'], 1, false],
+        ['Find q.', ['q = 3 + 5', 'q = 7'], 1, true],
+        ['Find q.', ['q = 3 + 5', 'Let q = 7 > 1'], 1, false],                   // a redefinition cue: in doubt, no veto
+        ['Find x.', ['x = 2 or x = 3', 'x = 3'], 1, false],                       // a solutions list binds nothing
+        ['Find x.', ['x = 2', 'x = 3'], 1, false],                                // a bare number is a case, not a binding
+        ['Find x_1.', ['x_1 = 3 + 5', 'x_2 = 7 > 1'], 1, false],                  // subscripts are different names
+        ['Find f(2).', ['f(2) = 3 + 5', 'f(3) = 7 > 1'], 1, false],               // function values
+        ['Find q.', ['q = 3 + 5', 'q = 7 + 1 > 1'], 1, false]                    // 7 + 1 = 8: true
+      ];
+      for (const [prompt, lines, at, wrong] of cases) {
+        const items = lying(prompt, lines);
+        const veto = engineCheckLine(lines[at], { above: lines.slice(0, at), prompt });
+        if (wrong) ok(!ticked(items, at) && !!veto.refuted, `fourth review, lying model: ${JSON.stringify(lines[at])} after ${JSON.stringify(lines.slice(0, at))} (${prompt}) is vetoed, never ticked`);
+        else ok(!veto.refuted, `true control: ${JSON.stringify(lines[at])} after ${JSON.stringify(lines.slice(0, at))} is not refuted`);
+      }
+      // a line that rests on a bound name or a sampled comparison is never given an engine tick
+      ok(!engineCheckLine('q = 8 > 1', { above: ['q = 3 + 5'], prompt: '' }).proved, 'a chain resting on a bound name is not an engine tick');
+      ok(!engineCheckLine('-3 < x < 3', { above: ['|x| < 3'], prompt: '' }).proved, 'sampling never proves: a nonlinear inequality step is not an engine tick');
+      // the wording of a closed-relation tick: arithmetic only, never the question
+      const rel = engineCheckLine('5! = 120', { above: [], prompt: '' }), rel2 = engineCheckLine('sin 60° = √3/2', { above: [], prompt: '' });
+      ok(rel.proved?.kind === 'closed-relation' || rel.proved, 'a closed true relation is an engine tick');
+      ok(rel2.proved?.kind === 'closed-relation' && rel2.proved.short === 'Correct arithmetic' && rel2.proved.sentence === 'The arithmetic on this line is correct.', 'its wording says only that the arithmetic is correct (pinned)');
+      const shown = lying('', ['sin 60° = √3/2']).find(x => x.kind === 'engine-proved');
+      ok(shown && shown.short === 'Correct arithmetic' && shown.sentence === 'The arithmetic on this line is correct.' && !/answer|question|final/i.test(`${shown.short} ${shown.sentence}`), 'and that is what the page is given');
+      // follow-through: 1 > 2x is vetoed against 1/x > 2, so x < 1/2 is compared with 1/x > 2 and gets neither a tick nor an engine tick
+      const chain = lying('Solve 1/x > 2.', ['1/x > 2', '1 > 2x', 'x < 1/2']);
+      ok(!ticked(chain, 1) && !ticked(chain, 2) && !eng(chain, 2), 'follow-through: 1 > 2x is withheld, and x < 1/2 is withheld too (no "same solutions" engine tick)');
+      ok(engineCheckLine('x < 1/2', { above: ['1/x > 2', '1 > 2x'], prompt: 'Solve 1/x > 2.' }).refuted, 'x < 1/2 fails against the nearest line that was not vetoed (1/x > 2)');
+      const good = engineCheckLine('3x > 6', { above: ['2x - 3 > 5', '2x > 8', 'x < 4'], prompt: '' });
+      ok(!good.proved || good.proved.kind !== 'same-solutions', 'a line is never "same solutions" with a vetoed line above it');
+    }
     // the key and the worked solution
     ok(!allCorrect(['x = 5', 'Therefore 6'], '', { key: { kind: 'numeric', value: 5 }, correct: false, submitted: 6 }).some(x => x.index === 1 && x.kind === 'ai-checked'), 'the last line contradicting the key is not AI-checked');
     const withRef = (lines, reference) => { const parsed = new Map(lines.map((_, i) => [i, { verdict: 'correct', comment: 'Fine.', wrongSpan: '', correctedRhs: '', claim: CLAIM }])); return decide({ question: { prompt: '' }, lines, report: null, parsed, open: lines.map((_, i) => i), reference, answer: null }); };

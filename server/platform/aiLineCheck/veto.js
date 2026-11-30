@@ -417,8 +417,31 @@ const holds = (rel, a, b, decimal) => {
   }
 };
 
+
+// A name given a computed value on the page ("q = 3 + 5") holds it for the lines below. A bare number ("x = 2": a case, a root), a list, a redefinition cue, a subscript and a
+// function value ("f(2)") never bind, and the most recent line that writes the name decides.
+const REDEFINING = /^\s*(?:let|now|suppose|if|when|put|set|take|for|at|part|new|next|\(?[a-z]\)[.:]?)\b/i;
+function boundNames(above) {
+  const bound = new Map(), decided = new Set();
+  for (let i = above.length - 1; i >= 0; i--) {
+    const raw = tidy(plainTeX(String(above[i])));
+    const m = /^([A-Za-z])\s*=/.exec(raw);
+    if (!m || decided.has(m[1])) continue;
+    decided.add(m[1]);
+    if (/[<>≤≥≠]|\b(?:or|and)\b|[,;:]/i.test(raw) || REDEFINING.test(String(above[i]))) continue;
+    const sides = raw.split('=').map(x => x.trim());
+    if (sides.length < 2 || sides.slice(1).some(x => !x)) continue;
+    const vals = sides.slice(1).map(x => closedOperand(x));
+    if (vals.some(v => !v) || vals.some(v => Math.abs(v.v - vals[0].v) > 1e-9 * Math.max(1, Math.abs(vals[0].v)))) continue;
+    if (/^-?\d+(?:\.\d+)?$/.test(sides[1]) && sides.length === 2) continue;       // "x = 2": a case or a root, not a computed value
+    if (!/[-+*/^()!%]/.test(sides[1]) || /[A-Za-z.]/.test(sides[1]) || !Number.isInteger(vals[0].v)) continue;     // only an exact whole-number computation binds: a decimal, a function or a rounded value may be written rounded
+    bound.set(m[1], vals[0].v);
+  }
+  return bound;
+}
+
 /** Every link of "a rel b rel c" between two closed numeric operands: false vetoes, an all-true closed chain is the engine's tick. */
-function relationCheck(text, { prompt }) {
+function relationCheck(text, { prompt, above = [] }) {
   const raw = tidy(plainTeX(String(text)));
   if (/\|\s*_|_\s*[{(]?\s*[a-z]\s*=/i.test(raw)) return null;        // an evaluation bar or a subscripted condition holds an "=" of its own
   if (!raw || /=>|⇒|→|->|\b(?:or|and)\b/i.test(raw) || /[,;:]/.test(raw.replace(/\([^()]*\)/g, ''))) return null;
@@ -429,12 +452,20 @@ function relationCheck(text, { prompt }) {
   for (let i = 1; i < parts.length; i += 2) rels.push(parts[i]);
   if (operands[0] === '') { operands.shift(); rels.shift(); }          // a leading "= ..." continues the line above: its own links are judged here
   if (operands.some(o => !o) || !rels.length) return null;
-  let anyClosed = false, allClosed = true, allTrue = true;
+  let anyClosed = false, allClosed = true, allTrue = true, viaBinding = false;
+  const bound = boundNames(above);
+  const operandValue = (text, mode) => {
+    const c = closedOperand(text, mode);
+    if (c) return c;
+    const name = tidy(text);
+    if (/^[A-Za-z]$/.test(name) && bound.has(name) && !REDEFINING.test(raw)) { viaBinding = true; return { v: bound.get(name), decimal: false }; }
+    return null;
+  };
   for (let i = 0; i < rels.length; i++) {
     const modes = [...new Set([...modesFor(operands[i], prompt), ...modesFor(operands[i + 1], prompt)])];
     const outcomes = [];
     for (const mode of modes) {
-      const a = closedOperand(operands[i], mode), b = closedOperand(operands[i + 1], mode);
+      const a = operandValue(operands[i], mode), b = operandValue(operands[i + 1], mode);
       if (!a || !b) { outcomes.push('open'); continue; }
       const h = holds(rels[i], a.v, b.v, a.decimal || b.decimal);
       outcomes.push(h === true ? 'true' : h === false ? 'false' : 'unsure');
@@ -444,7 +475,7 @@ function relationCheck(text, { prompt }) {
     if (outcomes.every(o => o === 'false')) return { refuted: { why: `${operands[i]} ${rels[i]} ${operands[i + 1]} is false` } };   // false in every angle mode the question leaves open
     if (!outcomes.every(o => o === 'true')) allTrue = false;
   }
-  if (anyClosed && allClosed && allTrue) return { proved: { kind: 'closed-relation', short: 'Both sides evaluate as written', sentence: 'The engine evaluated both sides of each relation on this line, and each holds.' } };
+  if (anyClosed && allClosed && allTrue && !viaBinding) return { proved: { kind: 'closed-relation', short: 'Correct arithmetic', sentence: 'The arithmetic on this line is correct.' } };
   return null;
 }
 
@@ -474,17 +505,129 @@ function promptInequality(prompt) {
   const m = /\bsolve\b[^<>≤≥=]*?([^<>≤≥=]{1,60}(?:<=|>=|<|>|≤|≥)[^<>≤≥=]{1,60}?)(?:\.\s|\.$|$|\s+for\b|\?)/i.exec(t);
   return m ? inequalityOf(m[1].trim().replace(/^:\s*/, '')) : null;
 }
-/** An inequality line against the nearest inequality above it (else the question's): the solution sets must be the same. */
+
+// ── any single-variable inequality, by sampling (one-way: it can only withhold a tick, it never proves) ───────────────────────────
+const REL_SPLIT = /([<>≤≥≠])/;
+const NO_RESTRICTION = Object.freeze([]);
+/** A truth function for one inequality or restriction written in the text ("|x| < 3", "x^2 > 4", "1 < x < 5", "x < -1 or x > 3", "x ≠ 0"), or null. */
+function ineqModel(text) {
+  let t = '';
+  try { t = tidy(plainTeX(String(text ?? ''))); } catch { return null; }
+  t = t.replace(/<=/g, '≤').replace(/>=/g, '≥').replace(/!=/g, '≠').replace(/\bis not equal to\b/gi, '≠');
+  let restriction = null;
+  const r = /\s+(?:for|where|given|provided(?: that)?|if|when)\s+(.+)$/i.exec(t);
+  if (r) { restriction = ineqModel(r[1]); t = t.slice(0, r.index); }
+  if (!t || t.length > 120 || /=>|⇒|→|->|[;:]/.test(t) || /(?<![<>≤≥≠])=/.test(t)) return null;
+  if ((t.match(/\|/g) || []).length % 2) return null;
+  t = t.replace(/\|\s*([^|]+?)\s*\|/g, 'abs($1)');
+  if (/,/.test(t.replace(/\([^()]*\)/g, ''))) return null;
+  const groups = t.split(/\s+or\s+|∪/i).map(g => g.split(/\s+and\s+|∩/i).map(a => a.trim()));
+  const vars = new Set();
+  const atoms = [];
+  for (const g of groups) for (const atom of g) {
+    const parts = atom.split(REL_SPLIT).map(x => x.trim());
+    if (parts.length < 3 || parts.length % 2 === 0) return null;
+    const operands = [], rels = [];
+    for (let i = 0; i < parts.length; i += 2) { const e = exprOf(parts[i]); if (!e) return null; e.vars.forEach(v => vars.add(v)); operands.push(e); }
+    for (let i = 1; i < parts.length; i += 2) rels.push(parts[i]);
+    atoms.push({ operands, rels, text: atom });
+  }
+  if (vars.size !== 1) return null;
+  const v = [...vars][0];
+  const link = (rel, a, b) => {
+    const tol = 1e-9 * Math.max(1, Math.abs(a), Math.abs(b));
+    if (Math.abs(a - b) <= tol) return rel === '≤' || rel === '≥' ? true : rel === '≠' ? false : rel === '<' || rel === '>' ? false : null;
+    return rel === '<' ? a < b : rel === '>' ? a > b : rel === '≤' ? a < b : rel === '≥' ? a > b : rel === '≠' ? true : null;
+  };
+  const test = x => {
+    let any = false;
+    for (const g of groups.map((grp, gi) => atoms.slice(groups.slice(0, gi).reduce((n, q) => n + q.length, 0), groups.slice(0, gi + 1).reduce((n, q) => n + q.length, 0)))) {
+      let all = true;
+      for (const at of g) {
+        const vals = at.operands.map(e => valueAt(e, { [v]: x }));
+        if (vals.some(q => q === null)) return null;
+        for (let i = 0; i < at.rels.length; i++) { const h = link(at.rels[i], vals[i], vals[i + 1]); if (h === null) return null; if (!h) { all = false; break; } }
+        if (!all) break;
+      }
+      if (all) any = true;
+    }
+    return any;
+  };
+  const solved = atoms.every(at => at.operands.length === 2 ? (at.operands[0].vars.length !== at.operands[1].vars.length && /^\(?[A-Za-z]\)?$/.test(at.text.split(REL_SPLIT)[at.operands[0].vars.length ? 0 : 2].trim())) : at.operands.length === 3 && at.operands[1].vars.length === 1 && /^\(?[A-Za-z]\)?$/.test(at.text.split(REL_SPLIT)[2].trim()));
+  return { v, test, solved, consts: (t.match(/\d+(?:\.\d+)?/g) || []).map(Number), restriction };
+}
+const samplePoints = (...models) => {
+  const pts = new Set();
+  for (let i = -12; i <= 12; i++) pts.add(i);
+  for (let i = -6; i <= 6; i++) pts.add(i + 0.5);
+  for (const x of [100, -100, 1000, -1000, 1e5, -1e5]) pts.add(x);
+  const cs = [...new Set(models.flatMap(m => m.consts))].filter(c => Number.isFinite(c) && c < 1e4).slice(0, 8);
+  for (const c of cs) for (const d of [0, 0.01, -0.01, 0.5, -0.5]) { pts.add(c + d); pts.add(-c + d); }
+  return [...pts];
+};
+/** 'differs' when, at a sample both lines evaluate and the restrictions allow, one holds and the other does not; else 'same' or 'unknown'. */
+function sampleCompare(a, b, restrictions = NO_RESTRICTION) {
+  let compared = 0;
+  const rs = restrictions.filter(r => r && r.v === a.v);
+  // a decimal in either line is a rounded value: a sample within rounding distance of any constant is not judged
+  const rounded = [...a.consts, ...b.consts].some(c => !Number.isInteger(c));
+  const nearConstant = x => [...a.consts, ...b.consts].some(c => Math.abs(Math.abs(x) - c) <= Math.max(0.011, 0.006 * c));
+  for (const x of samplePoints(a, b)) {
+    if (rs.some(r => r.test(x) !== true)) continue;
+    if (rounded && nearConstant(x)) continue;
+    const p = a.test(x), q = b.test(x);
+    if (p === null || q === null) continue;
+    compared++;
+    if (p !== q) return 'differs';
+  }
+  return compared >= 8 ? 'same' : 'unknown';
+}
+/** The restrictions the question or the page states ("for x > 0", "x ≠ 0", "Given x > 0"), as models. */
+function restrictionsOf(prompt, above, text) {
+  const out = [];
+  const add = clause => { const m = ineqModel(clause); if (m) out.push(m); };
+  let p = ''; try { p = tidy(plainTeX(String(prompt ?? ''))); } catch { p = ''; }
+  for (const m of p.matchAll(/\b(?:for|where|given|provided(?: that)?|assuming|if|when|with)\s+([^.;?]+)/gi)) add(m[1].trim());
+  for (const m of p.matchAll(/\b([a-z])\s*(?:≠|!=)\s*-?\d+(?:\.\d+)?/gi)) add(m[0]);
+  for (const line of [...above, text]) {
+    const t = tidy(plainTeX(String(line)));
+    const g = /^(?:given|assume|assuming|domain|where|for|provided)\b[:\s]*(.+)$/i.exec(t);
+    if (g) add(g[1]);
+    const suf = /\s+(?:for|where|given)\s+(.+)$/i.exec(t);
+    if (suf) add(suf[1]);
+  }
+  return out;
+}
+/**
+ * An inequality line against the nearest inequality above it that was not itself vetoed against ITS predecessor: the solution sets must agree. Linear steps are compared by
+ * solving (the engine may tick "same solutions"); any other single-variable form is compared by sampling, which only ever withholds a tick.
+ */
 function inequalityStep(text, { above, prompt }) {
-  const cur = inequalityOf(text);
+  const cur = ineqModel(text);
   if (!cur) return null;
-  let prev = null;
-  for (let i = above.length - 1; i >= 0 && !prev; i--) prev = inequalityOf(above[i]);
-  if (!prev || prev.v !== cur.v || (prev.solved && cur.solved)) return null;       // two solved lines (x < -3, then x > 1) are separate cases of an answer, not a step
-  const same = prev.rel === cur.rel && Math.abs(prev.c - cur.c) <= 1e-9 * Math.max(1, Math.abs(prev.c));
-  return same
-    ? { proved: { kind: 'same-solutions', short: 'Same solutions as above', sentence: 'This inequality has the same solutions as the one above.' } }
-    : { refuted: { why: 'the inequality has different solutions from the one above (a sign may need turning when multiplying or dividing by a negative)' } };
+  const restr = restrictionsOf(prompt, above, text);
+  const verdict = (prev, now, prevLine, nowLine) => {
+    if (prev.m.v !== now.v || (prev.m.solved && now.solved)) return 'skip';
+    const la = prev.lin, lb = inequalityOf(nowLine);
+    if (la && lb && la.v === lb.v) return la.rel === lb.rel && Math.abs(la.c - lb.c) <= 1e-9 * Math.max(1, Math.abs(la.c)) ? 'same-linear' : 'differs';
+    return sampleCompare(prev.m, now, restr);
+  };
+  let anchor = null;
+  for (const line of above) {
+    const m = ineqModel(line);
+    if (!m) continue;
+    const now = { m, lin: inequalityOf(line), line };
+    if (anchor) {
+      const r = verdict(anchor, m, anchor.line, line);
+      if (r === 'differs') continue;                       // vetoed against its predecessor: it never becomes the line the next one is judged against
+    }
+    anchor = now;
+  }
+  if (!anchor) return null;
+  const r = verdict(anchor, cur, anchor.line, text);
+  if (r === 'differs') return { refuted: { why: 'the inequality has different solutions from the one above (check the sign when multiplying or dividing by a negative, and the cases for |x| and x^2)' } };
+  if (r === 'same-linear') return { proved: { kind: 'same-solutions', short: 'Same solutions as above', sentence: 'This inequality has the same solutions as the one above.' } };
+  return null;
 }
 
 /**

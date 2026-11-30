@@ -43,6 +43,9 @@ The owner directed on 27 November and 1 December 2026 that OpenAI verify every l
 `server/test/ai-line-check-adversarial-check.mjs`, prints the count and lists what remains by kind); a positive comment ("consistent", "correct") appears only on a line that ends
 as an engine tick or an accepted AI-checked tick, and a line that ends "not checked" reads "Not checked by the engine." Marks are the engine's alone and are byte-identical with the layer on and off.
 
+A bare-angle trigonometric line with no stated mode (`sin 30 = 0.5`, `sin 30 = -0.988`) is true in one angle mode and false in the other, so the veto leaves it alone unless the
+question fixes the mode; such a line can be AI-checked on the model's word. This is part of the accepted residual risk.
+
 ## Not decided here
 
 - The Privacy and Terms sentences (drafted for the owner's sign-off, not published) and the consent-sheet wording.
