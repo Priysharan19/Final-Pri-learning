@@ -181,7 +181,6 @@ function methodLines(q, steps, minus, id = '') {
   const prompt = String(q.prompt);
   const hs = steps.map(s => String(s.h ?? '')).join(' | ');
   const f = functionOf(prompt);
-  const fr = f ? readerText(f, minus) : null;
   const U = (u, v, variant = 'plain') => ({ text: `Let u = ${u}, v = ${v}`, kind: 'definitions', truth: 'construction', variant });
   if (/product rule/i.test(hs) && f) {
     const m = /^\(([^()]+)\)\s*\(([^()]+)\)$/.exec(f.replace(/\\left|\\right/g, '')) || /^(x\^\{?\d\}?)\s*\(([^()]+)\)$/.exec(f);
@@ -290,7 +289,7 @@ function mutateNumber(text, from, id, k) {
   if (!hits.length) return null;
   const h = hits[pick(id, `which${k}`, hits.length)];
   const nv = bump(h[0], id, k); if (nv === h[0]) return null;
-  return text.slice(0, h.index) + nv.replace(/^-/, '-') + text.slice(h.index + h[0].length);
+  return text.slice(0, h.index) + nv + text.slice(h.index + h[0].length);
 }
 const lastSideOf = t => unminus(topSplit(t.replace(/^=\s*/, ''), '=').at(-1) ?? '');
 const prevSideOf = lines => { for (let i = lines.length - 1; i >= 0; i--) { const t = lines[i].text; if (/^(?:restated|heading)$/.test(lines[i].kind)) continue; const s = topSplit(t.replace(/^=\s*/, ''), '='); if (s.length) return unminus(s.at(-1)); } return null; };

@@ -44,6 +44,7 @@ const TEACHER = await imp('client/src/components/markedPageTeacher.js');
 const DF = await imp('client/src/engine/displayFields.js');
 const PP2 = await imp('client/src/engine/pageProofs2.js');
 const AE = await imp('client/src/components/attemptEvidence.js');
+const P4 = await imp('client/src/engine/pageProofs4.js');
 
 let pass = 0, fail = 0;
 const ok = (c, m) => { if (c) pass++; else { fail++; console.error('FAIL:', m); } };
@@ -111,7 +112,10 @@ const count = (lines, status) => lines.filter(l => l.status === status).length;
   ok(FA.proposeFinalAnswer(['2 5'], { answerType: 'numeric' }).answer !== '25', '"2 5" is not 25');
   same([GN.joinGroupedNumbers('13 040 4 weeks'), GN.joinGroupedNumbers('2 5'), GN.joinGroupedNumbers('1 25'), GN.joinGroupedNumbers('0 040'), GN.joinGroupedNumbers('12 3456'), GN.joinGroupedNumbers('x2 100')],
     ['13040 4 weeks', '2 5', '1 25', '0 040', '12 3456', 'x2 100'], 'only groups of exactly three digits join, and "4 weeks" stays its own number');
-  same([GN.joinGroupedNumbers('(1,200)'), GN.joinGroupedNumbers('f(1,200)'), GN.joinGroupedNumbers('x = 1,200', { commas: false }), GN.joinGroupedNumbers('1,200.5'), GN.joinGroupedNumbers('1,2003')], ['(1,200)', 'f(1,200)', 'x = 1,200', '1,200.5', '1,2003'], 'a comma is joined only where nothing can make it a list separator or a decimal comma');
+  same([GN.joinGroupedNumbers('(1,200)'), GN.joinGroupedNumbers('f(1,200)'), GN.joinGroupedNumbers('x = 1,200', { commas: false }), GN.joinGroupedNumbers('1,2003')], ['(1,200)', 'f(1,200)', 'x = 1,200', '1,2003'], 'a comma is joined only where nothing can make it a list separator or a decimal comma');
+  same([GN.joinGroupedNumbers('1,234.5'), GN.joinGroupedNumbers('1,234,567.8'), GN.joinGroupedNumbers('x = 13 040.5')], ['1234.5', '1234567.8', 'x = 13040.5'], 'a thousands-grouped decimal is one number (comma and space)');
+  same(['1,23.4', '12,3456.7', '1.234,5', 'v1,234.5', '(1,234.5)', '1,234,5', '2,5.0'].map(s => GN.joinGroupedNumbers(s)), ['1,23.4', '12,3456.7', '1.234,5', 'v1,234.5', '(1,234.5)', '1,234,5', '2,5.0'], 'what is not a grouped number is left alone');
+  ok(P4.aboveValue('x = 1,234.5')?.v === 1234.5 && P4.aboveValue('x = 1,234,567.8')?.v === 1234567.8 && P4.aboveValue('x = 1,23.4') === null, 'the bare-value pass reads grouped decimals through the same function');
   ok(GN.numOf('13 040') === 13040 && GN.numOf('1,250,000') === 1250000, 'the page-side reading and the pickup share one number reading');
   ok(LR.questionOf({ prompt: 'A tank holds 13 040 litres.' }).numbers.has(13040), 'the marked page reads 13 040 as 13040 too');
   ok(FA.proposeFinalAnswer(['(1,200)'], { answerType: 'point' }).status !== 'proposed' || FA.proposeFinalAnswer(['(1,200)'], { answerType: 'point' }).answer === '(1,200)', 'a point keeps its own comma');
@@ -280,7 +284,6 @@ const ids = Object.keys(PAGES);
 // the value chain itself: the cap was 12 lines
 {
   const META = { kind: 'value-chain', fn: { name: 'h', variable: 't', expr: '22+5*sin(pi*t/6)' }, quantities: { max: 27, min: 17, amplitude: 5, midline: 22, period: 12 }, fullDomain: true };
-  const pad = n => Array.from({ length: n }, (_, i) => `h(${i % 12}) = ${22 + 5 * Math.sin(Math.PI * (i % 12) / 6)}`);
   const trueLines = ['max = 22 + 5', '= 27', 'period = 2π/(π/6)', '= 12', 'h(3) = 22 + 5 sin(π/2) = 27'];
   const page = [...trueLines, ...Array(55).fill('h(3) = 22 + 5 sin(π/2) = 27'), 'h(3) = 22 + 5 sin(π/2) = 26'];
   const rep = stepCheckValueChain(META, page.join('\n'));
@@ -353,7 +356,6 @@ const ids = Object.keys(PAGES);
   ok(TEACHER.classOf({ status: 'note', tickClass: 'conclusion-matches' }) === null, 'a line that is not ticked has no class phrase');
 
   // the engine's own sentence on every line of every stored page, by status
-  const defLine = /^(?:let\b|[a-zA-Z]\s*=|d[a-z]\/d[a-z]|[a-z]'\s*=)/i;
   let judged = 0;
   for (const id of ids) {
     const spec = PAGES[id].question;
@@ -396,9 +398,10 @@ const ids = Object.keys(PAGES);
   const lines = [{ text: 'y = x^2', status: 'ok' }, { text: '5', status: 'note', context: true, tickClass: 'stated-value', unverified: true }, { text: 'Find y.', status: 'note', context: true, tickClass: 'restated', unverified: true }];
   ok(AE.everyLineAccountedFor({ lines }, 'prithagoras') === false, 'a page whose other lines are ticks and one value stated with no working is not "every line checked or a restatement"');
   ok(AE.everyLineAccountedFor({ lines: [lines[0], lines[2]] }, 'prithagoras') === true, 'a tick and a restated question still are');
-  const ev = AE.workingEvidence({ res: { stepReport: { lines } }, submitted: lines.map(l => l.text).join('\n'), edition: 'prithagoras' });
-  const which = ev?.which ?? {};
-  ok(Array.isArray(which.neutral) ? !which.neutral.includes(2) : true, 'the summary below does not list the stated value among the lines that restate the question or give a condition');
+  const ev = AE.workingEvidence({ res: { stepReport: { source: 'value-chain', lines } }, submitted: { hasWorking: true, lines: lines.map(l => l.text) }, edition: 'prithagoras' });
+  ok(ev && ev.kind === 'some' && Array.isArray(ev.which?.neutral), `the summary lists the neutral lines (${JSON.stringify(ev)})`);
+  ok(ev.which.neutral.includes(3) && !ev.which.neutral.includes(2), 'it lists line 3 (the restated question) as a restatement and not line 2 (the stated value)');
+  ok(Array.isArray(ev.which.rest) && ev.which.rest.includes(2), 'the stated value is left among the lines not verified');
 }
 console.log(`REAL PHOTO DEFECTS 2: ${fail ? 'FAIL' : 'PASS'} — ${pass}/${pass + fail} checks — thousands-space answers, a named asked quantity, a false link far down the page, a cut-off line, true phrases, two-column reading order; from the production reader's own output`);
 if (fail) process.exit(1);

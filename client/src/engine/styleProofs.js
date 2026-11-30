@@ -32,10 +32,8 @@ const num = x => { const r = Math.round(x * 1e9) / 1e9; return String(Object.is(
 const show = x => num(x).replace(/^-/, '−');
 const norm = t => clean(t).replace(/[′’‘`´]/g, "'").replace(/\s+/g, ' ').trim();
 const tail = t => t.replace(/[.;,:]+$/, '').trim();
-const close = (a, b) => Number.isFinite(a) && Number.isFinite(b) && Math.abs(a - b) <= 1e-7 * Math.max(1, Math.abs(a), Math.abs(b));
 const evAt = (ast, v, x) => { try { const r = evaluate(ast, { [v]: x }); return Number.isFinite(r) ? r : NaN; } catch { return NaN; } };
 const onlyVar = (ast, v) => !!ast && ast.t !== 'equation' && [...variablesOf(ast)].every(x => x === v || x === 'e');
-const everyAt = (v, f) => SAMPLES.every(x => { const r = f(x); return r === true; });
 /** The derivative of an expression of v as a function, exact (symbolic) when the engine can, else a finite difference. `.exact` says which. */
 const derivOf = (ast, v) => {
   try { const d = differentiateAst(ast, v); if (d) { const f = x => evAt(d, v, x); f.exact = true; return f; } } catch { /* numeric */ }

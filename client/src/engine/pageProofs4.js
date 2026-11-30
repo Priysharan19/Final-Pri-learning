@@ -21,7 +21,7 @@
 // Nothing here reads the worked solution, the hints or the traps. Nothing is ever crossed. Display only: no mark reads these lines. Pure, deterministic.
 // ─────────────────────────────────────────────────────────────────────────────────────────────────────────────────
 import { valueOfSide, australianQuestion } from './pageProofs3.js';
-import { clean, lead } from './pageProofs.js';
+import { lead } from './pageProofs.js';
 import { joinGroupedNumbers } from './groupedNumber.js';   // one reading of a thousands separator, shared with the final-answer pickup and the line recognisers
 
 export const CLASS4 = Object.freeze({ stated: 'stated-value', equal: 'equal-to-line-above' });

@@ -25,7 +25,7 @@ export const numOf = s => Number(String(s).replace(/[ ,]/g, ''));
 
 const BEFORE = String.raw`(?<![\p{L}\d.,^_])`;
 const SPACED = new RegExp(`${BEFORE}([1-9]\\d{0,2}(?:${SPACES}\\d{3})+)(?!\\d)`, 'gu');
-const COMMAED = new RegExp(`(?<![\\p{L}\\d.,^_(\\[{])([1-9]\\d{0,2}(?:,\\d{3})+)(?![\\d)\\]}]|[.,]\\d)`, 'gu');
+const COMMAED = new RegExp(`(?<![\\p{L}\\d.,^_(\\[{])([1-9]\\d{0,2}(?:,\\d{3})+)(?![\\d)\\]}]|,\\d)`, 'gu');
 
 /**
  * Every grouped number in the text written as plain digits. Commas are joined only when `commas` is true (a numeric answer: in a list-shaped

@@ -205,7 +205,7 @@ const phrase = (m, i) => m.marks.find(x => x.n === i + 1)?.phrase ?? null;
   const REF = {
     2: t => { const m = /^(?:let\s+)?u\s*=\s*(.+?)\s*(?:,|and)\s*v\s*=\s*(.+)$/i.exec(PP.clean(t)); return !!m && [0.4, 1.7, -2.2].every(x => near(evAt(m[1], x) * evAt(m[2], x), f(x))); },
     4: t => { const s = side(t); return [0.4, 1.7, -2.2].every(x => near(evAt(s, x), d(x))); },
-    8: t => { const m = /^(?:dy\/dx|y′|y')\s*=\s*(.+)$/.exec(PP.clean(t)); return !!m && near(evAt(m[1].replace(/\bx\b/g, 'x'), -1), -18) && false || (!!m && (() => { const e = ast(m[1]); if (!e || e.t === 'equation') return false; try { return near(EX.evaluate(e, {}), -18); } catch { return false; } })()); },
+    8: t => { const m = /^(?:dy\/dx|y′|y')\s*=\s*(.+)$/.exec(PP.clean(t)); return !!m && near(evAt(m[1], -1), -18) && false || (!!m && (() => { const e = ast(m[1]); if (!e || e.t === 'equation') return false; try { return near(EX.evaluate(e, {}), -18); } catch { return false; } })()); },
     11: t => { const m = /^Gradient\s*=\s*(.+)$/.exec(PP.clean(t)); return !!m && near(evAt(m[1], 0), -18); }
   };
   let scanned = 0, accepted_ = 0, falseAccepts = [];
