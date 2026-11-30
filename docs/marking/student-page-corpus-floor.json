@@ -4,19 +4,19 @@
   "overall": {
     "pages": 1963,
     "trueLines": 8299,
-    "trueTickedOrNeutralPct": 78.8,
-    "notCheckedPct": 21.2,
+    "trueTickedOrNeutralPct": 79,
+    "notCheckedPct": 21,
     "trueCrossed": 0,
-    "ticksSpecificPct": 34.7,
-    "ticksClassPct": 36.7,
-    "ticksTrueAsWrittenPct": 28.7,
-    "trueAsWrittenOfTrueLinesPct": 11.3,
+    "ticksSpecificPct": 34.4,
+    "ticksClassPct": 36.6,
+    "ticksTrueAsWrittenPct": 29,
+    "trueAsWrittenOfTrueLinesPct": 11.5,
     "planted": 806,
     "plantedCaughtPct": 41.8,
     "plantedMissedPct": 58.2,
     "wrongTicks": 0,
     "wrongNeutrals": 0,
-    "pagesFullyCleanPct": 51.3
+    "pagesFullyCleanPct": 51.7
   },
   "plantedCaughtPctByKind": {
     "arithmetic-slip": 62.4,

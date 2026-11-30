@@ -218,7 +218,8 @@ export function mathsRuns(raw) {
     const joined = cur.length && (cur[cur.length - 1] === '-' || opOnly || /^[=<>^+*/≤≥_]/.test(t) || /[=<>^+*/≤≥_]$/.test(cur[cur.length - 1]) || (mathy(t) && mathy(cur[cur.length - 1])) || /^[-]/.test(t) && !/^-\s*$/.test(t) && mathy(cur[cur.length - 1]));
     if (cur.length && !joined) flush();
     // a spaced minus between two short operands (`a - b`, `x - 3`) is maths, not a dash: the operand before it starts the run, so a changed sign is a changed run
-    if (!cur.length && /^[-−]$/.test(t) && i > 0 && i + 1 < toks.length && /^[a-z0-9(]{1,3}$/.test(toks[i - 1]) && /^[a-z0-9(]{1,3}[).,;:]*$/.test(toks[i + 1])) cur.push(toks[i - 1], '-');
+    // an operator that starts a run takes the short operand before it (`y = ...`, `a - b`): a label or the left side of a spaced minus is part of the maths, so changing it changes the run
+    if (!cur.length && opOnly && i > 0 && /^[a-z0-9(]{1,3}$/.test(toks[i - 1]) && (!/^[-−]$/.test(t) || (i + 1 < toks.length && /^[a-z0-9(]{1,3}[).,;:]*$/.test(toks[i + 1])))) cur.push(toks[i - 1], t);
     else if (opOnly || mathy(t) || cur.length) cur.push(t);
     if (!(opOnly || mathy(t) || cur.length)) continue;
   }

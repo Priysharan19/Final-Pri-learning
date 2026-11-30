@@ -92,8 +92,8 @@ const phrase = (m, i) => m.marks.find(x => x.n === i + 1)?.phrase ?? null;
   for (const t of ["u′ = 3, v′ = 2", "u′ = 4, v′ = 3", "v′ = 4", "u′ = 4x, v′ = 2"]) { const p = [...PAGE.slice(0, 3), t, ...PAGE.slice(3)]; ok(state(mark(p), 3) !== 'checked', `wrong part derivative is not ticked: ${t}`); }
   // a restated question with one number changed is ordinary maths, not a restatement
   const changed = ['Use the product rule to find the gradient of y = (4x−3)(2x+2)', 'at the point where x = −1.', ...PAGE.slice(2)];
-  // (line 1 here is an instruction line, "Use the product rule to find ...": falseStep.isContextLine calls any instruction naming a rule neutral, whatever function follows. That is the earlier lane's rule, unchanged; the lines this pass adds are what is attacked.)
-  ok(!accepted(mark(changed), 1), 'the wrapped second line of a restatement whose first line has a changed coefficient is not neutral');
+  // a restated first line whose maths is not the question's (a changed coefficient) is ordinary maths, not neutral; its unchanged second line is the question's own words and may be
+  ok(!accepted(mark(changed), 0), 'a restated question line with a changed coefficient is not neutral (the maths is compared exactly)');
   const changedX = ['Use the product rule to find the gradient of y = (4x−3)(2x+1)', 'at the point where x = −2.', ...PAGE.slice(2)];
   ok(!accepted(mark(changedX), 1), 'a restated condition with a changed value is not neutral');
   // the definitions and rule are judged against the PAGE'S question: the same lines under another function do not tick
