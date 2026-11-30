@@ -177,7 +177,7 @@ const ids = Object.keys(PAGES);
   ok(inOrder.reordered === false && inOrder.lines === PAGES['real-key6-two-column-in-order'].reading.lines, 'the earlier read of the same page, columns already one after the other, is untouched');
   // every stored page: only the three whose columns the reader interleaved move
   const moved = ids.filter(id => restoreReadingOrder(PAGES[id].reading.lines).reordered);
-  same(moved.sort(), ['real-key6-two-column-interleaved', 'synth3', 'synth8-arithmetic-slip'].sort(), 'of the stored pages exactly the interleaved two-column ones whose rows do not align move (synth1\'s rows align pairwise, so it is left as the reader gave it)');
+  same(moved.sort(), ['real-key6-two-column-interleaved', 'synth8-arithmetic-slip'].sort(), 'of the stored pages exactly the interleaved two-column ones whose rows do not align move (synth1 and synth3 have rows that align to within half a line, so they are left as the reader gave them)');
   for (const id of ids.filter(i => !moved.includes(i))) ok(restoreReadingOrder(PAGES[id].reading.lines).lines === PAGES[id].reading.lines, `${id}: returned as it came`);
   // adversaries
   const L = (text, x, y, w, h = 0.04) => ({ text, box: { x, y, w, h } });
@@ -197,6 +197,9 @@ const ids = Object.keys(PAGES);
   const rowTable = [];
   for (let i = 1; i <= 4; i++) { rowTable.push(L(`x = ${i}`, 0.2, 0.1 + i * 0.1, 0.15)); rowTable.push(L(`y = ${i * 2 + 1}`, 0.6, 0.1 + i * 0.1, 0.15)); }
   ok(restoreReadingOrder(rowTable).lines === rowTable, 'a row-wise table (x = 1 | y = 3 ...) read row by row stays as the reader gave it');
+  const jitter = [];
+  for (let i = 1; i <= 4; i++) { jitter.push(L(`x = ${i}`, 0.2, 0.1 + i * 0.1, 0.15)); jitter.push(L(`y = ${i * 2 + 1}`, 0.6, 0.1 + i * 0.1 + (i % 2 ? 0.012 : -0.012), 0.15)); }
+  ok(restoreReadingOrder(jitter).lines === jitter, 'a hand-drawn row table whose right-hand lines jitter by 0.012 of the page (a third of a line) is left alone');
   const threeCol = [];
   for (let i = 1; i <= 4; i++) { threeCol.push(L(`a${i}`, 0.1, 0.1 + i * 0.1, 0.15)); threeCol.push(L(`b${i}`, 0.4, 0.1 + i * 0.1, 0.15)); threeCol.push(L(`c${i}`, 0.7, 0.1 + i * 0.1, 0.15)); }
   ok(restoreReadingOrder(threeCol).lines === threeCol, 'a three-column table is not two columns: untouched');
@@ -332,7 +335,8 @@ const ids = Object.keys(PAGES);
     'equivalent-expressions': 'Equivalent expressions', 'definite-integral-evaluated': 'Correct evaluation of the integral', 'several-claims': 'Every statement on this line is correct',
     'given-data': 'Given in the question', 'method-stated': 'Method stated', 'formula-value': 'Value of the formula', defines: 'Defines a letter', 'method-claim': 'Stated in the question', 'condition-value': 'Condition from the question',
     model: 'Correct model', 'substitution-formula': 'Correct substitution', 'conclusion-sentence': 'Correct conclusion', 'function-value': 'Correct function value', 'equation-solved': 'Correct solution of the equation',
-    'condition-stated': 'Condition stated', 'derivative-of-function': 'Correct derivative', 'conclusion-extremum': 'Correct maximum or minimum', 'check-values-list': 'Values to check listed', 'figure-label': 'Label on the sketch', 'point-on-curve': 'Point on the curve'
+    'condition-stated': 'Condition stated', 'derivative-of-function': 'Correct derivative', 'conclusion-extremum': 'Correct maximum or minimum', 'check-values-list': 'Values to check listed', 'figure-label': 'Label on the sketch', 'point-on-curve': 'Point on the curve',
+    'exact-value': 'Correct exact value', 'binomial-coefficient': 'Correct binomial coefficient', 'triangle-value': 'Correct value for the triangle', 'solutions-in-interval': 'All the solutions in the interval'
   };
   const classes = DF.CLASSES;
   ok(classes.length === Object.keys(WANT).length - 1 && classes.every(c => c in WANT), `every engine class has a phrase in the table (${classes.length} classes)`);

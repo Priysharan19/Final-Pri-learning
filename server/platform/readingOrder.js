@@ -30,7 +30,7 @@ const GAP = 0.03;           // the left column's lines stop this far short of th
 const MIN_GUTTER = 0.3;     // a right column starts right of 30 % of the page
 const CLUSTER = 0.04;       // left edges closer than this are one column
 const TABLE_SHARE = 0.6;    // this share of left lines with a right line on the same baseline: a table
-const BASELINE = 0.25;      // same baseline: centres within this fraction of the shorter box's height
+const BASELINE = 0.5;       // same baseline: centres within half the shorter box's height (a hand-drawn table jitters by a fraction of a line)
 
 const num = v => (typeof v === 'number' && Number.isFinite(v) ? v : null);
 function boxOf(line) {
