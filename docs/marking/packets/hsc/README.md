@@ -2,7 +2,7 @@
 
 > **Not yet reviewed by a human examiner.** This packet is a review request generated from the code. Nothing in it is academically approved, and no examiner has seen or signed it.
 
-Tracking: G6 (HSC counterpart of #499). Dossier: [`docs/marking/hsc-examiner-certification-dossier.md`](../../hsc-examiner-certification-dossier.md). Dossier digest: `9185d23d4b21b6df66130593b6e64ba8e07b38d961a9fdda2ceb95fd96488350`.
+Tracking: G6 (HSC counterpart of #499). Dossier: [`docs/marking/hsc-examiner-certification-dossier.md`](../../hsc-examiner-certification-dossier.md). Dossier digest: `b6e2b411c97e975a8d0fa0dbea0d03cd4cfa9cbf374c08eb0f7193f5a8380714`.
 
 ## Cover letter
 

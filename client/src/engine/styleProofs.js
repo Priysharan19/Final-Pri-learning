@@ -20,7 +20,7 @@
 // a derivative of the wrong part, a changed coefficient or a value the prompt does not state is never ticked or neutralised. Binding to the prompt is exact: a
 // number that merely appears in it proves nothing. A box, a label or a prefix never makes a line true. Pure, deterministic, answer-blind (the prompt only).
 // ─────────────────────────────────────────────────────────────────────────────
-import { evaluate, variablesOf } from './expr.js';
+import { evaluate, variablesOf, ambiguousForms } from './expr.js';
 import { differentiateAst } from './reason-v2.js';
 import { clean, lead, astOf, worldOf, fitPoly, restatedQuestion } from './pageProofs.js';
 import { printPlain, printTex, printCanon, findSubstitution } from './stepExplain.js';
@@ -258,6 +258,8 @@ export function styleProofs(q, lines, limit, open) {
     if (!candidate(i)) { if (!isCont) st.head = false; continue; }
     let res = null, defsTried = null;
     const falsity = () => {
+      // a line with two readings (`e^-3x`: e^(-3x) or e^-3 times x) is never crossed from one of them
+      if (ambiguousForms(text).length) return null;
       const wrong = (note, corrected) => cross(l, note, corrected);
       const sample = f => { for (const x of SAMPLES) { const r = f(x); if (r) return { x, ...r }; } return null; };
       const at = x => num(x);
