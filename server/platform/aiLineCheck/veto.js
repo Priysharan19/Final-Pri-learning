@@ -164,9 +164,77 @@ export function engineCheckLine(text, { above = [], prompt = '' } = {}) {
   });
 }
 
+/** F(arg) for a function the question defines ("P(x) = ...", "f(x) = ..."): replaced by its right-hand side with the argument put in. */
+export function expandDefined(text, defs) {
+  let t = String(text);
+  for (let pass = 0; pass < 3; pass++) {
+    let changed = false;
+    t = t.replace(/(?<![A-Za-z])([A-Za-z])\s*\(([^()]*(?:\([^()]*\)[^()]*)*)\)/g, (all, name, arg) => {
+      const d = defs[name];
+      if (!d || !d.variable || arg.includes(',') ) return all;
+      changed = true;
+      return `(${d.rhs.replace(new RegExp(`(?<![A-Za-z])${d.variable}(?![A-Za-z])`, 'g'), `(${arg})`)})`;
+    });
+    if (!changed) break;
+  }
+  return t;
+}
+
+/**
+ * An equation step. "5x - 4 = x" then "4x = 4": the same equation (the difference of the sides is a constant multiple of the one above at every point
+ * tried). Then "x = 1": a value that satisfies the equation above. Only for a line of exactly two sides in the same one letter. null when it is not one.
+ */
+function equationStep(text, s, above) {
+  if (s.leading || s.sides.length !== 2) return null;
+  const [l, r] = s.sides.map(exprOf);
+  if (!l || !r) return null;
+  const letters = [...new Set([...l.vars, ...r.vars])];
+  if (letters.length !== 1) return null;
+  const v = letters[0];
+  let prev = null;
+  for (let i = above.length - 1; i >= 0 && !prev; i--) {
+    const t = sidesOf(above[i]);
+    if (!t || t.leading || t.sides.length !== 2) continue;
+    const a = exprOf(t.sides[0]), b = exprOf(t.sides[1]);
+    if (!a || !b) return null;
+    const lt = [...new Set([...a.vars, ...b.vars])];
+    if (lt.length === 1 && lt[0] === v) prev = [a, b];
+    else return null;
+  }
+  if (!prev) return null;
+  const diff = (p, q, x) => { const a = valueAt(p, { [v]: x }), b = valueAt(q, { [v]: x }); return a === null || b === null ? null : a - b; };
+  // x = c, c satisfying the equation above
+  if (r.vars.length === 0 && /^[A-Za-z]$/.test(tidy(s.sides[0]))) {
+    const c = valueAt(r, {});
+    const d0 = c === null ? null : diff(prev[0], prev[1], c);
+    if (d0 !== null && Math.abs(d0) <= 1e-9 * Math.max(1, Math.abs(c))) return { proved: { kind: 'satisfies-equation', short: 'Satisfies the equation above', sentence: `${v} = ${numberText(c)} satisfies the equation above.` } };
+    return null;
+  }
+  let ratio = null, n = 0;
+  for (const x of POINTS) {
+    const f1 = diff(prev[0], prev[1], x), f2 = diff(l, r, x);
+    if (f1 === null || f2 === null) continue;
+    if (Math.abs(f2) < 1e-9) { if (Math.abs(f1) < 1e-9) { n++; continue; } return null; }
+    const k = f1 / f2;
+    if (ratio === null) ratio = k; else if (Math.abs(k - ratio) > 1e-7 * Math.max(1, Math.abs(ratio))) return null;
+    n++;
+  }
+  return n >= 4 && ratio !== null && Math.abs(ratio) > 1e-9 ? { proved: { kind: 'same-equation', short: 'Same equation as above', sentence: 'This is the equation above, rearranged.' } } : null;
+}
+
 function engineCheckInner(text, { above, prompt }) {
+  const defs = promptDefinitions(prompt);
+  const hasDefs = Object.values(defs).some(d => d.variable);
+  if (hasDefs) { text = expandDefined(text, defs); above = above.map(l => expandDefined(l, defs)); }
   const s = sidesOf(text);
   if (!s) return UNKNOWN;
+  if (Object.keys(defs).length) {
+    const st = statementCheck(tidy(text), defs);
+    if (st === 'proved') return { proved: { kind: 'definition', short: 'Agrees with the question', sentence: 'This agrees with the function the question gives.' } };
+    if (st === 'refuted') return { refuted: { why: 'it disagrees with the function the question gives' } };
+  }
+  const eq = equationStep(text, s, above);
+  if (eq) return eq;
   const env = { ...promptBindings(prompt) };
   for (const line of above) { const b = bindingOf(line); if (b) env[b.name] = b.value; }
   // the chain: [the line above's last side when this line continues it] + this line's sides; a label before the first "=" is notation, not a side
@@ -174,6 +242,8 @@ function engineCheckInner(text, { above, prompt }) {
   let chain = [];
   const labelled = !s.leading && sides.length >= 2 && isLabelSide(sides[0]);
   if (labelled) sides = sides.slice(1);
+  // "r = 8 - 2 - 1 = 5": a lone letter before the chain names the value; the equalities after it are what is checked
+  if (!labelled && !s.leading && sides.length >= 3 && /^[A-Za-z][\u2032']?$/.test(tidy(sides[0]))) sides = sides.slice(1);
   // a reading that could be taken two ways (sin 2x, e^2x, 1/2x) is not judged either way; the label itself is notation and is not read
   if (readingIsAmbiguous(sides.join(' = '))) return UNKNOWN;
   const prev = lastSideAbove(above, labelled ? labelKey(s.sides[0]) : null);
@@ -233,5 +303,55 @@ export function correctionHolds(text, corrected, { above = [], prompt = '' } = {
       if (!left) return null;
       return comparePair(left, fixed, env).r === 'equal' ? tidy(corrected) : null;
     } catch { return null; }
+  });
+}
+
+// ── statements inside a sentence (the page note) ─────────────────────────────
+// A sentence of the note may state maths ("y = 8x^2 - 2x - 3", "dy/dx = 16x - 2"). The engine checks such a statement against the question's own definition
+// ("y = (4x - 3)(2x + 1)"): equal at many points, or the derivative of it. Proved: its numbers may stand. Refuted: the sentence is dropped.
+
+/** `{ y: '(4x - 3)(2x + 1)' }`: the single-letter definitions the question states in its own maths spans. */
+export function promptDefinitions(prompt) {
+  const defs = {};
+  for (const m of String(prompt ?? '').matchAll(/\$+([^$]+)\$+/g)) {
+    let plain = '';
+    try { plain = tidy(texToPlainLite(m[1])); } catch { plain = ''; }
+    const d = /^([A-Za-z])\s*(?:\(\s*([a-z])\s*\))?\s*=\s*([^=<>]+)$/.exec(plain);
+    if (d && !defs[d[1]]) defs[d[1]] = { rhs: d[3].trim(), variable: d[2] || null };
+  }
+  return defs;
+}
+const texToPlainLite = tex => String(tex).replace(/\\left|\\right/g, '').replace(/\\cdot|\\times/g, '*').replace(/\\dfrac|\\frac/g, '').replace(/\\([a-zA-Z]+)/g, '$1').replace(/\{([^{}]*)\}/g, '($1)').replace(/\s+/g, ' ');
+
+const dAt = (e, v, x) => { const h = 1e-5; const a = valueAt(e, { [v]: x + h }), b = valueAt(e, { [v]: x - h }); return a === null || b === null ? null : (a - b) / (2 * h); };
+
+/** 'proved' | 'refuted' | 'unknown' for one statement "L = R" against the question's definitions. */
+export function statementCheck(text, defs) {
+  return withEvaluationBudget(BUDGET, () => {
+    try {
+      const t = tidy(text);
+      const parts = t.split('=').map(x => x.trim());
+      if (parts.length < 2 || parts.some(x => !x)) return 'unknown';
+      const lhs = parts[0], rhs = parts[parts.length - 1];
+      const R = exprOf(rhs);
+      if (!R) return 'unknown';
+      let L = null, derivOf = null, v = null;
+      let m;
+      if ((m = /^([a-z])$/.exec(lhs)) && defs[m[1]]) { L = exprOf(defs[m[1]].rhs); v = defs[m[1]].variable || [...(L?.vars || [])][0]; }
+      else if ((m = /^d([a-z])\/d([a-z])$/.exec(lhs.replace(/\s+/g, ''))) && defs[m[1]]) { derivOf = exprOf(defs[m[1]].rhs); v = m[2]; }
+      else if ((m = /^([A-Za-z])['′]\(\s*([a-z])\s*\)$/.exec(lhs)) && defs[m[1]]) { derivOf = exprOf(defs[m[1]].rhs); v = m[2]; }
+      else if ((m = /^([a-z])['′]$/.exec(lhs)) && defs[m[1]]) { derivOf = exprOf(defs[m[1]].rhs); v = defs[m[1]].variable || [...(derivOf?.vars || [])][0]; }
+      if (!L && !derivOf) return 'unknown';
+      if (!v || R.vars.length !== 1 || R.vars[0] !== v) return 'unknown';
+      let agreed = 0;
+      for (const x of POINTS) {
+        const a = derivOf ? dAt(derivOf, v, x) : valueAt(L, { [v]: x });
+        const b = valueAt(R, { [v]: x });
+        if (a === null || b === null) continue;
+        if (Math.abs(a - b) > 1e-4 * Math.max(1, Math.abs(a), Math.abs(b))) return 'refuted';
+        agreed++;
+      }
+      return agreed >= 3 ? 'proved' : 'unknown';
+    } catch { return 'unknown'; }
   });
 }

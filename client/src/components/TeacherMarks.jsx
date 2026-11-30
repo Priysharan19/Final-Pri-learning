@@ -105,7 +105,7 @@ export function TeacherSheet({ kind, view, page, marks, selected, pick, onKey, m
   // eslint-disable-next-line react-hooks/exhaustive-deps
   [marks, page, words, dim.w, dim.h, tick]);
   const at = n => placements.find(p => p.n === n);
-  const gutterWords = needWide ? marks.filter(m => at(m.n)?.word === 'gutter' && important.has(m.n)).map(m => ({ id: `p${m.n}`, n: m.n, kind: m.kind, text: m.phrase, y: at(m.n).y })) : [];
+  const gutterWords = needWide ? marks.filter(m => at(m.n)?.word === 'gutter' && important.has(m.n)).map(m => ({ id: `p${m.n}`, n: m.n, kind: m.kind, ai: !!m.sayAi, text: m.phrase, y: at(m.n).y })) : [];
   const colW = GUTTER_WIDE - 100;
   const items = gutterWords.map(p => ({ id: p.id, y: p.y / dim.h, h: textHeight(p.text.length + 2, colW, 14, 1.15, 5) }));
   const tops = alignCards(items, dim.h, { gap: 4 }).map((t, i) => Math.max(0, Math.min(t.top, dim.h - items[i].h)));
@@ -129,7 +129,7 @@ export function TeacherSheet({ kind, view, page, marks, selected, pick, onKey, m
                 style={{ left: `${(p.leader.x0 / dim.w) * 100}%`, top: `${(p.leader.y / dim.h) * 100}%`, width: `${((p.leader.x1 - p.leader.x0) / dim.w) * 100}%` }} />
             ) : null; })}
             {marks.map(m => { const p = at(m.n); return p && p.word && p.word !== 'gutter' ? (
-              <span key={`w${m.n}`} className={`mp-t-say is-${m.kind}`} data-mp-say={m.n} data-mp-say-plain={p.word.text} aria-hidden="true"
+              <span key={`w${m.n}`} className={`mp-t-say is-${m.kind}${m.sayAi ? ' is-aiwords' : ''}`} data-mp-say={m.n} data-mp-say-plain={p.word.text} aria-hidden="true"
                 style={{ left: `${(p.word.x0 / dim.w) * 100}%`, top: `${(p.word.y / dim.h) * 100}%`, fontSize: `${p.word.font}px`, ...(p.word.wrap ? { width: `${((p.word.x1 - p.word.x0) / dim.w) * 100}%`, whiteSpace: 'normal', lineHeight: 1.05 } : {}) }}><Say mark={m} prose={prose} /></span>
             ) : null; })}
             <div className="mp-markers mp-t-markers" ref={markersRef} role="group" aria-label={TEXT.marksOnPage} onKeyDown={e => { if (e.key === 'Escape' && open) { e.stopPropagation(); setOpen(null); } else onKey(e); }}>
@@ -178,7 +178,7 @@ export function TeacherSheet({ kind, view, page, marks, selected, pick, onKey, m
               role="img" aria-label={markBoxLabel(m)} style={{ top: markTops[i].top }}>{m.paid.text}</span>
           ))}
           {gutterWords.map((p, i) => (
-            <button key={p.id} type="button" tabIndex={-1} aria-hidden="true" className={`mp-t-words is-${p.kind}`} data-mp-words={p.n} data-mp-say-plain={p.text}
+            <button key={p.id} type="button" tabIndex={-1} aria-hidden="true" className={`mp-t-words is-${p.kind}${p.ai ? ' is-aiwords' : ''}`} data-mp-words={p.n} data-mp-say-plain={p.text}
               style={{ top: tops[i], maxHeight: items[i].h }} onClick={() => pick(p.n, true)}>
               <Say mark={marks.find(x => x.n === p.n)} prose={prose} />
             </button>
@@ -228,7 +228,7 @@ export function MarkList({ prose = null, page, marks, lineOpen, toggleLine, read
           <li key={l.n} data-mp-list-n={l.n}>
             <span className="n">{l.n}</span>
             <span className={`is-${m.kind}`}>
-              <button type="button" className="mp-link" data-mp-plain={w.head} onClick={() => pick(l.n, true)}>{m.kind === 'right' ? <Say mark={m} prose={prose} /> : w.head}</button>
+              <button type="button" className={`mp-link${m.sayAi ? ' is-aiwords' : ''}`} data-mp-plain={w.head} onClick={() => pick(l.n, true)}>{m.kind === 'right' && !m.sayAi ? <Say mark={m} prose={prose} /> : w.head}</button>
               {w.tail ? <span className="hand"> {w.tail}</span> : null}
               {w.corrected ? <span> {w.corrected}</span> : null}
               {w.aiExplain ? <span className="mp-t-aiw" data-mp-ai-explain> {w.aiExplain}</span> : null}

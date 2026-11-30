@@ -26,7 +26,7 @@ import { publicDescription } from '../lineInterpreter/givens.js';
 import { ruleInterpretation } from '../lineInterpreter/rules.js';
 import { verifyLines } from '../lineInterpreter/verifier.js';
 import { parseFull, MAX_LINES } from './schema.js';
-import { cleanNote, cleanMarkJustification, explainEngineLines, verifiedFixSteps, engineFact, LABEL } from './feedback.js';
+import { cleanNote, cleanMarkJustification, markJustificationOf, explainEngineLines, verifiedFixSteps, engineFact, LABEL } from './feedback.js';
 import { buildRequest, LAYER_VERSION } from './request.js';
 import { commentFor } from './sanitise.js';
 import { engineCheckLine, endValueOf, correctionHolds } from './veto.js';
@@ -280,7 +280,7 @@ export async function runAiLineCheck({ question, questionId = null, working, rep
   const explained = explainEngineLines({ parsed: full.lines, indices: explain, lines, report, prompt, reference });
   const doubtLines = items.filter(x => x.kind === 'ai-doubt').map(x => x.index + 1);
   const note = cleanNote({ note: full.note, lines, report, prompt, reference, marks, firstBreakLine: breakAt >= 0 ? breakAt + 1 : null, doubtLines });
-  const justification = cleanMarkJustification({ items: full.markJustification, rows: marks?.rows, lines, report, prompt, reference, marks });
+  const justification = markJustificationOf({ aiKept: cleanMarkJustification({ items: full.markJustification, rows: marks?.rows, lines, report, prompt, reference, marks }), rows: marks?.rows, marks });
   const wrong = answer && answer.correct === false && breakAt >= 0;
   const fix = wrong ? verifiedFixSteps({ steps: full.fixSteps, lines, wrongIndex: breakAt, prompt, key: answer?.key ?? null }) : null;
   const feedback = { label: LABEL, note, markJustification: justification, fixSteps: fix, fixFallback: !!wrong && !fix, marksBasis: marks ? { awarded: marks.awarded, possible: marks.possible } : null };

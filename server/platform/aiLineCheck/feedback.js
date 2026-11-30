@@ -14,7 +14,7 @@
 // Nothing here sets or reads a mark except to COMPARE a sentence with the engine's own award.
 // ─────────────────────────────────────────────────────────────────────────────
 import { sanitiseComment } from './sanitise.js';
-import { engineCheckLine, endValueOf } from './veto.js';
+import { engineCheckLine, endValueOf, promptDefinitions, statementCheck } from './veto.js';
 import { MAX_SENTENCE_CHARS } from './schema.js';
 
 export const LABEL = 'Feedback written by AI. Marks are set by Pri’s engine.';
@@ -62,12 +62,39 @@ const pageContext = ({ lines, report, prompt, reference, marks }) => ({
   extra: `${(report?.lines || []).map(engineTextOf).join(' ')} ${marks ? `${marks.awarded} ${marks.possible}` : ''}`
 });
 
+// What the note may not say: praise, hedges, "the student", headings as a nit, anything about marks (the mark-justification section is where marks are said).
+const NOTE_BANNED = /\b(?:the student|perhaps|possibly|seems?|appears? to|might|may have|arguably|it is possible|great|well done|excellent|good job|nice|fine|headings?|omitted?|marks?)\b/i;
+const STATEMENT = /[A-Za-z0-9′'()\[\]^²³+\-−*/×. ]+(?:=[A-Za-z0-9′'()\[\]^²³+\-−*/×. ]+)+/g;
+/** The equalities a sentence states: the last token before each "=" and the run of maths tokens after it ("so dy/dx = 16x - 2 in one line" gives "dy/dx = 16x - 2"). */
+function statementsIn(sentence) {
+  const out = [];
+  for (const m of sentence.matchAll(STATEMENT)) {
+    const parts = m[0].split('=');
+    const left = parts[0].trim().split(/\s+/).pop();
+    const mid = parts.slice(1, -1).map(x => x.trim());
+    const toks = parts[parts.length - 1].trim().split(/\s+/);
+    const keep = [];
+    for (const t of toks) { if (/^[A-Za-z]{2,}$/.test(t) && !/^(?:sin|cos|tan|ln|log|exp|sqrt|pi)$/.test(t)) break; keep.push(t); }
+    if (left && keep.length) out.push([left, ...mid, keep.join(' ').replace(/[.,;]+$/, '')].join(' = '));
+  }
+  return out;
+}
+
 /** The Examiner's note: the sentences that pass, at most six, or null. `firstBreakLine` is 1-based or null (the engine's first cross). */
 export function cleanNote({ note, lines, report, prompt, reference, marks, firstBreakLine, doubtLines = [] }) {
   const ctx = pageContext({ lines, report, prompt, reference, marks });
+  const defs = promptDefinitions(prompt);
   const kept = [];
   for (const s of sentencesOf(note)) {
-    const clean = sanitiseComment(s, ctx, { allowAdvice: true, maxChars: MAX_SENTENCE_CHARS });
+    if (NOTE_BANNED.test(s)) continue;
+    // maths the sentence states is checked by the engine against the question's own definition: refuted drops the sentence, proved lets its numbers stand
+    let refuted = false, proved = '';
+    for (const st of statementsIn(s)) {
+      const verdict = statementCheck(st, defs);
+      if (verdict === 'refuted') refuted = true; else if (verdict === 'proved') proved += ` ${st}`;
+    }
+    if (refuted) continue;
+    const clean = sanitiseComment(s, proved ? { ...ctx, extra: `${ctx.extra}${proved}` } : ctx, { allowAdvice: true, maxChars: MAX_SENTENCE_CHARS });
     if (!clean || WHOLE_PAGE_CLAIM.test(clean)) continue;
     // line numbers it names must be real lines; the one it calls an error must be the engine's first cross
     const named = [...clean.matchAll(/\bline\s+(\d+)/gi)].map(m => Number(m[1]));
@@ -80,6 +107,31 @@ export function cleanNote({ note, lines, report, prompt, reference, marks, first
     if (kept.length === 6) break;
   }
   return kept.length ? kept.join(' ') : null;
+}
+
+/**
+ * The mark justification, never empty when marks were awarded or lost. Each criterion gets the model's sentence when it passed the guard, else a
+ * sentence built HERE from the engine's award data alone ("1 mark: <the criterion>. <the engine's reason>"). With no criteria (a question marked on its
+ * final answer) the totals are said. Returns [{ criterion, sentence, source: 'ai' | 'engine' }].
+ */
+export function markJustificationOf({ aiKept, rows, marks }) {
+  const plain = t => String(t ?? '').replace(/\$/g, '').replace(/\s+/g, ' ').replace(/[.\s]+$/, '').trim();
+  const s = n => (n === 1 ? '' : 's');
+  if (Array.isArray(rows) && rows.length) {
+    const byCriterion = new Map(aiKept.map(x => [x.criterion, x.sentence]));
+    return rows.map((r, i) => {
+      const ai = byCriterion.get(i);
+      if (ai) return { criterion: i, sentence: ai, source: 'ai' };
+      const at = Array.isArray(r.lines) && r.lines.length ? ` (line${r.lines.length > 1 ? 's' : ''} ${r.lines.join(' and ')})` : '';
+      const what = plain(r.text);
+      const why = r.reason ? ` ${plain(r.reason)}.` : '';
+      return { criterion: i, sentence: r.awarded ? `${r.marks} mark${s(r.marks)}: ${what}${at}.${why}` : `0 of ${r.marks} mark${s(r.marks)}: ${what}.${why || ' Not earned.'}`, source: 'engine' };
+    });
+  }
+  if (marks && Number.isFinite(marks.awarded) && marks.possible > 0) {
+    return [{ criterion: 0, sentence: marks.awarded >= marks.possible ? `${marks.awarded} of ${marks.possible} mark${s(marks.possible)}: the final answer is correct.` : marks.awarded > 0 ? `${marks.awarded} of ${marks.possible} marks: the final answer is not correct, so only part of the working was credited.` : `0 of ${marks.possible} mark${s(marks.possible)}: the final answer is not correct.`, source: 'engine' }];
+  }
+  return [];
 }
 
 const MARK_N = /(\d+(?:\.\d+)?)\s*(?:\/\s*(\d+(?:\.\d+)?)\s*)?marks?\b/gi;

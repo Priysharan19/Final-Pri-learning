@@ -188,3 +188,7 @@
 .mp-t-fix p { margin: var(--space-1) 0 0; font-size: 14px; }
 .mp-t-ailabel { margin: var(--space-4) 0 0; color: var(--mk-quiet); font-size: 12.5px; line-height: 1.45; }
 .mp-t-aiw { color: var(--mk-accent); }
+
+/* an accepted AI explanation written beside an engine tick: the tick stays green, the words are purple (AI-written) */
+.mp-t-say.is-aiwords, .mp-t-words.is-aiwords, .mp-t-list .is-aiwords { color: var(--mk-accent); }
+.mp-t-over .mp-t-say.is-aiwords { color: var(--pg-ai, #7654A5); }

@@ -27,7 +27,7 @@ import { sanitiseComment, commentFor, GENERIC } from '../platform/aiLineCheck/sa
 import { engineCheckLine, correctionHolds } from '../platform/aiLineCheck/veto.js';
 import { buildRequest, INSTRUCTIONS } from '../platform/aiLineCheck/request.js';
 import { reserveLineCheck } from '../platform/aiLineCheck/budget.js';
-import { cleanNote, cleanMarkJustification, explainEngineLines, verifiedFixSteps, LABEL } from '../platform/aiLineCheck/feedback.js';
+import { cleanNote, cleanMarkJustification, markJustificationOf, explainEngineLines, verifiedFixSteps, LABEL } from '../platform/aiLineCheck/feedback.js';
 import { parseFull } from '../platform/aiLineCheck/schema.js';
 
 let pass = 0; const failures = [];
@@ -376,6 +376,30 @@ clearCache();
   ok(cleanNote({ ...ctx, note: 'Line 40 shows the method.' }) === null, 'a line number that is not on the page is dropped');
   ok(cleanNote({ ...ctx, note: 'Great job! Excellent work!' }) === null && cleanNote({ ...ctx, note: '' }) === null, 'nothing left, no note');
   ok(cleanNote({ ...ctx, note: 'One. Two sentences here are about line 4. Three is about line 5. Four is line 6. Five is line 7. Six is line 8. Seven is line 9. Eight is line 10.' }).split(/(?<=\.)\s/).length <= 6, 'at most six sentences');
+
+  // the note's ban list and the engine-checked statements (1 December 2026)
+  const ban = t => cleanNote({ ...ctx, note: t });
+  ok(ban('Great method here.') === null && ban('The student set up the rule.') === null && ban('Perhaps check line 5.') === null && ban('Line 8 is a heading and could be omitted.') === null && ban('You earned the mark for line 5.') === null, 'praise, hedges, "the student", headings and marks are not allowed in the note');
+  ok(ban('You set up the product rule with u′ = 4 and v′ = 2 and simplified to 16x − 2 before substituting.') !== null, 'a specific second-person sentence about the method passes');
+  ok(ban('Expanding first gives y = 8x^2 - 2x - 3, so dy/dx = 16x - 2 in one line.') !== null, 'a true statement of the expanded function (checked by the engine against the question) passes though its numbers are not on the page');
+  ok(ban('Expanding first gives y = 8x^2 - 2x - 4, so dy/dx = 16x - 2 in one line.') === null, 'the same sentence with a wrong constant is refuted by the engine and dropped');
+  ok(ban('Differentiating y gives dy/dx = 16x - 5.') === null && ban('Differentiating y gives dy/dx = 16x - 2.') !== null, 'a derivative statement is checked against the question\'s function');
+  // the mark justification is never empty when marks were awarded or lost
+  const mjRows = [{ text: 'Step 2 of the worked solution (Product rule): y\' = 4(2x + 1) + 2(4x - 3)', marks: 1, awarded: true, lines: [], reason: 'The final answer is correct, so this criterion is met.' }, { text: 'Gives the final answer correctly.', marks: 1, awarded: false, lines: [], reason: '' }];
+  const tpl = markJustificationOf({ aiKept: [], rows: mjRows, marks: { awarded: 1, possible: 2 } });
+  ok(tpl.length === 2 && tpl[0].source === 'engine' && /^1 mark: Step 2 of the worked solution/.test(tpl[0].sentence) && /criterion is met\.$/.test(tpl[0].sentence) && /^0 of 1 mark: Gives the final answer correctly\. Not earned\.$/.test(tpl[1].sentence), 'with the model\'s wording refused, each criterion is said by a fixed template from the engine\'s award data');
+  ok(markJustificationOf({ aiKept: [{ criterion: 0, sentence: 'Line 5 earned this criterion.' }], rows: mjRows, marks: null })[0].source === 'ai', 'the model\'s sentence is used when it passed the guard');
+  ok(markJustificationOf({ aiKept: [], rows: null, marks: { awarded: 0, possible: 2 } })[0].sentence === '0 of 2 marks: the final answer is not correct.' && markJustificationOf({ aiKept: [], rows: null, marks: { awarded: 2, possible: 2 } })[0].sentence === '2 of 2 marks: the final answer is correct.' && markJustificationOf({ aiKept: [], rows: null, marks: null }).length === 0, 'without criteria the totals are said; without marks nothing is');
+  ok(r.feedback.markJustification.every(x => x.source === 'ai' || x.source === 'engine'), 'each mark sentence says whether it is the model\'s or the engine\'s');
+
+  // equation steps, functions the question defines, derivative statements (these let the engine verify "how to fix it" steps)
+  ok(engineCheckLine('4x = 4', { above: ['5x - 4 = x'], prompt: '' }).proved?.kind === 'same-equation' && engineCheckLine('4x = 5', { above: ['5x - 4 = x'], prompt: '' }).proved === undefined, 'an equation rearranged (same equation up to a constant multiple) is proved; a different one is not');
+  ok(engineCheckLine('x = 1', { above: ['4x = 4'], prompt: '' }).proved?.kind === 'satisfies-equation' && !engineCheckLine('x = 2', { above: ['4x = 4'], prompt: '' }).proved, 'x = c is proved only when c satisfies the equation above');
+  const FP = 'Find $P(3)$ where $P(x) = x^2 + 2x$.';
+  ok(engineCheckLine('P(3)=9+6=15', { above: [], prompt: FP }).proved && engineCheckLine('P(3)=9+6=16', { above: [], prompt: FP }).refuted, 'F(arg) for a function the question defines is evaluated: a true value is proved, a false one refuted');
+  const FH = 'A ball has height $h(t) = -t^2 + 2t$.';
+  ok(engineCheckLine("h'(t) = -2t + 2", { above: [], prompt: FH }).proved && engineCheckLine("h'(t) = -3t + 2", { above: [], prompt: FH }).refuted, 'a derivative statement is checked against the question\'s function');
+  ok(engineCheckLine('r = 8 - 2 - 1 = 5', { above: [], prompt: '' }).proved && engineCheckLine('r = 8 - 2 - 1 = 6', { above: [], prompt: '' }).refuted, 'a lone letter before a chain names the value; the equalities after it are what is checked');
 
   // the mark justification is held to the engine's award
   const mj = items => cleanMarkJustification({ items, rows, lines: PAGE, report: rep0, prompt: PROMPT, reference: '', marks }).map(x => x.criterion);

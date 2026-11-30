@@ -61,7 +61,7 @@ const ai = marks.filter(m => m.kind === 'ai'), doubt = marks.filter(m => m.kind 
 ok(ai.length === 3 && doubt.length === 1, 'one mark of its own kind per AI line');
 ok(ai.every(m => m.cls === null && m.paid === null && m.explain === null && m.reason === null), 'an AI mark has no engine class, no mark box, no engine explanation');
 ok(ai[0].phrase === 'Checked by AI: Restates where the gradient is wanted.' && ai[0].aiComment === 'Restates where the gradient is wanted.', 'the words beside the tick: the label and the comment');
-ok(aiPhrase(false, 'x'.repeat(60)) === 'Checked by AI' && aiPhrase(true, 'Short.') === 'AI doubt: Short.', 'a long comment leaves only the label beside the tick (the popover and the list carry it)');
+ok(aiPhrase(true, 'Short.') === 'AI doubt: Short.' && aiPhrase(false, '') === 'Checked by AI', 'a short comment stands whole beside the tick; none leaves the label');
 ok(ai.every(m => /^Line \d+: checked by AI, not verified by the engine\./.test(markLabel(m))) && /AI doubt, advisory only/.test(markLabel(doubt[0])), 'a screen reader hears that it is AI and not engine-verified');
 const pop = detailFor(ai[0]);
 ok(pop.title === `Line ${ai[0].n}: checked by AI` && pop.lines.some(l => l.some(x => x.v === TEXT.aiWhat)) && pop.mark === null, 'the popover says what AI-checked means and carries no mark');
@@ -74,7 +74,7 @@ ok(TEXT.aiWhat.includes('not verified by Pri') && TEXT.aiWhat.includes('never ch
 // the lower evaluation panel agrees
 const assess = buildAssessment({ page: on.page, table: null, attempt: 1 });
 ok(assess.aiChecked === 3 && assess.aiDoubt === 1 && /3 AI-checked/.test(assess.footer) && /1 AI doubt/.test(assess.footer), `the evaluation panel's footer agrees (${assess.footer})`);
-ok(assess.aiNote === `${TEXT.aiWhat} ${TEXT.aiMarks}` && buildAssessment({ page: off.page, table: null, attempt: 1 }).aiNote === null, 'the panel carries the explanation only when the page has AI lines');
+ok(assess.aiNote === `${TEXT.aiWhat} ${TEXT.aiPurple} ${TEXT.aiMarks}` && buildAssessment({ page: off.page, table: null, attempt: 1 }).aiNote === null, 'the panel carries the explanation only when the page has AI lines');
 ok(assess.mark && assess.mark.awarded === 1 && assess.mark.possible === 1, 'the mark is the server\'s receipt, untouched');
 
 // the layer changes no mark and no engine verdict
@@ -102,8 +102,11 @@ ok(!/[—–]/.test(jsx.split('\n').filter(l => /ai|doubt/i.test(l)).join('\n'))
   ok(m2.aiFeedback && m2.aiFeedback.note === FB.note && m2.aiFeedback.steps.length === 2 && p2.aiFeedback === m2.aiFeedback, 'the page model carries the guarded feedback');
   const marks2 = buildTeacherMarks({ page: p2 });
   const six = marks2.find(m => m.n === 6);
-  ok(six.kind === 'right' && six.aiExplain.startsWith('Expanded both brackets') && six.phrase === marks.find(m => m.n === 6).phrase, 'an engine tick keeps its engine phrase and class and gains the AI sentence');
-  ok(detailFor(six).lines.some(l => l.some(x => x.v.startsWith(`${TEXT.aiExplained} Expanded both brackets`))) && listWords(six).aiExplain.startsWith(TEXT.aiExplained), 'the popover and the list carry it, labelled "Explained by AI"');
+  ok(six.kind === 'right' && six.cls === marks.find(m => m.n === 6).cls && six.sayAi === true && six.phrase.startsWith('Expanded both brackets') && !/true as written/i.test(six.phrase), 'an engine tick with only a generic engine reason shows the accepted AI explanation on the page (never "True as written"), and keeps its engine class');
+  const ex1 = { ...six, sayAi: false, aiExplain: null };
+  ok(marks.find(m => m.n === 9).sayAi === false && marks.find(m => m.n === 9).explain, 'an engine fact that is specific stays the on-page reason');
+  ok(aiPhrase(false, 'x '.repeat(60)).endsWith('\u2026') && aiPhrase(false, 'x '.repeat(60)).length <= 'Checked by AI: '.length + 90 && aiPhrase(false, 'Short one.') === 'Checked by AI: Short one.', 'an AI comment longer than 90 characters is cut at a word with an ellipsis, shorter ones whole');
+  ok(detailFor(six).lines.some(l => l.some(x => x.v.startsWith(`${TEXT.aiExplained} Expanded both brackets`))) && !detailFor(six).lines.some(l => l.some(x => /true as written/i.test(x.v))) && listWords(six).head.startsWith('Expanded both brackets') && listWords(six).aiExplain === null, 'the popover carries it, labelled "Explained by AI", in place of the generic sentence; the list shows it once');
   const a2 = buildAssessment({ page: p2, table: null, attempt: 1 });
   ok(a2.feedback.note === FB.note && a2.feedback.label === TEXT.aiFeedbackLabel && a2.feedback.justification[0].n === 1 && a2.feedback.steps.length === 2 && !a2.feedback.fallback, 'the workspace gets the note, the justification and the steps, with the one label');
   ok(TEXT.aiFeedbackLabel === 'Feedback written by AI. Marks are set by Pri’s engine.' && TEXT.markJustification === 'Mark justification' && TEXT.howToFix === 'How to fix it', 'the headings and the label are the owner\'s words');

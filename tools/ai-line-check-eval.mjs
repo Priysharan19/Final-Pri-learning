@@ -122,7 +122,7 @@ function engineOf(q, answer, lines) {
   const r = MARKER_OPS.practice({ q, answer, working: lines.join('\n'), evidenceIfWrong: true, policy: { methodMarks: true } }, () => {});
   const ev = r?.evidence || {};
   const shown = ev.shownReport ? (ev.stepReport ? adoptProved(ev.stepReport, ev.shownReport) : ev.shownReport) : ev.stepReport || null;
-  return { correct: r?.result?.correct === true, invalid: r?.result?.invalid === true, report: shown, stepReport: ev.stepReport || null, marks: JSON.stringify(ev.partial ?? null) };
+  return { correct: r?.result?.correct === true, invalid: r?.result?.invalid === true, report: shown, stepReport: ev.stepReport || null, marks: JSON.stringify(ev.partial ?? null), result: r?.result, evidence: ev };
 }
 const sentenceOf = (q, key) => `Answer: ${key}\n${(Array.isArray(q.steps) ? q.steps : []).slice(0, 14).map(s => `${String(s?.h ?? '')}: ${String(s?.d ?? '')}`).join('\n')}`;
 
@@ -166,9 +166,11 @@ questions.length = Math.min(questions.length, NQ);
 
 // ── pages ────────────────────────────────────────────────────────────────────
 const pages = [];
+// The owner's product-rule question as the live site issues it: generator y12-diff, difficulty 2, seed 3173628 (found by scanning seeds), worth 2 marks.
+const PRODUCT_Q = markerView(G.generateQuestion('y12-diff', 2, 3173628));
 const PRODUCT = {
   id: 'owner:product-rule', kind: 'owner', label: 'the product-rule page', topic: 'Differentiation', key: '-18', wrongLines: [],
-  q: { id: 'owner-product-rule', answerType: 'numeric', answer: { value: -18 }, prompt: 'Use the product rule to find the gradient of $y = (4x - 3)(2x + 1)$ at the point where $x = -1$.', steps: [] },
+  q: PRODUCT_Q,
   lines: ['Use the product rule to find the gradient of y = (4x−3)(2x+1)', 'at the point where x = −1.', 'Let u = 4x − 3, v = 2x + 1', 'dy/dx = u′v + uv′', '= 4(2x+1) + (4x−3)(2)', '= 8x + 4 + 8x − 6', '= 16x − 2', 'At x = −1:', 'dy/dx = 16(−1) − 2', '= −16 − 2', '= −18', 'Gradient = −18']
 };
 pages.push({ ...PRODUCT, version: 'owner' });
@@ -258,43 +260,150 @@ if (RESCORE) {
   process.exit(0);
 }
 
-// ── the second evaluation: the whole structure on a small sample of pages ─────
-if (NOTE) {
-  const { parseFull } = await import('../server/platform/aiLineCheck/schema.js');
+
+const { schemePay } = await import('../server/platform/schemeAward.js');
+const { GENERIC_ID } = await import('../server/platform/genericSteps.js');
+const { marksPossibleFor, practiceMarksEarned } = await import('../server/platform/markerOps.js');
+const FINAL = { ...process.env, PRI_EDITION: 'prithagoras', PRI_METHOD_MARKS: 'on' };
+const pick = (xs, n) => { const step = Math.max(1, Math.floor(xs.length / Math.max(1, n))); return xs.filter((_, i) => i % step === 0).slice(0, n); };
+// the engine's award data for a page, computed as the submit route computes it (generated questions carry the generic step scheme, as on the live site)
+const awardFor = (pg, answerText) => {
+  const q = pg.q;
+  const stamped = pg.kind !== 'bank';
+  const qq = stamped ? { ...q, _methodScheme: GENERIC_ID } : q;
+  const e = engineOf(qq, answerText, pg.lines);
+  const possible = marksPossibleFor(qq);
+  const sch = stamped ? schemePay({ q: qq, report: e.evidence.stepReport || null, topic: e.evidence.topicTicks ?? null, correct: e.correct === true, marksPossible: possible, env: FINAL }) : null;
+  const counted = stamped ? { stepReport: e.evidence.stepReport || null, partial: sch?.paid && !e.correct ? sch.partial : null } : e.evidence;
+  const awarded = practiceMarksEarned(qq, e.result, counted, possible);
+  return { e, qq, marks: { awarded, possible, rows: sch?.paid ? sch.items.map(i => ({ key: i.key, text: String(i.text ?? ''), marks: Number(i.marks) || 0, awarded: i.awarded === true, verified: i.verified, basis: i.basis, lines: i.lines || [], reason: String(i.reason ?? '') })) : null } };
+};
+
+
+// ── a fixture for the marked-page gallery, from a stored REAL provider answer replayed through the layer's own code (no call) ──
+if (typeof flag('fixture') === 'string') {
+  const [id, outFile] = flag('fixture').split('=');
+  const recs = JSON.parse(fs.readFileSync(path.join(flag('from'), 'wide-pages.json'), 'utf8'));
+  const rec = recs.find(r => r.id === id);
+  const pg = pages.find(p => p.id === id);
+  if (!rec || !pg) { console.error('no such page'); process.exit(2); }
+  const { qq, e, marks } = awardFor(pg, rec.answerText);
+  const fetchImpl = async () => ({ ok: true, status: 200, json: async () => ({ output_text: rec.rawText, usage: rec.stats?.usage || null }), text: async () => '' });
+  AI.clearCache();
+  const answer = { key: qq.answerType === 'numeric' && Number.isFinite(Number(qq.answer?.value)) ? { kind: 'numeric', value: Number(qq.answer.value) } : null, correct: e.correct === true, submitted: /^-?\d+(?:\.\d+)?$/.test(String(rec.answerText)) ? Number(rec.answerText) : null };
+  const result = await AI.runAiLineCheck({ question: qq, questionId: 'fixture', working: pg.lines.join('\n'), report: e.report, reference: rec.reference, answer, marks, env: evalEnv, fetchImpl });
+  const report = AI.applyAiLineCheck({ report: e.report, result, working: pg.lines.join('\n'), marksFinal: { awarded: marks.awarded, possible: marks.possible } });
+  const fx = { about: `A page marked with the AI line check on. The model text is a REAL provider answer (gpt-5.6-terra, captured 1 Dec 2026 by tools/ai-line-check-eval.mjs); the report is the engine's real output (the real question, generator ${qq.subtopic}) with the layer folded in by the layer's own code, and the award rows are the engine's own (schemePay, generic step rule, author tier). The photograph drawn around the lines is synthetic.`,
+    prompt: qq.prompt, lines: pg.lines, stepReport: report, receipt: { awarded: marks.awarded, possible: marks.possible }, table: marks.rows ? { typeId: 'generic-solution-steps', items: marks.rows.map((r, i) => ({ key: r.key || `r${i + 1}`, text: r.text, marks: r.marks, awarded: r.awarded, verified: r.verified, basis: r.basis, lines: r.lines, reason: r.reason })) } : null };
+  fs.writeFileSync(path.resolve(outFile), JSON.stringify(fx, null, 1) + '\n');
+  console.log(`fixture ${outFile}: ${report.lines.length} lines, marks ${marks.awarded}/${marks.possible}, note ${report.aiFeedback?.note ? 'yes' : 'no'}, mark sentences ${report.aiFeedback?.markJustification?.length ?? 0}, fix steps ${report.aiFeedback?.fixSteps?.length ?? 'none'}`);
+  process.exit(0);
+}
+
+// ── recomputing the guarded fix steps and notes from stored answers with the CURRENT code (no provider call) ──
+if (typeof flag('refix') === 'string') {
   const FB = await import('../server/platform/aiLineCheck/feedback.js');
-  const NOTE_PAGES = Number(flag('note-pages') || 21);
-  const pick = (xs, n) => { const step = Math.max(1, Math.floor(xs.length / n)); return xs.filter((_, i) => i % step === 0).slice(0, n); };
-  const owner = pages.filter(p => p.kind === 'owner' && ['owner:product-rule', 'owner:real47', 'owner:real48'].includes(p.id));
-  const synthTrue = pick(pages.filter(p => p.version === 'true' && p.kind !== 'owner' && p.engine.report), 9);
-  const synthWrong = pick(pages.filter(p => p.wrongLines.length && p.kind !== 'owner' && p.engine.report), 9);
-  const only = typeof flag('only') === 'string' ? flag('only').split(',') : null;
-  const sample = only ? pages.filter(p => only.includes(p.id)) : [...owner, ...synthTrue, ...synthWrong].slice(0, NOTE_PAGES);
-  // illustrative engine award rows for the owner's product-rule page ONLY (the stub question carries no scheme): they stand in for the engine's award data
-  const ROWS = { 'owner:product-rule': [{ text: 'Applies the product rule', marks: 1, awarded: true, lines: [5] }, { text: 'Substitutes x = -1 and evaluates the gradient', marks: 1, awarded: true, lines: [9, 11] }] };
+  const dir = flag('refix');
+  const recs = JSON.parse(fs.readFileSync(path.join(dir, 'wide-pages.json'), 'utf8'));
+  const out = recs.map(r => {
+    const breakAt = r.engineStatus.findIndex(x => x === 'break');
+    const pgq = pages.find(p => p.id === r.id)?.q;
+    const key = pgq && pgq.answerType === 'numeric' && Number.isFinite(Number(pgq.answer?.value)) ? { kind: 'numeric', value: Number(pgq.answer.value) } : null;   // the QUESTION's key, not a planted conclusion
+    const fix = r.mode === 'wrong' && breakAt >= 0 ? FB.verifiedFixSteps({ steps: r.rawFix, lines: r.lines, wrongIndex: breakAt, prompt: r.prompt, key }) : null;
+    return { id: r.id, mode: r.mode, rawFix: r.rawFix, fix, lines: r.lines, breakAt };
+  });
+  fs.writeFileSync(path.join(dir, 'refix.json'), JSON.stringify(out, null, 1));
+  const w = out.filter(x => x.mode === 'wrong');
+  console.log(`wrong pages ${w.length}; raw fix with 2+ steps ${w.filter(x => x.rawFix.length >= 2).length}; verified 2+ steps ${w.filter(x => x.fix).length}`);
+  process.exit(0);
+}
+
+// ── the whole structure on a wide sample (1 Dec 2026, second extension) ─────────
+// --wide wrong:57,true:15,miss:10   pages with an engine CROSS and a wrong final answer (fix steps), true pages, planted pages the engine missed; plus the owner's page
+// --alt <n>                         valid ALTERNATIVE methods: the model writes a correct solution by a different method; the layer then checks it (false alarms)
+const SPEC = typeof flag('wide') === 'string' ? Object.fromEntries(flag('wide').split(',').map(x => x.split(':')).map(([k, v]) => [k, Number(v)])) : null;
+const ALT = Number(flag('alt') || 0);
+const NOREF = flag('noref') === true;   // ablation: the reference is the key only, no worked solution
+if (SPEC || ALT) {
+  const { parseFull } = await import('../server/platform/aiLineCheck/schema.js');
+  const WRONG_ANSWER = '99991';
+  const crossed = pg => (pg.engine.report?.lines || []).some(l => l.status === 'break');
+  const jobs = [];
+  if (SPEC) {
+    const synth = pages.filter(p => p.kind !== 'owner' && p.engine.report);
+    const wrongCross = synth.filter(p => p.wrongLines.length && crossed(p));
+    const missed = synth.filter(p => p.wrongLines.length && !crossed(p) && p.open.includes(p.wrongLines[0]));
+    const trues = synth.filter(p => p.version === 'true');
+    jobs.push(...pages.filter(p => p.id === 'owner:product-rule').map(pg => ({ pg, mode: 'owner' })));
+    jobs.push(...pick(wrongCross, SPEC.wrong ?? 0).map(pg => ({ pg, mode: 'wrong' })), ...pick(trues, SPEC.true ?? 0).map(pg => ({ pg, mode: 'true' })), ...pick(missed, SPEC.miss ?? 0).map(pg => ({ pg, mode: 'miss' })));
+  }
+  console.log('wide jobs', JSON.stringify(countBy(jobs, j => j.mode)));
   const out = [];
-  for (const pg of sample) {
-    const cacheFile = path.join(OUT, 'note-cache', `${crypto.createHash('sha256').update(pg.id).digest('hex').slice(0, 24)}.json`);
+  const record = async (job, kind) => {
+    const { pg } = job;
+    const cacheFile = path.join(OUT, kind === 'alt' ? 'alt-cache' : NOREF ? 'wide-noref-cache' : 'wide-cache', `${crypto.createHash('sha256').update(pg.id).digest('hex').slice(0, 24)}.json`);
     fs.mkdirSync(path.dirname(cacheFile), { recursive: true });
-    if (fs.existsSync(cacheFile)) { out.push(JSON.parse(fs.readFileSync(cacheFile, 'utf8'))); continue; }
-    if (counter.calls >= BUDGET) { console.error('budget reached'); break; }
+    if (fs.existsSync(cacheFile)) { out.push(JSON.parse(fs.readFileSync(cacheFile, 'utf8'))); return; }
+    if (counter.calls >= BUDGET) { stopped = true; return; }
     AI.clearCache();
+    const answerText = job.mode === 'wrong' ? WRONG_ANSWER : pg.key;
+    const { e, qq, marks } = awardFor(pg, answerText);
     const current = { raw: null }; const stats = {};
-    const rows = ROWS[pg.id] || null;
-    const e = pg.engine;
-    const marks = { awarded: rows ? rows.reduce((n, r) => n + (r.awarded ? r.marks : 0), 0) : (e.correct ? 1 : 0), possible: rows ? rows.reduce((n, r) => n + r.marks, 0) : 1, rows };
-    const answer = { key: pg.q.answerType === 'numeric' && Number.isFinite(Number(pg.q.answer?.value)) ? { kind: 'numeric', value: Number(pg.q.answer.value) } : null, correct: pg.version === 'conclusion' ? false : e.correct, submitted: /^-?\d+(?:\.\d+)?$/.test(String(pg.key)) ? Number(pg.key) : null };
+    const answer = { key: qq.answerType === 'numeric' && Number.isFinite(Number(qq.answer?.value)) ? { kind: 'numeric', value: Number(qq.answer.value) } : null, correct: e.correct === true, submitted: /^-?\d+(?:\.\d+)?$/.test(String(answerText)) ? Number(answerText) : null };
+    const reference = NOREF ? `Answer: ${pg.key}` : sentenceOf(qq, pg.key);
     let result = null;
-    try { result = await als.run(current, () => AI.runAiLineCheck({ question: pg.q, questionId: pg.id, working: pg.lines.join('\n'), report: e.report, reference: sentenceOf(pg.q, pg.key), answer, marks, env: evalEnv, stats })); } catch (err) { result = null; }
+    try { result = await als.run(current, () => AI.runAiLineCheck({ question: qq, questionId: `${kind}:${pg.id}`, working: pg.lines.join('\n'), report: e.report, reference, answer, marks, env: evalEnv, stats })); } catch { result = null; }
     const raw = current.raw;
     let text = ''; try { const j = JSON.parse(raw.text); text = j.output_text ?? j.output.flatMap(x => x.content || []).find(q => typeof q.text === 'string').text; } catch { text = ''; }
-    const rec = { id: pg.id, version: pg.version, topic: pg.topic, lines: pg.lines, wrongLines: pg.wrongLines, key: pg.key, prompt: pg.q.prompt, engineStatus: (e.report?.lines || []).map(l => l.status), answerCorrect: answer.correct, marks,
-      rawNote: parseFull(text, { asked: [...Array(pg.lines.length).keys()], lines: pg.lines }).note, rawText: text, result, stats, ms: raw?.ms ?? null, status: raw?.status ?? null };
+    const full = parseFull(text, { asked: [...Array(pg.lines.length).keys()], lines: pg.lines });
+    const rec = { id: pg.id, mode: job.mode, version: pg.version, topic: pg.topic, kind: pg.kind, lines: pg.lines, wrongLines: pg.wrongLines, key: pg.key, answerText, prompt: qq.prompt, reference, engineStatus: (e.report?.lines || []).map(l => l.status), answerCorrect: answer.correct, marks,
+      rawNote: full.note, rawFix: full.fixSteps, rawMark: full.markJustification, rawText: text, result, stats, ms: raw?.ms ?? null, status: raw?.status ?? null };
     if (raw && raw.status === 200) fs.writeFileSync(cacheFile, JSON.stringify(rec));
     out.push(rec);
+  };
+  let stopped = false;
+  // first one alone (a reasoning model may refuse `temperature`: one retry, remembered), then PAR at a time
+  const queue = jobs.slice();
+  const runWorker = async () => { while (queue.length && !stopped) { if (TIME && (Date.now() - T0) / 1000 > TIME) { stopped = true; return; } await record(queue.shift(), 'wide'); } };
+  if (queue.length) { await record(queue.shift(), 'wide'); await Promise.all(Array.from({ length: PAR }, runWorker)); }
+
+  // ── valid alternative methods: the model writes a correct solution by a DIFFERENT method; the layer checks it ──
+  if (ALT) {
+    const cands = pick(pages.filter(p => p.version === 'true' && p.kind !== 'owner' && p.q.answerType === 'numeric' && p.lines.length >= 3), ALT * 4);
+    const altFile = id => path.join(OUT, 'alt-gen', `${crypto.createHash('sha256').update(id).digest('hex').slice(0, 24)}.json`);
+    fs.mkdirSync(path.join(OUT, 'alt-gen'), { recursive: true });
+    const altJobs = [];
+    for (const pg of cands) {
+      if (altJobs.length >= ALT) break;
+      let gen;
+      if (fs.existsSync(altFile(pg.id))) gen = JSON.parse(fs.readFileSync(altFile(pg.id), 'utf8'));
+      else {
+        if (counter.calls >= BUDGET) break;
+        const current = { raw: null };
+        const body = { model: cfg.model, store: false, reasoning: { effort: 'low' }, input: [
+          { role: 'system', content: [{ type: 'input_text', text: 'You write model student working for NSW Year 11-12 mathematics. Write a fully CORRECT solution to the question that uses a genuinely DIFFERENT method from the reference solution (for example expanding before differentiating, completing the square instead of calculus, a different substitution, a different order of steps). Plain maths lines, one step per line, 4 to 9 lines, as a student writes them (use ^ for powers, sqrt for roots). The last line states the final answer. Every line must be true.' }] },
+          { role: 'user', content: [{ type: 'input_text', text: JSON.stringify({ question: pg.q.prompt, reference: sentenceOf(pg.q, pg.key) }) }] }],
+          text: { format: { type: 'json_schema', name: 'alt_solution', strict: true, schema: { type: 'object', additionalProperties: false, required: ['method', 'lines'], properties: { method: { type: 'string', maxLength: 80 }, lines: { type: 'array', maxItems: 10, items: { type: 'string', maxLength: 160 } } } } } } };
+        await als.run(current, () => fetch(cfg.endpoint, { method: 'POST', headers: { 'content-type': 'application/json', authorization: `Bearer ${cfg.apiKey}` }, body: JSON.stringify(body) }));
+        let alt = null; try { const j = JSON.parse(current.raw.text); alt = JSON.parse(j.output_text ?? j.output.flatMap(x => x.content || []).find(q => typeof q.text === 'string').text); } catch { alt = null; }
+        if (!alt || current.raw.status !== 200) continue;
+        gen = alt; fs.writeFileSync(altFile(pg.id), JSON.stringify(gen));
+      }
+      // keep only an alternative that ends on the key and whose every closed equality the engine agrees with
+      const last = gen.lines[gen.lines.length - 1] || '';
+      const endsOnKey = (() => { const v = EX.evalNumeric ? null : null; return new RegExp(`(^|[^0-9.])${String(pg.key).replace(/[.*+?^${}()|[\]\\]/g, '\\$&').replace('-', '[-\\u2212]')}([^0-9.]|$)`).test(last); })();
+      const refuted = gen.lines.some((l, i) => engineCheckLine(l, { above: gen.lines.slice(0, i), prompt: pg.q.prompt }).refuted);
+      if (!endsOnKey || refuted || gen.lines.length < 3) continue;
+      altJobs.push({ pg: { ...pg, id: `alt:${pg.id}`, lines: gen.lines, version: 'alt', wrongLines: [], engine: null, altMethod: gen.method }, mode: 'alt', base: pg });
+    }
+    for (const j of altJobs) { const a = awardFor(j.pg, j.pg.key); j.pg.engine = { ...a.e, report: a.e.report }; j.pg.open = AI.openIndices(a.e.report, j.pg.lines); }
+    const altQueue = altJobs.slice();
+    const altWorker = async () => { while (altQueue.length && !stopped) { await record(altQueue.shift(), 'alt'); } };
+    if (altQueue.length) { await record(altQueue.shift(), 'alt'); await Promise.all(Array.from({ length: PAR }, altWorker)); }
   }
-  fs.writeFileSync(path.join(OUT, 'note-pages.json'), JSON.stringify(out, null, 1));
-  console.log(`note evaluation: ${out.length} pages, provider calls so far ${counter.calls} of ${BUDGET}`);
-  process.exit(0);
+  fs.writeFileSync(path.join(OUT, NOREF ? 'wide-noref-pages.json' : 'wide-pages.json'), JSON.stringify(out, null, 1));
+  console.log(`${stopped ? 'STOPPED (budget or time); re-run to continue. ' : ''}wide evaluation: ${out.length} pages, provider calls so far ${counter.calls} of ${BUDGET}`);
+  process.exit(stopped ? 3 : 0);
 }
 
 const ablationNoRef = new Set();   // pages also asked WITHOUT the reference (set below)
@@ -405,7 +514,6 @@ const ablation = ['true', 'wrong'].map(truth => {
 });
 const owner = rows.filter(r => r.ref && r.kind === 'owner');
 const comments = main.filter(r => r.comment && r.generic === false);
-const pick = (xs, n) => { const step = Math.max(1, Math.floor(xs.length / n)); return xs.filter((_, i) => i % step === 0).slice(0, n); };
 const sample = [...pick(comments.filter(r => r.shown === 'ai-checked'), 22), ...pick(comments.filter(r => r.shown === 'ai-doubt'), 8)].map(r => ({ page: r.page, line: r.text, shown: r.shown, truth: r.truth, comment: r.comment }));
 const summary = {
   made: new Date().toISOString().slice(0, 10), model: cfg.model, reasoningEffort: cfg.reasoningEffort, providerCalls: counter.calls, pages: pages.length, pagesAsked: done, failedCalls: failed.length,

@@ -130,6 +130,7 @@ export const TEXT = Object.freeze({
   aiDoubtLead: 'AI thinks this line may be wrong:',
   aiWhat: 'AI-checked: the engine could not check this line, so an AI model read it. It is not verified by Pri\u2019s engine, and it never changes your marks.',
   aiMarks: 'Marks are set only by Pri\u2019s engine.',
+  aiPurple: 'Words in purple beside a line were written by AI.',
   aiCorrection: 'The AI suggests:',
   aiFeedbackLabel: 'Feedback written by AI. Marks are set by Pri\u2019s engine.',
   aiExplained: 'Explained by AI:',
@@ -238,8 +239,11 @@ export function buildTeacherMarks({ page, table = null } = {}) {
     const right = l.status === 'checked';
     const cls = right ? classOf(l.card) : null;   // the line's own class, as the engine reported it; nothing is inferred from position or total
     const ex = right ? explanationOf(page, l) : null;
+    // The on-page reason is the most specific VERIFIED text there is: the engine's own fact when it has one; else the AI's explanation the server accepted
+    // (written in purple, as AI-written); the generic class phrase only when neither exists. "True as written" never stands beside an accepted explanation.
+    const sayAi = right && !ex && !!l.card.aiExplain;
     return {
-      n: l.n, kind: right ? 'right' : 'wrong', cls, phrase: right ? (ex ? ex.short : phraseOf(cls)) : reasonOf(l.card), classPhrase: right ? phraseOf(cls) : null, explain: ex,
+      n: l.n, kind: right ? 'right' : 'wrong', cls, sayAi, phrase: right ? (ex ? ex.short : sayAi ? clipWords(l.card.aiExplain, 90) : phraseOf(cls)) : reasonOf(l.card), classPhrase: right ? phraseOf(cls) : null, explain: ex,
       reason: right ? null : reasonOf(l.card), reasonRaw: right ? null : (reasonRaw(l.card) || null), corrected: right ? null : (l.card.corrected || null),
       paid, aiExplain: l.card.aiExplain || null,
       box: l.box || null
@@ -247,11 +251,20 @@ export function buildTeacherMarks({ page, table = null } = {}) {
   });
 }
 
-/** The few words written beside an AI line: the label, then the model's comment when it is short enough to stand there. Plain text. */
+/** Words cut at a word boundary beyond `max` characters, with an ellipsis; the full text stays in the popover and the list. */
+export function clipWords(text, max = 90) {
+  const t = String(text ?? '').replace(/\s+/g, ' ').trim();
+  if (t.length <= max) return t;
+  const cut = t.slice(0, max - 1);
+  const at = cut.lastIndexOf(' ');
+  return `${(at > max * 0.6 ? cut.slice(0, at) : cut).replace(/[\s,;:]+$/, '')}\u2026`;
+}
+
+/** The few words written beside an AI line: the label, then the model's comment (cut beyond about 90 characters). Plain text. */
 export function aiPhrase(doubt, comment) {
   const lead = doubt ? 'AI doubt' : TEXT.aiChecked;
-  const c = String(comment ?? '').replace(/\s+/g, ' ').trim();
-  return c && c.length <= 48 ? `${lead}: ${c}` : lead;
+  const c = clipWords(comment, 90);
+  return c ? `${lead}: ${c}` : lead;
 }
 
 /**
@@ -420,7 +433,7 @@ export function buildAssessment({ page, table = null, attempt = null } = {}) {
   const fb = page.aiFeedback || null;
   const anyExplain = page.lines.some(l => l.card?.aiExplain);
   const feedback = fb || anyExplain ? { label: TEXT.aiFeedbackLabel, note: fb?.note || null, justification: (fb?.justification || []).map(j => ({ n: j.criterion + 1, sentence: j.sentence })), steps: fb?.steps || null, fallback: !!fb?.fallback } : null;
-  return { feedback, attempt: Number.isInteger(attempt) && attempt >= 1 ? attempt : 1, mark, state, rows, footer, corrections, satisfied, aiChecked, aiDoubt, aiNote: aiChecked || aiDoubt ? `${TEXT.aiWhat} ${TEXT.aiMarks}` : null };
+  return { feedback, attempt: Number.isInteger(attempt) && attempt >= 1 ? attempt : 1, mark, state, rows, footer, corrections, satisfied, aiChecked, aiDoubt, aiNote: aiChecked || aiDoubt || anyExplain ? `${aiChecked || aiDoubt ? `${TEXT.aiWhat} ` : ''}${TEXT.aiPurple} ${TEXT.aiMarks}` : null };
 }
 
 /** What a screen reader hears for a mark: "Line 4: correct. Correct differentiation." */
@@ -437,9 +450,9 @@ export const listWords = m => (m.kind === 'ai' || m.kind === 'doubt' ? {
   head: m.kind === 'ai' ? `${TEXT.aiChecked}: ${m.aiComment || ''}`.trim() : `${TEXT.aiDoubtLead} ${m.aiComment || ''}`.trim(),
   tail: null, corrected: m.aiCorrected ? `${TEXT.aiCorrection} ${m.aiCorrected}` : null, mark: null
 } : {
-  head: m.kind === 'right' ? (m.phrase || TEXT.correct) : TEXT.wrong,
+  head: m.kind === 'right' ? (m.sayAi ? m.aiExplain : (m.phrase || TEXT.correct)) : TEXT.wrong,
   tail: m.kind === 'wrong' && m.phrase ? m.phrase : null,
-  aiExplain: m.aiExplain ? `${TEXT.aiExplained} ${m.aiExplain}` : null,
+  aiExplain: m.aiExplain && !m.sayAi ? `${TEXT.aiExplained} ${m.aiExplain}` : null,
   corrected: m.kind === 'wrong' && m.corrected ? `Corrected line: ${m.corrected}` : null,
   mark: m.paid ? `Mark ${m.paid.text}.` : null
 });
@@ -572,7 +585,9 @@ export function detailFor(m, card = null) {
   }
   const general = m.cls && Object.hasOwn(DETAILS, m.cls) ? DETAILS[m.cls] : TEXT.provedTrue;
   const specific = m.explain && m.explain.sentence ? [{ t: 'prose', v: m.explain.sentence }] : null;
-  const lines = [specific || piecesSentence(m.cls, card?.how, card?.fact) || [T(general)]];
+  const own = specific || piecesSentence(m.cls, card?.how, card?.fact);
+  // an accepted AI explanation replaces the generic class sentence ("true as written"); the engine's own specific sentence stays, with the AI's beside it
+  const lines = own ? [own] : m.aiExplain ? [] : [[T(general)]];
   if (m.aiExplain) lines.push([T(`${TEXT.aiExplained} ${m.aiExplain}`)]);
   return { title: `Line ${m.n}: correct`, lines, mark: m.paid ? `${TEXT.markAwarded} ${m.paid.text}.` : null };
 }

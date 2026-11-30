@@ -1750,7 +1750,7 @@ export function createPracticeRouter(db, { transcribe = transcribeHandwriting, e
           const sch = !faOnly && stamped ? schemePay({ q: fq, report: evidence.stepReport || null, topic: evidence.topicTicks ?? null, correct: result.correct === true, marksPossible: possible, env }) : null;
           const counted2 = faOnly || stamped ? { stepReport: evidence.stepReport || null, partial: sch?.paid && !result.correct ? sch.partial : null, ...(stamped && evidence.topicTicks !== undefined ? { topicTicks: evidence.topicTicks } : {}) } : evidence;
           marksData = { awarded: practiceMarksEarned(fq, result, counted2, possible), possible,
-            rows: sch?.paid ? sch.items.map(i => ({ text: String(i.text ?? ''), marks: Number(i.marks) || 0, awarded: i.awarded === true, lines: Array.isArray(i.lines) ? i.lines : [] })) : null };
+            rows: sch?.paid ? sch.items.map(i => ({ text: String(i.text ?? ''), marks: Number(i.marks) || 0, awarded: i.awarded === true, lines: Array.isArray(i.lines) ? i.lines : [], reason: String(i.reason ?? '') })) : null };
         } catch { marksData = null; }
         try {
           aiCheck = await runAiLineCheck({
