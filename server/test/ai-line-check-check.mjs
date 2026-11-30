@@ -319,13 +319,33 @@ clearCache();
         // exact fractions and terminating decimals bind too; a rounded value does not
         ['Find q.', ['q = 1/2 + 1/4', 'q = 1 > 0'], 1, true],
         ['Find q.', ['q = 1/2 + 1/4', 'q = 3/4 > 0'], 1, false],
-        ['Find q.', ['q = 0.5 + 0.25', 'q = 0.8 > 0'], 1, true],
+        ['Find q.', ['q = 0.5 + 0.25', 'q = 0.9 > 0'], 1, true],
+        ['Find q.', ['q = 0.5 + 0.25', 'q = 0.8 > 0'], 1, false],                // 0.75 correctly rounded to 1 place
         ['Find q.', ['q = 0.5 + 0.25', 'q = 0.75'], 1, false],
         ['Find q.', ['q = 1/3 + 1/3', 'q = 0.667 > 0'], 1, false],               // rounded: not judged
         ['Find q.', ['q = 1/3', 'q = 0.33'], 1, false],
         ['Find q.', ['q = 1/3 ≈ 0.33', 'q = 1 > 0'], 1, false],                 // "≈" : a rounded line binds nothing
         ['Find q to 2 d.p.', ['q = 2/3 (to 2 d.p.)', 'q = 1 > 0'], 1, false],
-        ['Find T.', ['T = 15 + 68e^(-0.96)', 'T = 41'], 1, false]               // a function: never binds
+        ['Find T.', ['T = 15 + 68e^(-0.96)', 'T = 41'], 1, false],              // a function: never binds
+        // a later decimal for a bound name: tolerated only when it is the exact value correctly rounded to fewer places
+        ['Find q.', ['q = 5/2', 'q = 2.6 > 0'], 1, true],
+        ['Find q.', ['q = 5/2', 'q = 2.5 > 0'], 1, false],
+        ['Find q.', ['q = 2.5', 'q = 2.6 > 0'], 1, false],                       // not fewer places: compared exactly
+        ['Find q.', ['q = 1/3', 'q = 0.33 > 0'], 1, false],
+        ['Find q.', ['q = 2/3', 'q = 0.67'], 1, false],                          // rounded: tolerated
+        ['Find q.', ['q = 2/3', 'q = 0.66'], 1, true],                           // truncated: not tolerated (rounding is what "to 2 d.p." means)
+        ['Find q.', ['q = 2/3', 'q = 0.7'], 1, false],
+        ['Find q.', ['q = 2/3', 'q = 0.8'], 1, true],
+        // subscripted names bind; x_1 and x_2 stay distinct
+        ['Find x_1.', ['x_1 = 1/2 + 1/4', 'x_1 = 1 > 0'], 1, true],
+        ['Find x_1.', ['x_1 = 1/2 + 1/4', 'x_1 = 3/4 > 0'], 1, false],
+        ['Find x_1.', ['x_1 = 1/2 + 1/4', 'x_2 = 1 > 0'], 1, false],
+        ['Find x_1.', ['x_2 = 1/2 + 1/4', 'x_1 = 1 > 0'], 1, false],
+        ['Find x1.', ['x1 = 3 + 5', 'x1 = 7 > 1'], 1, true],
+        ['Find x1.', ['x1 = 3 + 5', 'x1 = 8 > 1'], 1, false],
+        ['Find x1.', ['x_1 = 3 + 5', 'x1 = 7 > 1'], 1, false],                  // x1 and x_1 are not merged
+        ['Find x_1.', ['x_{1} = 3 + 5', 'x_1 = 7 > 1'], 1, true],               // x_{1} is x_1
+        ['Find x_1.', ['x_1 = 3 + 5', 'x_1 = 2 or x_1 = 3'], 1, false]
       ];
       for (const [prompt, lines, at, wrong] of cases) {
         const items = lying(prompt, lines);

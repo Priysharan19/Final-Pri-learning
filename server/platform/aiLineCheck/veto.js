@@ -422,12 +422,20 @@ const holds = (rel, a, b, decimal) => {
 // A name given a computed value on the page ("q = 3 + 5") holds it for the lines below. A bare number ("x = 2": a case, a root), a list, a redefinition cue, a subscript and a
 // function value ("f(2)") never bind, and the most recent line that writes the name decides.
 const REDEFINING = /^\s*(?:let|now|suppose|if|when|put|set|take|for|at|part|new|next|\(?[a-z]\)[.:]?)\b/i;
+const NAME_TEXT = '[A-Za-z](?:_\\(?\\{?\\d+\\}?\\)?|\\d+)?';
+const NAME = new RegExp(`^${NAME_TEXT}$`);
+/** x_1, x_{1} and x_(1) are one name; x1 is its own name (never merged with x_1); x_1 and x_2 stay distinct. */
+const nameKey = n => String(n).replace(/\s+/g, '').replace(/^([A-Za-z])_\(?\{?(\d+)\}?\)?$/, '$1_$2');
+const placesOf = v => { for (let k = 0; k <= 12; k++) if (Math.abs(v - Math.round(v * 10 ** k) / 10 ** k) < 1e-9) return k; return Infinity; };
+const roundHalfUp = (v, k) => Math.floor(v * 10 ** k + 0.5 + 1e-9) / 10 ** k;
 function boundNames(above) {
   const bound = new Map(), decided = new Set();
   for (let i = above.length - 1; i >= 0; i--) {
     const raw = tidy(plainTeX(String(above[i])));
-    const m = /^([A-Za-z])\s*=/.exec(raw);
-    if (!m || decided.has(m[1])) continue;
+    const m = new RegExp(`^(${NAME_TEXT})\\s*=`).exec(raw);
+    if (!m) continue;
+    m[1] = nameKey(m[1]);
+    if (decided.has(m[1])) continue;
     decided.add(m[1]);
     if (/[<>≤≥≠]|\b(?:or|and)\b|[,;:]/i.test(raw) || REDEFINING.test(String(above[i]))) continue;
     const sides = raw.split('=').map(x => x.trim());
@@ -460,8 +468,17 @@ function relationCheck(text, { prompt, above = [] }) {
     const c = closedOperand(text, mode);
     if (c) return c;
     const name = tidy(text);
-    if (/^[A-Za-z]$/.test(name) && bound.has(name) && !REDEFINING.test(raw)) { viaBinding = true; const bv = bound.get(name); return { v: bv, decimal: !Number.isInteger(bv) }; }       // a fraction may be written to a few places later
+    if (NAME.test(name) && bound.has(nameKey(name)) && !REDEFINING.test(raw)) { viaBinding = true; return { v: bound.get(nameKey(name)), decimal: false, bound: true }; }
     return null;
+  };
+  // A bound name written later as a decimal with FEWER places than its exact value needs is tolerated only when it is the exact value correctly ROUNDED to that many places
+  // (half up; truncation is not accepted: "to 2 d.p." means rounded). Anything else is compared exactly: 2.6 after 2.5 is a mismatch.
+  const roundedOk = (a, b, rel, textA, textB) => {
+    if (rel !== '=') return false;
+    const [nameSide, lit, litText] = a.bound ? [a, b, textB] : b.bound ? [b, a, textA] : [null, null, null];
+    if (!nameSide || !/^-?\d+\.\d+$/.test(tidy(litText))) return false;
+    const k = (tidy(litText).split('.')[1] || '').length;
+    return k < placesOf(nameSide.v) && Math.abs(lit.v - roundHalfUp(nameSide.v, k)) < 1e-9;
   };
   for (let i = 0; i < rels.length; i++) {
     const modes = [...new Set([...modesFor(operands[i], prompt), ...modesFor(operands[i + 1], prompt)])];
@@ -469,7 +486,7 @@ function relationCheck(text, { prompt, above = [] }) {
     for (const mode of modes) {
       const a = operandValue(operands[i], mode), b = operandValue(operands[i + 1], mode);
       if (!a || !b) { outcomes.push('open'); continue; }
-      const h = holds(rels[i], a.v, b.v, a.decimal || b.decimal);
+      const h = roundedOk(a, b, rels[i], operands[i], operands[i + 1]) ? null : holds(rels[i], a.v, b.v, (a.bound || b.bound) ? false : a.decimal || b.decimal);
       outcomes.push(h === true ? 'true' : h === false ? 'false' : 'unsure');
     }
     if (outcomes.includes('open')) { allClosed = false; continue; }
