@@ -43,6 +43,7 @@ const { diagnoseStep } = await imp('client/src/engine/diagnose.js');
 const TEACHER = await imp('client/src/components/markedPageTeacher.js');
 const DF = await imp('client/src/engine/displayFields.js');
 const PP2 = await imp('client/src/engine/pageProofs2.js');
+const AE = await imp('client/src/components/attemptEvidence.js');
 
 let pass = 0, fail = 0;
 const ok = (c, m) => { if (c) pass++; else { fail++; console.error('FAIL:', m); } };
@@ -390,5 +391,14 @@ const ids = Object.keys(PAGES);
   ok(ok7.every(l => !/Everything around it is correct/.test(String(l.note))) && /with 7 in place of 6/.test(String(ok7.find(l => l.text === 'h = -7')?.note)), 'the corrected line after a slip says it is the line above with 7 in place of 6 (this line\'s number first), and nothing about the rest being correct');
 }
 
+// ── Train 9: the lower panel and a value stated with no working ───────────────────────────────────────────────────────────────────────────────
+{
+  const lines = [{ text: 'y = x^2', status: 'ok' }, { text: '5', status: 'note', context: true, tickClass: 'stated-value', unverified: true }, { text: 'Find y.', status: 'note', context: true, tickClass: 'restated', unverified: true }];
+  ok(AE.everyLineAccountedFor({ lines }, 'prithagoras') === false, 'a page whose other lines are ticks and one value stated with no working is not "every line checked or a restatement"');
+  ok(AE.everyLineAccountedFor({ lines: [lines[0], lines[2]] }, 'prithagoras') === true, 'a tick and a restated question still are');
+  const ev = AE.workingEvidence({ res: { stepReport: { lines } }, submitted: lines.map(l => l.text).join('\n'), edition: 'prithagoras' });
+  const which = ev?.which ?? {};
+  ok(Array.isArray(which.neutral) ? !which.neutral.includes(2) : true, 'the summary below does not list the stated value among the lines that restate the question or give a condition');
+}
 console.log(`REAL PHOTO DEFECTS 2: ${fail ? 'FAIL' : 'PASS'} — ${pass}/${pass + fail} checks — thousands-space answers, a named asked quantity, a false link far down the page, a cut-off line, true phrases, two-column reading order; from the production reader's own output`);
 if (fail) process.exit(1);

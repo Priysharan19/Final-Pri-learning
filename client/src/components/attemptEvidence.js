@@ -105,7 +105,8 @@ export function workingEvidence({ res, submitted, edition = EDITION } = {}) {
 }
 
 /** A line the engine recognised as a stated context (never a step): the question restated, a condition the question gives, a heading. */
-const statedContext = l => !!l && l.status === 'note' && l.context === true && l.unreadable !== true && l.unread !== true;
+// A value stated with no working (engine/pageProofs4.js) is context-neutral on the marked page, where it is counted on its own ("n values without working"); it is not a restatement or a condition, so the summary below never calls it one.
+const statedContext = l => !!l && l.status === 'note' && l.context === true && l.tickClass !== 'stated-value' && l.unreadable !== true && l.unread !== true;
 
 /**
  * True when every line of a marked page is a tick or a stated context: nothing is left "not checked" and nothing is wrong. Prithagoras only; the other

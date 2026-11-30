@@ -98,6 +98,9 @@ const WEIGHTS = {
   // measured locally (1 Dec 2026): the page-proofs4 mutation scan is about 45 s there (the proofs3 scan is 62 s local and 67 s on CI)
   'test:page:proofs4:mutation': 50,
   'test:page:proofs4': 7,
+  // measured locally (1 Dec 2026): the style-pages check about 4 s plus the 2,224-page corpus check about 8 s; the restated-mutation scan about 30 s
+  'test:student:style': 14,
+  'test:restated:mutation': 32,
   'test:submission': 5,
   'test:marker:ap': 5,
   'test:security': 5,
