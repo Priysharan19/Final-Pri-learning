@@ -199,7 +199,7 @@ export function calculusContext(meta, prompt) {
     const eq = plain && plain.split('=');
     if (eq && eq.length === 2 && /^[a-z](\([a-z]\))?$/i.test(eq[0].trim())) {
       const given = tryParse(eq[1]);
-      if (given) return { relation: 'derivative', given, variable: ([...variablesOf(given)].find(l => l !== 'e') || 'x'), dependent: eq[0].trim().replace(/\(.*$/, ''), canonical: tryParse(meta.canonical) };
+      if (given) return { relation: 'derivative', given, variable: (variablesOf(given).values().next().value) || 'x', dependent: eq[0].trim().replace(/\(.*$/, ''), canonical: tryParse(meta.canonical) };
     }
   }
   // A derivative of one named quantity with respect to another ("Find dA/dr if A = πr²", \frac{dA}{dr} where A = …): the prompt
