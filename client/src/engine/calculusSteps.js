@@ -969,6 +969,7 @@ export function pageDefinitions(previousTexts, ctx, skip = new Set()) {
     }
   }
   for (const L of clash) defs.delete(L);
+  defs.clash = clash;   // (the letters defined two different ways: not provable either way)
   return defs;
 }
 
@@ -1071,7 +1072,7 @@ export function substituteDefinitions(line, previousTexts, ctx, skip = new Set()
       free.add(L); return m;
     });
     if (!used.size && !free.size) return null;
-    return { line: out, defs: used, free };
+    return { line: out, defs: used, free, twice: new Set([...free].filter(L => defs.clash && defs.clash.has(L))) };
   } catch { return null; }
 }
 
@@ -1147,10 +1148,9 @@ export function assessOnPage(line, ctx, meta, stage, previousTexts = [], skip = 
     }
     if (!claim) return null;
     const sub = substituteDefinitions(line, previousTexts, ctx, skip);
-    if (sub && sub.free.size) {
-      const L = [...sub.free].sort().join(', ');
-      return { status: 'note', note: `Not checked: ${L} is not defined on this page, so Pri cannot tell whether this line is true.`, proofLine: null };
-    }
+    // a letter the page never defines (a free letter, 6v in an x question) is judged as it always was (the every-reading rule crosses it: it cannot hold identically)
+    if (sub && sub.twice.size) return { status: 'note', note: `Not checked: ${[...sub.twice].sort().join(', ')} is defined two different ways on this page, so Pri cannot tell which one this line is about.`, proofLine: null };
+    if (sub && sub.free.size) return null;
     const judged = sub ? assessCalculusLine(sub.line, ctx, meta, stage) : assessCalculusLine(line, ctx, meta, stage);
     const defs = sub ? sub.defs : new Map();
     if (judged && judged.status === 'break') {

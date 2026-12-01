@@ -40,7 +40,8 @@ export function pageClaimLines(q, report, open) {
       const diagnosis = { code: 'derivative-check', title: 'This line does not check out', message: r.note, fix: 'Recheck this value against your own definition.', confidence: 'high' };
       return { text: l.text, status: 'break', state: 'wrong', note: r.note, diagnosis, fact: { kind: 'proved', proof: 'page-claim-false' } };
     }
-    if (r.status === 'note' && r.note) { n++; return { ...l, note: r.note, state: l.state || 'unverified', unverified: true, pageClaimHeld: true }; }
+    // a held note exists only to keep styleProofs and integrationLines (which read the page's u, v, w) from crossing a line they cannot judge; any other line is left exactly as it was
+    if (r.status === 'note' && r.note && /(?<![A-Za-z])(?:[uvw]\s*['′=]|d[uvw]\s*\/)/.test(texts[i])) { n++; return { ...l, note: r.note, state: l.state || 'unverified', unverified: true, pageClaimHeld: true }; }
     return l;
   });
   if (!n) return report;

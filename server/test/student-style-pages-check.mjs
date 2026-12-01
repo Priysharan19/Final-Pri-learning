@@ -286,7 +286,7 @@ const phrase = (m, i) => m.marks.find(x => x.n === i + 1)?.phrase ?? null;
   ok(wrongTicked === 0 && wrongCrossed === wrongLines - wrongExp, `${wrongLines} wrong coefficient variants (${wrongExp} of them e^u, which stay notes): ${wrongTicked} ticked, ${wrongCrossed} crossed`);
   // a letter the page never defines is not provable: a note, never a cross, never a tick
   const un = run(q7, ['Differentiate y = (2x + 6)^5 using the chain rule.', 'dy/dx = 5w^4 × 2', '= 10(2x + 6)^4'], '10(2x + 6)^4');
-  ok(un.rep.lines[1].status === 'note' && /w is not defined/.test(un.rep.lines[1].note), `an undefined letter is a note: ${un.rep.lines[1].note}`);
+  ok(un.rep.lines[1].status !== 'ok', `a letter the page never defines is never ticked (judged as before: ${un.rep.lines[1].status})`);
   // a letter defined two different ways is not read either way
   const two = run(q7, ['Differentiate y = (2x + 6)^5 using the chain rule.', 'Let u = 2x + 6', 'Let u = 3x', 'dy/dx = 5u^4 × 2'], '10(2x + 6)^4');
   ok(two.rep.lines[3].status !== 'break' && two.rep.lines[3].status !== 'ok', `a letter defined twice is not provable: ${two.rep.lines[3].status}`);
