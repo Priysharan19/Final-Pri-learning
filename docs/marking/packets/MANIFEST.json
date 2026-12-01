@@ -1,19 +1,19 @@
 {
   "status": "not yet reviewed by a human examiner",
   "generator": "node tools/examiner-packets.mjs",
-  "packetDigest": "964eabad092e3ca28a6822451d24194731fd271ce2f2dbc3aa8975ef88e4b52c",
+  "packetDigest": "864fb7cd2a831d776a2c79b61b9d5b360f3879196579c9be29103e2f9852a1c8",
   "dossierDigests": {
-    "cbse": "607f61554d19eafb0a363736e51df123de2063f7e40d0dad33454a9150549cf8",
-    "nsw-hsc": "4fd754d226fce4104b46228e165afbc3f4212a4f2444054dce3d1dcd4d11b6ba"
+    "cbse": "16a53a610ccc5f021052190684fa8d1b50c9d2de6f97b8b22464cd7f1fceef6c",
+    "nsw-hsc": "33ba3bfc68c7dfa0a0bcf4887a8eac7fb425a9d465610ad2c5c8362661aa8472"
   },
   "files": [
     {
       "file": "docs/marking/packets/cbse/README.md",
-      "sha256": "1818097df863b45d0e10c4cf73cab2428eb6d93fa77b88c661a01cc4fe9bb9fb"
+      "sha256": "fa862470562f7b58e842c94989b3bf7272cd17a1f695377c0bd347eb1d06def0"
     },
     {
       "file": "docs/marking/packets/cbse/decision-form.md",
-      "sha256": "fbacbb0081195d138bd6c407d94cfd1a6052088d331088716c8be7cd09f5a8b1"
+      "sha256": "7b0997b10796bfc4eecd0912a2f9edcbb59de4e35d263f39e092d80bc9a53fcf"
     },
     {
       "file": "docs/marking/packets/cbse/independence-statement.md",
@@ -21,19 +21,19 @@
     },
     {
       "file": "docs/marking/packets/cbse/items.json",
-      "sha256": "bdee557bf8f862aaa533f6ffe0410224943323103ba829eb29ec3e04d5ed77e3"
+      "sha256": "6e67a9bf9a3edc77796e2c14bd0205a3da0a08f738fa4549365663a592de7de1"
     },
     {
       "file": "docs/marking/packets/cbse/worked-cases.md",
-      "sha256": "f31f0ee7087840edf546066de9370ddf52019dcf0e0eb4f5f60ecb5e26928e46"
+      "sha256": "9a783ce5f7c731577cf5fa200cfb26a59c1519227dfedcced296ef40d65488cb"
     },
     {
       "file": "docs/marking/packets/hsc/README.md",
-      "sha256": "bb2bd91771bcc1403c70207e4d9cdbcc446e510393177ffcd4cb034b7d545b3a"
+      "sha256": "12939938a9b65aa307f9d25c3ce43d15a53fedc42f06da2d6eade625d2d1113c"
     },
     {
       "file": "docs/marking/packets/hsc/decision-form.md",
-      "sha256": "49582357042dd411076d6eee411934150ea76e425286329dbd27a0a2ce63f513"
+      "sha256": "358c349d153507c5b9c98b89b78238d042680592135b892b407a64a793bc812c"
     },
     {
       "file": "docs/marking/packets/hsc/independence-statement.md",
@@ -41,11 +41,11 @@
     },
     {
       "file": "docs/marking/packets/hsc/items.json",
-      "sha256": "0212a5238934ebd300220f9ea11745b9c48d27f38fb6ac66061081a55de087db"
+      "sha256": "1c678a454efd4351cf1018955eae8796b66314312a5bb0e435ec0ddb76eebce7"
     },
     {
       "file": "docs/marking/packets/hsc/worked-cases.md",
-      "sha256": "122688fd98549f6925540e9ed670c55e3aa41251a31317b35f2cb222f85ae895"
+      "sha256": "99142043cc3a631efa3cd903c57d0a97122a461f3cb3b5c9a2dd00e1d87419c2"
     }
   ]
 }

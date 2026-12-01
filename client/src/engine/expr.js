@@ -283,7 +283,8 @@ export function spacedExponent(input) {
   let s;
   try { s = readable(input); } catch { return false; }
   if (!s || s.length > 400) return false;
-  for (const m of s.matchAll(/\^\s*\(?\s*-?\d+ +(?=[\d.])/g)) if (!FUNCTION_POWER_BASE.test(s.slice(0, m.index))) return true;
+  // (the upper limit of a definite integral or a sum, `\int_0^1 12x dx`, ends at the space: not an exponent)
+  for (const m of s.matchAll(/\^\s*\(?\s*-?\d+ +(?=[\d.])/g)) if (!FUNCTION_POWER_BASE.test(s.slice(0, m.index)) && !/(?:_\s*\{?[-+\w.()]+\}?\s*|[∫∑∏]\s*[-+\w.()]*)$/.test(s.slice(0, m.index))) return true;
   return false;
 }
 

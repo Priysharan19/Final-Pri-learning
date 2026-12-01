@@ -447,6 +447,11 @@ const phrase = (m, i) => m.marks.find(x => x.n === i + 1)?.phrase ?? null;
     ok(lost === 0, `no line main ticked is lost (${lost})`);
     ok(wrongTicked === 0, `the same lines two units in the last place off: ${wrongTicked} ticked`);
   }
+
+  // the spaced-exponent rule never reads the upper limit of an integral or a sum as an exponent (integration-lines-check), and a real one is still read
+  for (const t of ['∫_0^1 12x (x² + 8)⁵ dx', '\\int_0^1 12x dx', '∑_1^5 2n']) ok(!EX.spacedExponent(t), `an upper limit is not a spaced exponent: ${t}`);
+  for (const t of ['5u^4 2', 'x^2 3', '5 u^4 2x']) ok(EX.spacedExponent(t), `a spaced number after an exponent is read: ${t}`);
+  ok(!EX.spacedExponent('sin^2 3x'), 'a function power ends at the space');
 }
 
 // ── the named answer: exact binding to the asked quantity ───────────────────────────────────────────────────────────────────────────────────
