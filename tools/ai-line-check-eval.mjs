@@ -218,6 +218,7 @@ console.log(`pages ${pages.length} (synthetic ${synth.length} from ${questions.l
 console.log('questions per topic', JSON.stringify(countBy(questions, x => x.topic)));
 console.log('planted errors by type', JSON.stringify(countBy(planted, x => x)));
 console.log(`engine-open lines: ${pages.reduce((n, p) => n + p.open.length, 0)} over ${pages.filter(p => p.open.length).length} pages`);
+if (process.env.AIC_DUMP) fs.writeFileSync(path.join(OUT, 'pages.json'), JSON.stringify(pages.map(p => ({ id: p.id, version: p.version, lines: p.lines, open: p.open, wrongLines: p.wrongLines, key: p.key, prompt: p.q.prompt })), null, 1));
 if (PLAN) process.exit(0);
 
 // ── the provider, counted ────────────────────────────────────────────────────

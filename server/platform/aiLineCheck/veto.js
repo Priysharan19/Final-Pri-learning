@@ -25,6 +25,7 @@ import { readingIsAmbiguous } from '../../../client/src/engine/falseStep.js';
 const BUDGET = 60000;
 const FN = new Set(['sin', 'cos', 'tan', 'sec', 'csc', 'cosec', 'cot', 'ln', 'log', 'sqrt', 'exp', 'abs', 'arcsin', 'arccos', 'arctan', 'pi', 'theta', 'e']);
 const UNKNOWN = Object.freeze({ unknown: true });
+const TRANSFORMS = /\b(?:stretch\w*|translat\w*|reflect\w*|shift\w* (?:up|down|left|right)|dilat\w*|compress\w*|rotat\w*)\b/i;
 
 const tidy = text => String(text ?? '')
   .replace(/\\boxed\{([^}]*)\}/g, '$1').replace(/[−‒–—]/g, '-').replace(/[×·]/g, '*').replace(/÷/g, '/')
@@ -35,8 +36,10 @@ const numberText = v => (Number.isInteger(v) ? String(v) : String(Math.round(v *
 const close = (a, b) => Number.isFinite(a) && Number.isFinite(b) && Math.abs(a - b) <= 1e-9 * Math.max(1, Math.abs(a), Math.abs(b));
 
 /** An expression the engine can parse, or null. Words (other than function names) make a side a label, not an expression. */
+/** Handwriting-style numbers: a thousands space ("12 500", "13 005") and an "x" between two numbers or brackets as a times sign ("12 500 x (1.02)^2"). */
+const handwritten = t => String(t).replace(/(?<![\d.])(\d{1,3})((?:\s\d{3})+)(?![\d])/g, (m, a, rest) => a + rest.replace(/\s/g, '')).replace(/(?<=[\d)])\s+x\s+(?=[\d(])/g, ' * ');
 function exprOf(side) {
-  const s = tidy(side);
+  const s = handwritten(tidy(side));
   if (!s || s.length > 120) return null;
   const words = s.match(/[A-Za-z]{2,}/g) || [];
   if (words.some(w => !FN.has(w.toLowerCase()) && !/^[a-z]{2,3}$/.test(w) )) return null;
@@ -427,7 +430,8 @@ const NAME = new RegExp(`^${NAME_TEXT}$`);
 /** x_1, x_{1} and x_(1) are one name; x1 is its own name (never merged with x_1); x_1 and x_2 stay distinct. */
 const nameKey = n => String(n).replace(/\s+/g, '').replace(/^([A-Za-z])_\(?\{?(\d+)\}?\)?$/, '$1_$2');
 const placesOf = v => { for (let k = 0; k <= 12; k++) if (Math.abs(v - Math.round(v * 10 ** k) / 10 ** k) < 1e-9) return k; return Infinity; };
-const roundHalfUp = (v, k) => Math.floor(v * 10 ** k + 0.5 + 1e-9) / 10 ** k;
+/** Round half AWAY from zero to k places (-0.125 -> -0.13, 0.125 -> 0.13); float noise is cut first so 1.005 is a true half. */
+const roundHalfUp = (v, k) => { const a = Math.round(Math.abs(v) * 10 ** k * 1e6) / 1e6; return Math.sign(v) * Math.floor(a + 0.5) / 10 ** k; };
 function boundNames(above) {
   const bound = new Map(), decided = new Set();
   for (let i = above.length - 1; i >= 0; i--) {
@@ -442,12 +446,40 @@ function boundNames(above) {
     if (sides.length < 2 || sides.slice(1).some(x => !x)) continue;
     const vals = sides.slice(1).map(x => closedOperand(x));
     if (vals.some(v => !v) || vals.some(v => Math.abs(v.v - vals[0].v) > 1e-9 * Math.max(1, Math.abs(vals[0].v)))) continue;
-    if (/^-?\d+(?:\.\d+)?$/.test(sides[1]) && sides.length === 2) continue;       // "x = 2": a case or a root, not a computed value
+    // One path for every exact source: a computed expression (1/8, 0.5 + 0.25) and a terminating decimal written outright (0.125) bind their value alike. A whole number written
+    // outright ("x = 2", "x = -2") is a case or a root, not a computed value, and binds nothing.
+    const literal = /^-?\d+(?:\.\d+)?$/.test(sides[1]) && sides.length === 2;
+    if (literal && Number.isInteger(vals[0].v)) continue;
     // only an exact computation binds: whole numbers and fractions and terminating decimals combined with + - * / ^ and brackets; a function, a percentage, "≈" or "d.p." may be written rounded
-    if (!/[-+*/^()]/.test(sides[1]) || !/^[\d\s.+\-*/()^]+$/.test(sides[1]) || /≈|d\.?p\.?|decimal place|significant|sig\.? ?fig|round/i.test(raw) || !Number.isFinite(vals[0].v)) continue;
+    if ((!literal && !/[-+*/^()]/.test(sides[1].replace(/^-/, ''))) || !/^[\d\s.+\-*/()^]+$/.test(sides[1]) || /≈|d\.?p\.?|decimal place|significant|sig\.? ?fig|round/i.test(raw) || !Number.isFinite(vals[0].v)) continue;
     bound.set(m[1], vals[0].v);
   }
   return bound;
+}
+
+
+/** "When x = 1, u = 7 and when x = 3, u = 11": each name's value at each stated point against the definition the page or the question gives it. */
+function whenCheck(text, { above, prompt }) {
+  const raw = tidy(plainTeX(String(text)));
+  if (!/\b(?:when|at|for|if)\b/i.test(raw) || /[<>≤≥≠]/.test(raw)) return null;
+  const pieces = raw.split(/\s*(?:,|;|\band\b)\s*/i).map(x => x.trim()).filter(Boolean);
+  const defs = { ...promptDefinitions(prompt), ...pageDefinitions(above) };
+  let point = null, checked = 0;
+  for (const piece of pieces) {
+    const w = /^(?:when|at|for|if)\s+([A-Za-z])\s*=\s*(-?\d+(?:\.\d+)?)$/i.exec(piece);
+    if (w) { point = { v: w[1], x: Number(w[2]) }; continue; }
+    const m = /^([A-Za-z])\s*=\s*(-?\d+(?:\.\d+)?)$/.exec(piece);
+    if (!m) return null;
+    const d = defs[m[1]];
+    if (!point || !d || !d.variable || d.variable !== point.v) return null;
+    const e = exprOf(d.rhs);
+    if (!e || e.vars.length !== 1 || e.vars[0] !== point.v) return null;
+    const got = valueAt(e, { [point.v]: point.x });
+    if (got === null) return null;
+    if (Math.abs(got - Number(m[2])) > 1e-9 * Math.max(1, Math.abs(got))) return { refuted: { why: `${m[1]} is ${numberText(got)} when ${point.v} = ${numberText(point.x)}, not ${m[2]}` } };
+    checked++;
+  }
+  return checked ? { proved: { kind: 'substitution-values', short: 'Correct substitution', sentence: 'Putting each value into the definition above gives the value stated here.' } } : null;
 }
 
 /** Every link of "a rel b rel c" between two closed numeric operands: false vetoes, an all-true closed chain is the engine's tick. */
@@ -664,7 +696,7 @@ export function engineCheckLine(text, { above = [], prompt = '', reference = '',
     if (extra) return { refuted: extra };
     // the line against the equation in force and the question's own, an antiderivative against its integrand, a conclusion against the line above
     let more = [];
-    for (const f of [solutionCheck, integralCheck, relationCheck, inequalityStep]) { try { const r = f(text, { above, prompt }); if (r) more.push(r); } catch { /* unknown */ } }
+    for (const f of [solutionCheck, integralCheck, relationCheck, inequalityStep, whenCheck]) { try { const r = f(text, { above, prompt }); if (r) more.push(r); } catch { /* unknown */ } }
     const hit = more.find(r => r.refuted);
     if (hit) return hit;
     const closed = more.find(r => r.proved && r.proved.kind === 'closed-relation');
@@ -718,7 +750,7 @@ function pageRefutation(text, { above, prompt, reference, key, isLast }) {
   if (s) {
     const promptDefs = promptDefinitions(prompt);
     const pageDefs = pageDefinitions(above);
-    for (const defs of [pageDefs, promptDefs]) {
+    for (const defs of [pageDefs, TRANSFORMS.test(String(prompt)) ? {} : promptDefs]) {       // a transformation question makes a NEW function of the given one
       if (Object.keys(defs).length && statementCheck(t, defs) === 'refuted') return { why: 'it disagrees with the function written or given above' };
     }
     // 2. the same letter written again with a free variable: the new right-hand side must equal the one above
@@ -848,7 +880,7 @@ function engineCheckInner(text, { above, prompt }) {
   if (hasDefs) { text = expandDefined(text, defs); above = above.map(l => expandDefined(l, defs)); }
   const s = sidesOf(text);
   if (!s) return UNKNOWN;
-  if (Object.keys(defs).length) {
+  if (Object.keys(defs).length && !TRANSFORMS.test(String(prompt))) {
     const st = statementCheck(tidy(text), defs);
     if (st === 'proved') return { proved: { kind: 'definition', short: 'Agrees with the question', sentence: 'This agrees with the function the question gives.' } };
     if (st === 'refuted') return { refuted: { why: 'it disagrees with the function the question gives' } };
@@ -865,7 +897,7 @@ function engineCheckInner(text, { above, prompt }) {
   // "r = 8 - 2 - 1 = 5": a lone letter before the chain names the value; the equalities after it are what is checked
   if (!labelled && !s.leading && sides.length >= 3 && /^[A-Za-z][\u2032']?$/.test(tidy(sides[0]))) sides = sides.slice(1);
   // a reading that could be taken two ways (sin 2x, e^2x, 1/2x) is not judged either way; the label itself is notation and is not read
-  if (readingIsAmbiguous(sides.join(' = '))) return UNKNOWN;
+  if (readingIsAmbiguous(handwritten(sides.join(' = ')))) return UNKNOWN;
   const prev = lastSideAbove(above, labelled ? labelKey(s.sides[0]) : null);
   const needsAbove = s.leading || labelled;
   if (needsAbove) { if (!prev) return UNKNOWN; chain.push({ expr: prev.expr, text: prev.text, fromAbove: true }); }
