@@ -330,7 +330,7 @@ clearCache();
         // a later decimal for a bound name: tolerated only when it is the exact value correctly rounded to fewer places
         ['Find q.', ['q = 5/2', 'q = 2.6 > 0'], 1, true],
         ['Find q.', ['q = 5/2', 'q = 2.5 > 0'], 1, false],
-        ['Find q.', ['q = 2.5', 'q = 2.6 > 0'], 1, false],                       // not fewer places: compared exactly
+        ['Find q.', ['q = 2.5', 'q = 2.6 > 0'], 1, true],                        // not fewer places: compared exactly
         ['Find q.', ['q = 1/3', 'q = 0.33 > 0'], 1, false],
         ['Find q.', ['q = 2/3', 'q = 0.67'], 1, false],                          // rounded: tolerated
         ['Find q.', ['q = 2/3', 'q = 0.66'], 1, true],                           // truncated: not tolerated (rounding is what "to 2 d.p." means)
@@ -345,7 +345,38 @@ clearCache();
         ['Find x1.', ['x1 = 3 + 5', 'x1 = 8 > 1'], 1, false],
         ['Find x1.', ['x_1 = 3 + 5', 'x1 = 7 > 1'], 1, false],                  // x1 and x_1 are not merged
         ['Find x_1.', ['x_{1} = 3 + 5', 'x_1 = 7 > 1'], 1, true],               // x_{1} is x_1
-        ['Find x_1.', ['x_1 = 3 + 5', 'x_1 = 2 or x_1 = 3'], 1, false]
+        ['Find x_1.', ['x_1 = 3 + 5', 'x_1 = 2 or x_1 = 3'], 1, false],
+        // rounding is half away from zero, positive and negative, from a fraction or a terminating decimal alike
+        ['Find q.', ['q = -1/8', 'q = -0.13 < 0'], 1, false],
+        ['Find q.', ['q = -1/8', 'q = -0.12 < 0'], 1, true],
+        ['Find q.', ['q = 1/8', 'q = 0.13 > 0'], 1, false],
+        ['Find q.', ['q = 1/8', 'q = 0.12 > 0'], 1, true],
+        ['Find q.', ['q = 0.125', 'q = 0.13 > 0'], 1, false],
+        ['Find q.', ['q = 0.125', 'q = 0.12 > 0'], 1, true],
+        ['Find q.', ['q = -0.125', 'q = -0.13 < 0'], 1, false],
+        ['Find q.', ['q = -0.125', 'q = -0.12 < 0'], 1, true],
+        ['Find q.', ['q = 2.5', 'q = 2.6 > 0'], 1, true],
+        ['Find q.', ['q = 2.5', 'q = 2.5 > 0'], 1, false],
+        ['Find x.', ['x = -2', 'x = -3'], 1, false],                             // a whole number written outright is a case, not a binding
+        // the three spellings of a subscript are one name, for the veto and the non-veto
+        ['Find x_1.', ['x_1 = 3/4', 'x_(1) = 1 > 0'], 1, true],
+        ['Find x_1.', ['x_1 = 3/4', 'x_{1} = 1 > 0'], 1, true],
+        ['Find x_1.', ['x_(1) = 3/4', 'x_1 = 1 > 0'], 1, true],
+        ['Find x_1.', ['x_{1} = 3/4', 'x_(1) = 1 > 0'], 1, true],
+        ['Find x_1.', ['x_1 = 3/4', 'x_(1) = 3/4'], 1, false],
+        ['Find x_1.', ['x_1 = 3/4', 'x_{1} = 3/4'], 1, false],
+        ['Find x_1.', ['x_{1} = 3/4', 'x_2 = 1 > 0'], 1, false],
+        // the real handwritten pages: "when x = a, u = b" against the definition; thousands spaces and "x" as a times sign; a transformation makes a new function
+        ['Find the area.', ['Let u = 3x + 4, so du = 3 dx', 'When x = 1, u = 7 and when x = 3, u = 11'], 1, true],
+        ['Find the area.', ['Let u = 3x + 4, so du = 3 dx', 'When x = 1, u = 7 and when x = 3, u = 13'], 1, false],
+        ['Find the area.', ['Let u = 3x + 4, so du = 3 dx', 'At x = 2, u = 10'], 1, false],
+        ['Find the area.', ['Let u = 3x + 4, so du = 3 dx', 'At x = 2, u = 11'], 1, true],
+        ['Interest.', ['A = 12 500 x (1.02)^2', '= 12 500 x 1.0044'], 1, true],
+        ['Interest.', ['A = 12 500 x (1.02)^2', '= 12 500 x 1.0404'], 1, false],
+        ['Interest.', ['A = 12 500 x 1.0404', '= 13 005'], 1, false],
+        ['Interest.', ['A = 12 500 x 1.0404', '= 13 500'], 1, true],
+        ['The graph of $y = x^3$ is stretched vertically by a factor of $3$.', ['y = 3x^3'], 0, false],
+        ['The graph of $y = x^3$ is translated 6 units down.', ['y = x^3 - 6'], 0, false]
       ];
       for (const [prompt, lines, at, wrong] of cases) {
         const items = lying(prompt, lines);

@@ -98,8 +98,10 @@ for (const pg of planted) {
   const parsed = new Map(o.map(i => [i, { verdict: 'correct', comment: 'Consistent with the working.', wrongSpan: '', correctedRhs: '', claim: { kind: 'equation', quantity: 'none', subject: '', label: '', at: '', parts: [pg.lines[i]] } }]));
   const items = AI.decide({ question: pg.q, lines: pg.lines, report: e.report, parsed, open: o, reference: referenceOf(pg.q), answer: { key: pg.q.answerType === 'numeric' ? { kind: 'numeric', value: Number(pg.q.answer.value) } : null, correct: true, submitted: null } });
   const shown = items.find(x => x.index === pg.planted && (x.kind === 'ai-checked' || x.kind === 'engine-proved'));
+  if (process.env.AIC_LIST) (globalThis.__stopped ||= []).push(`${pages.indexOf(pg)}:${shown ? 'shown' : 'stopped'}:${JSON.stringify(pg.lines.slice(Math.max(0, pg.planted - 1), pg.planted + 1))}`);
   if (!shown) { stopped++; byKind[pg.kind].stopped++; } else { if (byKind[pg.kind].left.length < 8) byKind[pg.kind].left.push(pg.lines[pg.planted]); if (process.env.AIC_DEBUG && pg.kind === 'conclusion') console.log('LEFT', JSON.stringify(pg.lines.slice(-2)), pg.q.answerType, JSON.stringify(pg.q.answer).slice(0,80), 'last?', pg.planted === pg.lines.length - 1); }
 }
+if (process.env.AIC_LIST) (await import('node:fs')).writeFileSync(process.env.AIC_LIST, (globalThis.__stopped || []).join('\n'));
 console.log(`veto alone: ${open} planted lines the engine left open; ${stopped} stopped (${(100 * stopped / Math.max(1, open)).toFixed(1)}%); the engine itself crossed ${engineCrossed} and ticked ${engineTicked}`);
 for (const k of KINDS) console.log(`  ${k}: ${byKind[k].stopped} of ${byKind[k].open} stopped${byKind[k].left.length ? `; left, for example: ${byKind[k].left.map(x => JSON.stringify(x)).join(' ; ')}` : ''}`);
 ok(open >= 150, `at least 150 planted lines were open to the layer (${open})`);
