@@ -116,26 +116,26 @@
    }
   },
   "algebra equation": {
-   "count": 271,
+   "count": 272,
    "example": {
     "id": "gen:y11-quadfunc:d2:aaadc5a",
     "line": "y=0"
    },
    "byKind": {
     "generated": 90,
-    "bank": 81,
+    "bank": 82,
     "bank-worked": 100
    }
   },
   "words-only reasoning": {
-   "count": 177,
+   "count": 176,
    "example": {
     "id": "gen:y11-lines:d4:b6d5695",
     "line": "y"
    },
    "byKind": {
     "generated": 43,
-    "bank": 26,
+    "bank": 25,
     "bank-worked": 108
    }
   },

@@ -381,6 +381,72 @@ const phrase = (m, i) => m.marks.find(x => x.n === i + 1)?.phrase ?? null;
     const un = fp("f'(x) = 2"); ok(at(un, 1) !== 'ok' && at(un, 1) !== 'break', `f never defined: a note (${at(un, 1)})`);
     const twice = fp('Let f(x) = 2x + 6', 'Let f(x) = x^2', "f'(x) = 2"); ok(at(twice, 3) !== 'ok' && at(twice, 3) !== 'break', `f defined twice: a note (${at(twice, 3)})`);
     const nt = fp('Let g(x) = x^2', "g'(x) = 3"); ok(at(nt, 2) !== 'ok', 'a number for a changing derivative with no point is not ticked'); }
+
+  // ── the third review: f′(a) and f(a) at a number, rounded decimals, y and dy/dx clauses on a point line ──
+  const at3 = (m, i) => m.rep.lines[i]?.status;
+  const f3 = (...ls) => run(prod, [...FP, ...ls], '4x^3 + 15x^2');
+  for (const [def, t] of [['Let f(x) = x^3', "f'(0) = 0"], ['Let f(x) = x^3', "f'(2) = 12"], ['Let f(x) = 2x + 6', "f'(1) = 2"], ['Let f(x) = x^3', 'f(2) = 8'], ['Let f(x) = x^3', "f''(2) = 12"], ['Let f(x) = x^3', "f'(x) = 3x^2"]]) {
+    const m = f3(def, t); ok(at3(m, 2) === 'ok', `${def}, ${t} is true of the page's own f: ticked (${at3(m, 2)})`); }
+  for (const [def, t] of [['Let f(x) = x^3', "f'(2) = 13"], ['Let f(x) = x^3', 'f(2) = 9'], ['Let f(x) = x^3', "f''(2) = 6"], ['Let f(x) = 2x + 6', "f'(1) = 3"]]) {
+    const m = f3(def, t); ok(at3(m, 2) === 'break', `${def}, ${t} is false of the page's own f: crossed (${at3(m, 2)})`); }
+  { const m = f3("g'(2) = 12"); ok(at3(m, 1) === 'note', `a name neither the question's nor the page's is a note (${at3(m, 1)})`);
+    const mm = f3('Let f(x) = x^3', 'Let f(x) = x^2', "f'(2) = 12"); ok(at3(mm, 3) === 'note', `f defined twice: a note (${at3(mm, 3)})`); }
+  // rounded values: correctly rounded or truncated is true, more than one unit in the last place off is false, in between is a note; a trig decimal needs the angle unit
+  const rr = (def, t, pre = []) => f3(...pre, def, t);
+  for (const [def, t] of [['Let u = e^x', 'At x = 1: u = 2.718'], ['Let u = e^x', 'At x = 1: u = 2.72'], ['Let u = e^x', 'At x = 2: u = 7.389'], ['Let u = e^x', 'At x = 2: u = 7.38'], ['Let u = ln(x)', 'At x = 2: u = 0.6931'], ['Let u = ln(x)', 'At x = 2: u = 0.693']]) {
+    const m = rr(def, t); ok(at3(m, 2) === 'ok', `${t} (rounded or truncated, exact ${def}) is ticked (${at3(m, 2)})`); }
+  for (const [def, t] of [['Let u = e^x', 'At x = 1: u = 2.7'], ['Let u = e^x', 'At x = 1: u = 2.7183'], ['Let u = e^x', 'At x = 2: u = 7.38906']]) { const m = rr(def, t); ok(at3(m, 2) !== 'break', `${t}: not crossed (${at3(m, 2)})`); }
+  for (const [def, t] of [['Let u = e^x', 'At x = 1: u = 2.74'], ['Let u = e^x', 'At x = 2: u = 7.399'], ['Let u = e^x', 'At x = 1: u = 3.718']]) { const m = rr(def, t); ok(at3(m, 2) === 'break', `${t}: more than a unit in the last place off is crossed (${at3(m, 2)})`); }
+  { const sin = rr('Let u = sin(x)', 'At x = 1: u = 0.8415'); ok(at3(sin, 2) === 'note', `a trig decimal with no angle unit on the page is a note (${at3(sin, 2)})`);
+    const rad = rr('Let u = sin(x)', 'At x = 1: u = 0.8415', ['Work in radians.']); ok(at3(rad, 3) === 'ok', `radians fixed: ticked (${at3(rad, 3)})`);
+    const radw = rr('Let u = sin(x)', 'At x = 1: u = 0.8425', ['Work in radians.']); ok(at3(radw, 3) === 'break', `radians fixed: 0.8425 is crossed (${at3(radw, 3)})`);
+    const assigned = run(prod, [...FP, 'Let u = e^x', 'u = 2.718', 'dy/dx = 5'], '4x^3 + 15x^2'); ok(at3(assigned, 3) !== 'ok', 'a rounded constant for a non-linear definition fixes no point'); }
+  // y and dy/dx clauses beside u, v clauses
+  const PQ3 = [...PQ];
+  const mix = (t) => run(prod, [...PQ3, t], '4x^3 + 15x^2');
+  ok(at3(mix("At x = 1: u = 1, dy/dx = 19, u' = 3"), 2) === 'ok', 'a true dy/dx clause beside u and u′ at the point: ticked');
+  ok(at3(mix("At x = 1: u = 1, dy/dx = 20, u' = 3"), 2) === 'break', 'a false dy/dx clause is crossed');
+  ok(at3(mix("At x = 1: u = 1, dy/dx = 19, u' = 4"), 2) === 'break', 'a false u′ clause beside a true dy/dx is crossed');
+  ok(at3(mix("At x = 1: y = 6, u' = 3"), 2) === 'ok', 'the question\'s y at the point is judged against the question');
+  ok(at3(mix("At x = 1: u = 1, dy/dx = 19.0, u' = 3"), 2) !== 'break', 'a decimal dy/dx is not crossed');
+
+  // ── the general rule: no line that main ticks or notes is crossed by this branch unless it is provably false ──
+  // Every true line of 12 functions (polynomial, trigonometric, exponential, logarithmic) at 3 points as `f(a) = …`, `f′(a) = …`, `f″(a) = …`, `At x = a: u = …, v = 6` and
+  // `At x = a: u′ = …`, the decimals correctly rounded and truncated, with and without the angle unit; main's verdict on each is in the fixture (written from a checkout of main).
+  // Here: none is crossed, none main ticked is lost, and the same line two units in its last place off is never ticked.
+  {
+    const E = await import('../../client/src/engine/expr.js');
+    const mainSt = JSON.parse((await import('node:fs')).readFileSync(new URL('./fixtures/page-claims-main-2026-12-01.json', import.meta.url), 'utf8'));
+    const val = (t, x) => E.evaluate(E.parse(E.normalize(t)), { x });
+    const d1 = (t, x) => (val(t, x + 1e-5) - val(t, x - 1e-5)) / 2e-5, d2 = (t, x) => (val(t, x + 1e-3) - 2 * val(t, x) + val(t, x - 1e-3)) / 1e-6;
+    const fmt = (v, dp, mode) => { const sc = 10 ** dp; return ((mode === 'trunc' ? Math.trunc(v * sc + 1e-9) : Math.round(v * sc)) / sc).toFixed(dp); };
+    const P0 = 'Differentiate y = (2x + 6)^5 using the chain rule.';
+    let n = 0, crossed = 0, lost = 0, wrongTicked = 0, missing = 0;
+    for (const f of ['x^3', 'x^2 + 3x', '2x + 6', '3x^2 - 2x + 1', 'x^4', 'sin(x)', 'cos(2x)', 'e^x', 'e^(2x)', 'ln(x)', 'ln(3x + 1)', 'sqrt(x)']) for (const a of [1, 2, 0.5]) {
+      const poly = !/sin|cos|e\^|ln|sqrt/.test(f), V = val(f, a), D = d1(f, a), D2 = d2(f, a), specs = [];
+      const texts = (v, mode) => (poly ? [String(Math.round(v * 1e3) / 1e3)] : [fmt(v, 4, mode), fmt(v, 3, mode)]);
+      for (const mode of ['round', 'trunc']) {
+        for (const t of texts(V, mode)) { specs.push({ lines: [`Let f(x) = ${f}`, `f(${a}) = ${t}`], t }); specs.push({ lines: [`Let u = ${f}`, `At x = ${a}: u = ${t}, v = 6`], t }); }
+        for (const t of texts(D, mode)) { specs.push({ lines: [`Let f(x) = ${f}`, `f'(${a}) = ${t}`], t }); specs.push({ lines: [`Let u = ${f}`, `At x = ${a}: u' = ${t}`], t }); }
+        if (poly) for (const t of texts(D2, mode)) specs.push({ lines: [`Let f(x) = ${f}`, `f''(${a}) = ${t}`], t });
+      }
+      for (const radians of poly ? [false] : [false, true]) for (const sp of specs) {
+        const pre = radians ? [P0, 'Work in radians.'] : [P0], L = [...pre, ...sp.lines], idx = L.length - 1;
+        const st = run(q7, L, '10(2x + 6)^4').rep.lines[idx]?.status; n++;
+        const before = mainSt[`${f}|${a}|${radians}|${sp.lines.at(-1)}`];
+        if (before === undefined) missing++;
+        if (st === 'break') crossed++;
+        if (before === 'ok' && st !== 'ok') lost++;
+        const dec = /\.(\d+)$/.exec(sp.t), unit = dec ? 10 ** -dec[1].length : 1, wt = dec ? (Number(sp.t) + 2 * unit).toFixed(dec[1].length) : String(Number(sp.t) + 1);
+        const W = L.slice(); W[idx] = W[idx].replace(/(u'? = |\) = |= )-?[\d.]+(, v = 6)?$/, (m0, a0, b0) => `${a0}${wt}${b0 ?? ''}`);
+        if (run(q7, W, '10(2x + 6)^4').rep.lines[idx]?.status === 'ok') wrongTicked++;
+      }
+    }
+    ok(n === 822 && missing === 0, `the battery is the fixture's (${n} lines, ${missing} missing from the fixture)`);
+    ok(crossed === 0, `${n} true lines about the page's own functions and rounded values: ${crossed} crossed`);
+    ok(lost === 0, `no line main ticked is lost (${lost})`);
+    ok(wrongTicked === 0, `the same lines two units in the last place off: ${wrongTicked} ticked`);
+  }
 }
 
 // ── the named answer: exact binding to the asked quantity ───────────────────────────────────────────────────────────────────────────────────

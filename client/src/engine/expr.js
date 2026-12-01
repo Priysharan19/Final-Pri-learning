@@ -1454,7 +1454,7 @@ function inverseTrigInDegrees(node) {
   return out;
 }
 /** The same equation with the argument of every direct trig function read in degrees: `sin B` at B = 106 is sin 106°, the unit the question works in. */
-function directTrigInDegrees(node) {
+export function directTrigInDegrees(node) {
   if (!node || typeof node !== 'object') return node;
   const out = Array.isArray(node) ? node.slice() : { ...node };
   for (const key of Object.keys(out)) if (out[key] && typeof out[key] === 'object') out[key] = directTrigInDegrees(out[key]);

@@ -22,7 +22,7 @@ export function pageClaimLines(q, report, open) {
   if (!report || !Array.isArray(report.lines)) return report;
   const brk = report.lines.findIndex(l => l?.status === 'break');
   const limit = brk >= 0 ? brk : report.lines.length;
-  const ctx = { relation: 'derivative', variable: variableOf(q?.prompt), dependent: 'y', canonical: null };
+  const ctx = { relation: 'derivative', variable: variableOf(q?.prompt), dependent: 'y', canonical: null, prompt: q?.prompt };
   const known = knownOf(q?.prompt);
   const texts = report.lines.map(l => String(l?.text ?? ''));
   let n = 0;
