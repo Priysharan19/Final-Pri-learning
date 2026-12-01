@@ -197,6 +197,7 @@ function chainOf(text, mode, env, wq = null) {
 }
 
 const WORLD_MEMO = new Map();
+const USES_S = /(?<![A-Za-z_\\])S(?![A-Za-z_0-9])/;
 const CASEWORDS = /\b(?:case|if|when|assume|suppose|either|where|given|let)\b/i;
 
 /** The question's triangle(s) as environments: [{ a: 20, A: 1.2, ... }]: one for a labelled or SAS triangle, two or one for SSA. */
@@ -290,7 +291,7 @@ function judgeOneRaw(ch, pc, mode, flags = {}) {
   const bad = hops.find(h => h.kind === 'differ');
   if (bad && (far(bad) || bad.a.loose)) return { verdict: null };   // a probability named P(A) is often written for the one the question asks (`P(A)` for `P(A | B)`): it is ticked when it is right, never crossed
   // a line above that only defines something (`t^2 = 25/64`) is not the head a later `= 39/89` continues: only a chain the page is already working along (a continuation), or a name the question fixes, is
-  const anchored = !pc || pc.cont || pc.sides[0].quantity || pc.sides[0].env || pc.sides.length > 2;
+  const anchored = !pc || pc.cont || (pc.sides[0].quantity && close(pc.sides[0].v, pc.sides[pc.sides.length - 1].v)) || pc.sides[0].env || pc.sides.length > 2;
   if (bad && bad.fromAbove && !anchored) return { verdict: null };
   if (bad) {
     if (ch.ambiguous || (pc && pc.ambiguous) || /[≈≃]/.test(ch.text)) return { verdict: null };
@@ -725,9 +726,10 @@ function labelValueOf(label, prompt, memo) {
   const key = String(prompt ?? '');
   const w = (memo.get(key) ?? (() => { const o = { series: (() => { try { return seriesWorld(prompt); } catch { return null; } })(), prob: (() => { try { return probabilityWorld(prompt); } catch { return null; } })() }; memo.set(key, o); return o; })());
   let m;
-  if (/^(?:A|FV|Amount|Total|Interest|I)$/.test(L)) { const c = compoundWorld(prompt); if (c) return { v: /^(?:Interest|I)$/.test(L) ? c.A - c.P : c.A }; }
-  if (w.series && w.series.N && /^(?:S|Sum|Total)$/.test(L)) { const v = w.series.S(w.series.N); return Number.isFinite(v) ? { v } : null; }
-  if (w.series && (m = /^([ST])_?(\d{1,3})$/.exec(L))) { const n = Number(m[2]); const v = m[1] === 'S' ? w.series.S(n) : w.series.T(n); return Number.isFinite(v) ? { v } : null; }
+  if (/^(?:A|FV|Amount|Total|Interest|I)$/.test(L)) { const c = compoundWorld(prompt); if (c) return { v: /^(?:Interest|I)$/.test(L) ? c.A - c.P : c.A, loose: true }; }
+  // a bare S, Sum or Total may mean an area, a distance, a running total: it is ticked when it is the sum the question states, and never crossed
+  if (w.series && w.series.N && /^(?:S|Sum|Total)$/.test(L) && !(L === 'S' && USES_S.test(plainPrompt(prompt)))) { const v = w.series.S(w.series.N); return Number.isFinite(v) ? { v, loose: true } : null; }
+  if (w.series && (m = /^([ST])_?(\d{1,3})$/.exec(L)) && !new RegExp(`(?<![A-Za-z_\\\\])${m[1]}(?:(?![A-Za-z_0-9])|_[{(]?\\d)`).test(plainPrompt(prompt))) { const n = Number(m[2]); const v = m[1] === 'S' ? w.series.S(n) : w.series.T(n); return Number.isFinite(v) ? { v } : null; }
   if (w.prob && (m = /^P\(([A-Z])(?:(?:and|∩)([A-Z])|(?:or|∪)([A-Z])|\|([A-Z]))?\)$/.exec(L))) {
     const { N, n, nb, X, Y } = w.prob;
     const ev = c => (c === X || c === Y ? n[c] : null);

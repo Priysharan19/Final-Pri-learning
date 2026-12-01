@@ -161,7 +161,8 @@ ok(last(GRP, ['16/26 = 8/13', 'P(A) = 0.6154']) !== 'cross', 'P(A) written for t
 ok(last(GRP, ['P(C) = 5/46']) === 'note', 'an event the question does not name is a note');
 const MON = 'An investment bond of \\$12,500 grows at 2% per annum, compounded annually. How much interest has been earned after 2 years, in dollars?';
 ok(last(MON, ['A = 12 500 x (1.02)^2']) === 'tick' && last(MON, ['Interest = 13 005 - 12 500']) === 'tick' && last(MON, ['Interest = 13 005 - 12 500 = 505']) === 'tick', 'compound interest from the numbers the question gives');
-ok(last(MON, ['A = 12 500 x (1.04)^2']) === 'cross' && last(MON, ['Interest = 13 005 - 12 000']) === 'cross', 'a wrong rate or a wrong principal is crossed');
+ok(last(MON, ['A = 12 500 x (1.04)^2']) === 'note' && last(MON, ['Interest = 13 005 - 12 000']) === 'note', 'a wrong rate or a wrong principal under a bare name is a note, never ticked and never crossed (A and Interest can mean something else)');
+ok(last(MON, ['A = 12 500 x (1.02)^2', '= 12 500 x 1.0044']) === 'cross', 'a continuation of the proved amount is still crossed');
 ok(last('\\$90,000 is invested for 2 years, compounded annually, and grows to \\$104,976. What is the rate?', ['A = 90 000 x (1.04)^2']) === 'note', 'when the rate is what is asked, the amount is not fixed by the question');
 ok(last('\\$12,500 grows at 2% per annum, compounded monthly, for 2 years. Find the amount.', ['A = 12 500 x (1.02)^2']) === 'note', 'monthly compounding is not read');
 
@@ -231,7 +232,7 @@ ok(last('A group of 46 students.', ['P(A | B) = P(A ∩ B) / P(B)']) === 'tick',
 
   // 4. a sum ticked against the wrong series
   const SUM = 'Evaluate $\\displaystyle\\sum_{k=1}^{4}(2k+1)$.';
-  ok(last(SUM, ['S = 2 + 4 + 6 + 8 = 20']) === 'cross' && /24/.test(says(SUM, ['S = 2 + 4 + 6 + 8 = 20'])), 'the sum of the wrong series is crossed against the question');
+  ok(last(SUM, ['S = 2 + 4 + 6 + 8 = 20']) === 'note', 'a bare S that contradicts the sum in the question is not ticked and not crossed');
   ok(last(SUM, ['S = 3 + 5 + 7 + 9 = 24']) === 'tick' && last(SUM, ['S = 3 + 5 + 7 + 9']) === 'tick', 'the right series is ticked');
   ok(/arithmetic/i.test(says(BALL, ['x = 2 + 3 = 5'])) && !/follows|question/i.test(says(BALL, ['x = 2 + 3 = 5'])), 'a chain that only checks arithmetic says arithmetic and nothing about the question');
   ok(/Nothing here checks/.test(run(BALL, [note('= 2 + 3'), note('= 5')]).pop().note), 'the sentence says it does not check the calculation');
@@ -242,6 +243,36 @@ ok(last('A group of 46 students.', ['P(A | B) = P(A ∩ B) / P(B)']) === 'tick',
   ok(JSON.stringify(kinds(QUAD, ['Solve x^2 - 5x + 6 < 0', 'x^2 - 5x < -6', 'x(x - 5) < -6'], R)) === '["note","tick","tick"]', 'a correct step then its rewrite are ticked');
   ok(last(QUAD, ['Solve x^2 - 5x + 6 < 0', 'x^2 - 5x < 6', '(x - 2)(x - 3) < 0'], R) === 'tick', 'a later line is compared with the question, not with the unverified one');
   ok(last(QUAD, ['Solve x^2 - 5x + 6 < 0', 'x >= 0', '(x - 2)(x - 3) < 0'], R) === 'tick' && last(QUAD, ['Solve x^2 - 5x + 6 < 0', 'x >= 0', 'x < 2 or x > 3'], R) !== 'cross', 'a loose condition in between: ticked when right, never crossed');
+}
+
+
+// ── re-review of PR #1150: a bare name is never crossed ──────────────────────────────────────────────
+{
+  const TRUE_PAGES = [
+    ['Find the area S of a rectangle 3 by 4, and evaluate $\\displaystyle\\sum_{k=1}^{4}(2k+1)$.', ['S = 3 × 4', '= 12']],
+    ['Find the area S of a triangle with base 6 and height 4. Hence evaluate $\\displaystyle\\sum_{k=1}^{4} k$.', ['S = 1/2 × 6 × 4 = 12']],
+    ['A car travels S metres. Evaluate $\\displaystyle\\sum_{k=1}^{4}(2k+1)$.', ['S = 5 × 3 = 15']],
+    ['\\$1000 is deposited yearly at 5% per annum. Also evaluate $\\displaystyle\\sum_{k=1}^{3} 2^{k}$.', ['Total = 1000 + 1050 + 1102.5', '= 3152.5']],
+    ['Evaluate $\\displaystyle\\sum_{k=1}^{4}(2k+1)$.', ['S = 3 + 5 = 8', 'S = 3 + 5 + 7 = 15']],
+    ['Evaluate $\\displaystyle\\sum_{k=1}^{4}(2k+1)$.', ['Sum = 3 + 5 + 7', 'Total = 15']],
+    ['Evaluate $\\displaystyle\\sum_{k=1}^{4}(2k+1)$.', ['S = 3 × 4 = 12']],
+  ];
+  for (const [pr, ls] of TRUE_PAGES) ok(kinds(pr, ls).every(k => k !== 'cross'), `a true line under a bare name is never crossed: ${ls[0]}`);
+  const SUM4 = 'Evaluate $\\displaystyle\\sum_{k=1}^{4}(2k+1)$.';
+  ok(last(SUM4, ['S = 3 + 5 + 7 + 9 = 24']) === 'tick' && last(SUM4, ['Total = 3 + 5 + 7 + 9 = 24']) === 'tick', 'the stated sum is ticked under S and Total');
+  for (const wrong of ['S = 2 + 4 + 6 + 8 = 20', 'Sum = 3 + 5 + 7 + 8 = 23', 'Total = 24 + 1', 'S = 3 + 5 + 7 + 9 + 1']) ok(last(SUM4, [wrong]) === 'note', `a wrong sum under a bare name is never ticked: ${wrong}`);
+  ok(last('Find the area S of a rectangle 3 by 4, and evaluate $\\displaystyle\\sum_{k=1}^{4}(2k+1)$.', ['S = 3 × 4 = 12']) !== 'cross', 'a prompt that uses S for something else: S is not the sum');
+  // an indexed name that the prompt also uses for something else is unknown
+  ok(last('The series $S_{4}$ is shown. Evaluate $\\displaystyle\\sum_{k=1}^{4}(2k+1)$ where T is a time.', ['S_4 = 24', 'S_4 = 25']) !== 'cross', 'an indexed name used elsewhere in the prompt is unknown');
+  ok(last(SUM4, ['S_4 = 25']) === 'cross' && last(SUM4, ['S_4 = 24']) === 'tick', 'an explicitly indexed sum is still crossed when wrong');
+  // other names: a probability, compound-interest words, an area
+  ok(last('A bag has 3 red and 5 blue marbles. Find P, the chance of red, correct to 2 decimal places.', ['P = 3/8', 'P = 0.38']) !== 'cross', 'P = is never crossed');
+  for (const w of ['Area = 12 × 5', 'Interest = 13 005 - 12 000', 'A = 12 500 x (1.04)^2', 'Total = 99', 'P(B) = 28/46']) ok(last(MON_OR_GRP(w), [w]) !== 'cross', `a word or letter name is never crossed: ${w}`);
+  function MON_OR_GRP(w) { return /^P\(/.test(w) ? 'In a group of $46$ students, $18$ play violin ($A$), $26$ play piano ($B$) and $16$ play both.' : 'An investment of \\$12,500 grows at 2% per annum, compounded annually. Find the interest after 2 years. Area of the plot is also needed.'; }
+  // the hover detail of an arithmetic-only tick carries the caveat
+  const r = run('Evaluate $\\displaystyle\\sum_{k=1}^{3} 2\\cdot 3^{k}$ for the plot.', [note('x = 6 + 18 + 54 = 78')]);
+  const shownLine = displayFields(Q('Evaluate.'), { lines: r, summary: {} }, null).lines[0];
+  ok(shownLine.status === 'ok' && /arithmetic/i.test(shownLine.explain?.short ?? '') && /Nothing here checks/.test(shownLine.explain?.sentence ?? '') && /Nothing here checks/.test(shownLine.note ?? ''), 'the short reason says arithmetic, and the detail the student opens carries the caveat');
 }
 
 // ── not for another edition, and the rest of the page is left alone ──────────────────
