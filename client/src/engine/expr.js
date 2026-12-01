@@ -274,6 +274,19 @@ const E_POWER_FORM = new RegExp(`(?<![A-Za-z]{2})(?<!\\.)e\\s*\\^\\s*(-?)\\s*(\\
 /** The input in the engine's plain notation with its commas kept: a line rewritten under another reading must still say what it said. */
 function readable(input) { return normalize(String(input ?? '').replace(/,/g, '\u0001')).replace(/\u0001/g, ','); }
 
+/**
+ * A number written as an exponent and then a space and another number (`u^4 2`, `x^2 3`): the reader may have dropped a times sign
+ * (u^4 x 2) or the digits may be one exponent (u^42), and the engine's number grouping reads the second. No one reading is the student's,
+ * so a line with it is never crossed and never ticked. A function power (`sin^2 3x`) ends its exponent at the space: not this.
+ */
+export function spacedExponent(input) {
+  let s;
+  try { s = readable(input); } catch { return false; }
+  if (!s || s.length > 400) return false;
+  for (const m of s.matchAll(/\^\s*\(?\s*-?\d+ +(?=[\d.])/g)) if (!FUNCTION_POWER_BASE.test(s.slice(0, m.index))) return true;
+  return false;
+}
+
 /** Each juxtaposed two-reading form in the input: { form: 'e^2x', reading: 'e^(2x)', literal: 'e^2 times x' }, in the order written. */
 export function ambiguousForms(input) {
   let s;
@@ -284,6 +297,7 @@ export function ambiguousForms(input) {
   take(ROOT_FORM, (w, f, k, v) => ({ form: w.replace(/\s+/g, ''), reading: `${f}(${k}${v})`, literal: `${f}(${k}) times ${v}` }));
   take(LOG_FORM, (w, f, k, v) => ({ form: w.replace(/\s+/g, ''), reading: `${f}(${k}${v})`, literal: `${f}(${k}) times ${v}` }));
   take(E_POWER_FORM, (w, neg, k, v) => ({ form: w.replace(/\s+/g, '').replace(/^.*?(e\^)/, '$1'), reading: `e^(${neg}${k}${v})`, literal: `e^${neg}${k} times ${v}` }));
+  if (spacedExponent(s)) out.push({ at: -1, form: 'a number after an exponent', reading: 'the exponent, then a product', literal: 'one longer exponent' });
   return out.sort((a, b) => a.at - b.at).map(({ at, ...rest }) => rest);
 }
 

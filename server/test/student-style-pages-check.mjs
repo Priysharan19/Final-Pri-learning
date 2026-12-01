@@ -310,6 +310,43 @@ const phrase = (m, i) => m.marks.find(x => x.n === i + 1)?.phrase ?? null;
   const ptw = pt.slice(); ptw[5] = 'dy/dx = 24(1)(3 + 2)^3';
   ok(!tickedAt(run(qe, ptw, '24x(3x^2 + 1)^3'), 5), 'a wrong value at the point is not ticked');
   const ptn = pt.slice(); ptn[4] = 'Then:'; ok(tickedAt(run(qe, ptn, '24x(3x^2 + 1)^3'), 5) === false, 'no point on the page: the constant claim is not read at a point');
+
+  // ── review of PR 1149: the point IN FORCE, the line's own point, a spaced exponent, a constant for a defined letter ──
+  const Y = ['Differentiate y = (3x^2 + 1)^4 using the chain rule.', 'Let u = 3x^2 + 1, so y = u^4'];
+  const st = (m, i) => m.rep.lines[i]?.status;
+  // stale point: At x = 1 / 1536 (true) / At x = 2 / 1536 (wrong at 2) / the x = 1 value again (stale) / the value at 2 (true)
+  const stale = run(qe, [...Y, 'At x = 1', 'dy/dx = 1536', 'At x = 2', 'dy/dx = 1536', 'dy/dx = 24(1)(4)^3', 'dy/dx = 48(13)^3'], '24x(3x^2 + 1)^3');
+  ok(st(stale, 3) === 'ok', `stale page: the value at the point in force is ticked (${[2, 3, 4, 5, 6, 7].map(i => st(stale, i))})`);
+  ok(st(stale, 5) !== 'ok', 'stale page: 1536 at x = 2 is not ticked');
+  ok(st(stale, 6) !== 'ok' && st(stale, 6) !== 'break', 'stale page: the x = 1 value after At x = 2 is a note, neither ticked nor crossed');
+  ok(st(stale, 7) === 'ok', 'stale page: 48(13)^3 at x = 2 is ticked');
+  const three = run(qe, [...Y, 'When x = 1:', 'dy/dx = 1536', 'x = 2:', 'dy/dx = 48(13)^3', 'sub x = 3', 'dy/dx = 72(28)^3'], '24x(3x^2 + 1)^3');
+  ok([3, 5, 7].every(i => st(three, i) === 'ok'), `a sequence of points (when x = a, x = a:, sub x = a): each value ticked at its own point (${[3, 5, 7].map(i => st(three, i))})`);
+  const wrongNow = run(qe, [...Y, 'At x = 1', 'dy/dx = 1536', 'At x = 2', 'dy/dx = 1537'], '24x(3x^2 + 1)^3');
+  ok(st(wrongNow, 5) !== 'ok', 'a value that fits no point is not ticked');
+  // a line that names its own point
+  for (const t of ['At x = 1, dy/dx = 24(1)(4)^3', 'x = 1: dy/dx = 24(1)(4)^3', 'dy/dx|x=1 = 1536', 'dy/dx at x = 1 = 1536', "y'(1) = 1536"]) {
+    const m = run(qe, [...Y, 'At x = 2', t], '24x(3x^2 + 1)^3');
+    ok(st(m, 3) === 'ok', `own point beats the point in force: ${t} (${st(m, 3)})`);
+  }
+  for (const t of ['At x = 1, dy/dx = 24(1)(4)^3 + 1', 'dy/dx|x=1 = 1537', "y'(1) = 48(13)^3"]) { const m = run(qe, [...Y, 'At x = 1', t], '24x(3x^2 + 1)^3'); ok(st(m, 3) !== 'ok', `own point, wrong value, never ticked: ${t} (${st(m, 3)})`); }
+  // multiple variables: the other letter's value is not the point
+  const multi = run(qe, [...Y, 'At x = 1, y = 256', 'dy/dx = 1536'], '24x(3x^2 + 1)^3');
+  ok(st(multi, 3) === 'ok', `a second letter on the point line does not hide the point (${st(multi, 3)})`);
+  // spaced exponent: u^4 2 is u^42 or u^4 times 2, never crossed
+  for (const t of ['dy/dx = 5 u^4 2', 'dy/dx = 5u^4 2', 'dy/dx = 5(2x + 6)^4 2']) {
+    const m = run(q7, [P7[0], P7[1], t, '= 10(2x + 6)^4'], '10(2x + 6)^4');
+    ok(st(m, 2) === 'note' && !crossedAt(m, 3), `a spaced number after an exponent is a note, never a cross: ${t} (${st(m, 2)}; the next line ${st(m, 3)})`);
+  }
+  ok(run(q7, [P7[0], 'dy/dx = 5(2x + 6)^4 × 2'], '10(2x + 6)^4').rep.lines[1].status === 'ok', 'a written times sign is read as written');
+  // a constant given to a letter the page defined fixes a point
+  const asg = run(q7, [P7[0], 'u = 2x + 6', 'u = 8', 'dy/dx = 10 × 4096', 'dy/dx = 10 × 4097'], '10(2x + 6)^4');
+  ok(st(asg, 3) === 'ok', `u = 2x + 6 then u = 8 is x = 1: 10 × 4096 is ticked (${st(asg, 3)})`);
+  ok(st(asg, 4) !== 'ok', 'the same page: 10 × 4097 is not ticked');
+  const nl = run(qe, [...Y, 'u = 3x^2 + 1', 'u = 4', 'dy/dx = 24 × 64', 'dy/dx = 5'], '24x(3x^2 + 1)^3');
+  ok(st(nl, 4) !== 'break', `a non-linear definition has no unique point: a constant line that could be true is never crossed (${st(nl, 4)})`);
+  const none = run(q7, [P7[0], 'Let u = 2x + 6', 'dy/dx = 10 × 4097'], '10(2x + 6)^4');
+  ok(st(none, 2) !== 'ok', 'no point on the page: a constant line is not ticked');
 }
 
 // ── the named answer: exact binding to the asked quantity ───────────────────────────────────────────────────────────────────────────────────

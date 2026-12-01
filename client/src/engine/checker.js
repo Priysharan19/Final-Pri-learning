@@ -6,7 +6,7 @@
 // ─────────────────────────────────────────────────────────────────────────────
 
 import en from '../i18n/strings.en.js';
-import { normalize, parse, evaluate, exprEquivalent, ambiguousReadings, ambiguousForms, numsClose, variablesOf, withEvaluationBudget, equationHoldsNear } from './expr.js';
+import { normalize, parse, evaluate, exprEquivalent, ambiguousReadings, ambiguousForms, spacedExponent, numsClose, variablesOf, withEvaluationBudget, equationHoldsNear } from './expr.js';
 
 // Every sum term and counting-loop turn spent while one answer or one page of
 // working is checked comes out of this — see "What an evaluation may cost" in expr.js.
@@ -823,6 +823,7 @@ const UNREAD = {
   long: `Not checked: this line is longer than ${WORKING_LIMITS.lineChars} characters. Write one step per line.`,
   many: 'Not checked: this is more working than can be checked. Keep to the steps of your method.',
   // FUNCTION_ARGUMENT_RULE 7 (expr.js): e^2x, sqrt2x, log2x have two conventional readings, so a line with one is never ticked or crossed.
+  spaced: 'Not checked: a number follows an exponent after a space (u^4 2 is u^42 or u^4 times 2), so this line can be read two ways and is not marked right or wrong. Write the times sign.',
   brackets: 'Not checked: this can be read two ways (e^2x is e^(2x) or e^2 times x; sqrt2x is sqrt(2x) or sqrt(2) times x; log2x is log(2x) or log base 2 of x), so it is not marked right or wrong. Put the argument in brackets.'
 };
 
@@ -1496,6 +1497,7 @@ function stepCheckSingle(meta, workingText, system = null, { loneBranches = fals
     if (expLogOpen.length && before && before.status === 'note' && !before.check && String(before.text).includes('=')) expLogUncertain = true;
     const skipped = unreadNote(unread[i]);
     if (skipped) { out.push({ text: line, status: 'note', note: skipped, unread: true, ...(skipped === UNREAD.brackets ? { ambiguous: true } : {}) }); return; }
+    if (!skipped && spacedExponent(line)) { out.push({ text: line, status: 'note', note: UNREAD.spaced, unread: true, ambiguous: true }); return; }
     let status = 'note';
     let note;
     let lineDiagnosis = null;
@@ -2096,7 +2098,7 @@ function stepCheckSingle(meta, workingText, system = null, { loneBranches = fals
         const onlyIntegralAux = /∫/.test(proseClean) && !/[→]|d\/d[a-z]\s*[(\[a-z0-9]|\b[uvw]\b|\bd[uvw]\b/i.test(proseClean);
         const provenFalse = assessed && assessed.status === 'break' && !SIDE_DEFINITION.test(squashed)
           && (!AUXILIARY_CALCULUS.test(proseClean) || onlyIntegralAux || /^\s*=/.test(String(line).trim()) || DERIVATIVE_CLAIM.test(squashed))
-          && (onPage && onPage.proofLine === null ? false : lineProvenFalse(onPage?.proofLine || line, calculus, out.map(l => String(l.text))));
+          && (onPage?.atOwnPoint ? true : onPage && onPage.proofLine === null ? false : lineProvenFalse(onPage?.proofLine || line, calculus, out.map(l => String(l.text))));
         if (assessed && assessed.status === 'break' && !assessed.side && !provenFalse && (SIDE_DEFINITION.test(squashed) || AUXILIARY_CALCULUS.test(proseClean) || !DERIVATIVE_CLAIM.test(squashed)
             || calculus?.relation === 'antiderivative')) {   // a derivative claim inside an integral question is about a side function
           // A definition or a side derivative of the method (u = 2x + 2, du = 2x dx, d/du u^4 = 4u^3)
@@ -2707,6 +2709,7 @@ function stepCheckPlan(meta, workingText) {
     const line = rawLines[i];
     const skipped = unreadNote(unread[i]);
     if (skipped) { out.push({ text: line, status: 'note', note: skipped, unread: true, stage: active, ...(skipped === UNREAD.brackets ? { ambiguous: true } : {}) }); chain = null; continue; }
+    if (!skipped && spacedExponent(line)) { out.push({ text: line, status: 'note', note: UNREAD.spaced, unread: true, stage: active, ambiguous: true }); chain = null; continue; }
     if (firstBreak !== -1 && !chainMode) {
       out.push({ text: line, status: 'note', note: FOLLOWS, stage: active });
       continue;

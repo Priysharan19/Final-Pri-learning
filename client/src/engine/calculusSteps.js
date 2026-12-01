@@ -31,7 +31,7 @@
 //
 // Pure: no I/O, no globals.
 // ─────────────────────────────────────────────────────────────────────────────
-import { normalize, parse, evaluate, exprEquivalent, variablesOf } from './expr.js';
+import { normalize, parse, evaluate, exprEquivalent, variablesOf, spacedExponent } from './expr.js';
 import { differentiateAst } from './reason-v2.js';
 
 const SAMPLE_POINTS = Object.freeze([-2.3, -1.1, -0.4, 0.35, 0.9, 1.7, 2.6, 3.2]);
@@ -947,7 +947,8 @@ export function sideLine(line, ctx, previousTexts = []) {
 // left unbound, so a TRUE line (5u^4 × 2) was crossed as "does not follow from the question" and took the first-error slot.
 const CLAUSE_SPLIT = /\s*(?:,|;|\band\b|\bso\b|\bthen\b|\bwhere\b|\bwith\b|\bwhen\b)\s*/i;
 const BOUND_LETTER = /(?<![A-Za-z'′_])([A-Za-z])(?![A-Za-z0-9_'′])/g;
-const clausesOf = prior => normalize(String(prior)).replace(/^∴\s*/, '').replace(/^let\s+/i, '').split(CLAUSE_SPLIT).map(c => c.trim().replace(/^let\s+/i, '')).filter(Boolean);
+// (split before normalising: normalize drops the comma of "At x = 1, y = 256")
+const clausesOf = prior => String(prior).replace(/^\s*∴\s*/, '').split(CLAUSE_SPLIT).map(c => normalize(c).trim().replace(/^let\s+/i, '')).filter(Boolean);
 
 /** The functions of the variable the page defines for single letters (u = 2x + 6), or null for none. A letter defined two different ways is dropped. */
 export function pageDefinitions(previousTexts, ctx, skip = new Set()) {
@@ -971,12 +972,53 @@ export function pageDefinitions(previousTexts, ctx, skip = new Set()) {
   return defs;
 }
 
-/** The numbers the page fixed the variable to (At x = 1:, When x = 2,), the last one first. */
-export function pagePoints(previousTexts, ctx) {
-  const out = [];
-  const re = new RegExp('^(?:(?:at|when|for|with|put|substituting|sub)\\s+)?' + ctx.variable + '\\s*=\\s*(-?\\d+(?:\\.\\d+)?)\\s*[:.]?$', 'i');
-  for (const prior of previousTexts) for (const clause of clausesOf(prior)) { const m = re.exec(clause.replace(/^(?:at|when|for)\s+/i, '(?:)').replace(/^\(\?:\)/, '')); if (m) out.push(Number(m[1])); }
-  return out.reverse();
+const NUM = '(-?\\d+(?:\\.\\d+)?)';
+const pointClause = v => new RegExp('^(?:(?:at|when|for|with|put|substituting|substitute|sub)\\s+)*' + v + '\\s*=\\s*' + NUM + '\\s*[:.]?$', 'i');
+
+/** The x at which a definition that is linear in the variable takes the value c, or null (not linear, or no unique x). */
+function solveLinear(ast, c, v) {
+  const f0 = valueAt(ast, 0, v), f1 = valueAt(ast, 1, v), f2 = valueAt(ast, 2, v), f3 = valueAt(ast, -3.5, v);
+  if (![f0, f1, f2, f3].every(Number.isFinite)) return null;
+  const a = f1 - f0;
+  if (Math.abs(a) < 1e-12 || Math.abs(f2 - f0 - 2 * a) > 1e-9 * Math.max(1, Math.abs(a)) || Math.abs(f3 - f0 + 3.5 * a) > 1e-9 * Math.max(1, Math.abs(a))) return null;
+  return (c - f0) / a;
+}
+
+/**
+ * What the page says about WHERE it is working, in the order it says it: the point in force is the most recent one stated before the line
+ * (At x = 1, When x = 2, x = 3:, sub x = 4), or the one a constant given to a letter the page defined fixes (u = 2x + 6 then u = 8 is x = 1: solved only
+ * when the definition is linear, so the answer is unique). A constant for a defined letter with no unique x leaves `unknown` set: the page is working
+ * at some point the engine cannot name. `stated` lists every point the page has used, earlier ones included.
+ */
+export function pageState(previousTexts, ctx, defs = pageDefinitions(previousTexts, ctx)) {
+  const v = ctx.variable, re = pointClause(v);
+  const st = { point: null, unknown: false, stated: [] };
+  for (const prior of previousTexts) for (const clause of clausesOf(prior)) {
+    const m = re.exec(clause);
+    if (m) { st.point = Number(m[1]); st.unknown = false; st.stated.push(st.point); continue; }
+    const k = new RegExp('^([A-Za-z])\\s*=\\s*' + NUM + '\\s*[:.]?$').exec(clause);
+    if (k && defs.has(k[1])) {
+      const x = solveLinear(defs.get(k[1]).ast, Number(k[2]), v);
+      if (x !== null && Number.isFinite(x)) { st.point = x; st.unknown = false; st.stated.push(x); } else { st.point = null; st.unknown = true; }
+    }
+  }
+  return st;
+}
+
+/** A line that names its own point (At x = 1, dy/dx = …; x = 1: dy/dx = …; dy/dx|x=1 = …; dy/dx at x = 1 = …; f′(1) = …): { point, line }, or null. */
+export function ownPoint(line, ctx) {
+  const v = ctx.variable;
+  let t = normalize(String(line)).replace(/^∴\s*/, '').trim();
+  let point = null, m;
+  const lead = new RegExp('^(?:(?:at|when|for|with|put|substituting|substitute|sub)\\s+)*' + v + '\\s*=\\s*' + NUM + '\\s*(?:[:;,]|\\s)\\s*(?=\\S)', 'i');
+  while ((m = lead.exec(t))) { if (point === null) point = Number(m[1]); t = t.slice(m[0].length).replace(/^(?:and|so|then)\s+/i, ''); }
+  if (point !== null) { while ((m = /^[A-Za-z]\s*=\s*-?\d+(?:\.\d+)?\s*[,;]\s*/.exec(t))) t = t.slice(m[0].length); return /^(?:d[a-z]\s*\/\s*d[a-z]|[a-z]\s*['′](?:\s*\(\s*[a-z]\s*\))?)\s*=/i.test(t) ? { point, line: t } : null; }
+  const lab = '(d[a-z]\\s*\\/\\s*d[a-z]|[a-z]\\s*[\'′])';
+  m = new RegExp('^' + lab + '\\s*(?:\\|\\s*_?\\{?\\s*' + v + '\\s*=\\s*' + NUM + '\\s*\\}?|\\s+at\\s+' + v + '\\s*=\\s*' + NUM + '|\\(\\s*' + NUM + '\\s*\\))\\s*=\\s*(.+)$', 'i').exec(t);
+  if (m) return { point: Number(m[2] ?? m[3] ?? m[4]), line: `${m[1]} = ${m[5]}` };
+  m = new RegExp('^\\(\\s*' + lab + '\\s*\\)\\s*(?:_\\s*\\{?\\s*' + v + '\\s*=\\s*' + NUM + '\\s*\\}?|\\|\\s*' + v + '\\s*=\\s*' + NUM + ')\\s*=\\s*(.+)$', 'i').exec(t);
+  if (m) return { point: Number(m[2] ?? m[3]), line: `${m[1]} = ${m[4]}` };
+  return null;
 }
 
 /**
@@ -1002,23 +1044,31 @@ export function substituteDefinitions(line, previousTexts, ctx, skip = new Set()
   } catch { return null; }
 }
 
-/** Does every claim segment of the line equal the question's derivative at the number the page fixed, with each defined letter at that number too? */
-function holdsAtPoint(line, ctx, defs, a) {
+/** The claim segments of a line evaluated at a point: { got: number[] } with each defined letter at that point, or null when any part cannot be evaluated there. */
+function valuesAtPoint(line, ctx, defs, a) {
   const v = ctx.variable;
   const segs = segmentsOf(line).filter(t => t !== '' && !LABEL.test(t));
-  if (!segs.length || /∫|\\int|d\s*\/\s*d/.test(String(line).replace(/^\s*(?:∴\s*)?d[a-z]\s*\/\s*d[a-z]\s*=/i, ''))) return false;
-  const want = valueAt(ctx.canonical, a, v);
-  if (!Number.isFinite(want)) return false;
+  if (!segs.length || /∫|\\int|d\s*\/\s*d/.test(String(line).replace(/^\s*(?:∴\s*)?d[a-z]\s*\/\s*d[a-z]\s*=/i, ''))) return null;
   const env = { [v]: a };
   for (const [L, d] of defs) env[L] = valueAt(d.ast, a, v);
-  return segs.every(t => {
+  const got = [];
+  for (const t of segs) {
     const ast = tryParse(t);
-    if (!ast) return false;
+    if (!ast) return null;
     const vars = variablesOf(ast);
-    if (vars.has(v) || [...vars].some(l => l !== 'e' && !(l in env))) return false;   // the variable written out is a claim about the function, not about the point
-    let got = NaN; try { got = evaluate(ast, env); } catch { got = NaN; }
-    return Number.isFinite(got) && Math.abs(got - want) <= 1e-9 * Math.max(1, Math.abs(want));
-  });
+    if (vars.has(v) || [...vars].some(l => l !== 'e' && !(l in env))) return null;   // the variable written out is a claim about the function, not about the point
+    let g = NaN; try { g = evaluate(ast, env); } catch { g = NaN; }
+    if (!Number.isFinite(g)) return null;
+    got.push(g);
+  }
+  return got;
+}
+/** Does every claim segment of the line equal the question's derivative at the point a (each defined letter at that point too)? */
+function holdsAtPoint(line, ctx, defs, a) {
+  const want = valueAt(ctx.canonical, a, ctx.variable);
+  if (!Number.isFinite(want) || a === null || a === undefined) return false;
+  const got = valuesAtPoint(line, ctx, defs, a);
+  return !!got && got.every(g => Math.abs(g - want) <= 1e-9 * Math.max(1, Math.abs(want)));
 }
 
 /**
@@ -1030,25 +1080,50 @@ function holdsAtPoint(line, ctx, defs, a) {
 export function assessOnPage(line, ctx, meta, stage, previousTexts = [], skip = new Set()) {
   try {
     if (!ctx || ctx.relation !== 'derivative' || !ctx.canonical || !line || String(line).length > MAX_LINE_CHARS) return null;
-    const claim = /^\s*(?:∴\s*)?(?:d[a-z]\s*\/\s*d[a-z]|[a-z]\s*['′](?:\s*\(\s*[a-z]\s*\))?)?\s*=/i.test(String(line)) || /^\s*(?:∴\s*)?(?:so|hence|then|therefore)?\s*(?:d[a-z]\s*\/\s*d[a-z]|[a-z]\s*['′](?:\s*\(\s*[a-z]\s*\))?)\s*=/i.test(String(line));
+    const v = ctx.variable;
+    const say = (a, defs = new Map()) => { const used = [...defs].map(([L, d]) => `${L} = ${d.text}`); return `At ${v} = ${fmtNum(a).replace(/^-/, '−')}${used.length ? `, with ${used.join(' and ')},` : ''} this line equals dy/d${v}`; };
+    const claim = /^\s*(?:∴\s*)?(?:so|hence|then|therefore)?\s*(?:d[a-z]\s*\/\s*d[a-z]|[a-z]\s*['′](?:\s*\(\s*[a-z]\s*\))?)?\s*=/i.test(String(line)) || /^\s*(?:∴\s*)?(?:so|hence|then|therefore)?\s*(?:d[a-z]\s*\/\s*d[a-z]|[a-z]\s*['′](?:\s*\(\s*[a-z]\s*\))?)\s*=/i.test(String(line));
+    // a number written after an exponent (u^4 2) is u^42 or u^4 times 2: no one reading is the student's, so the line is neither crossed nor ticked
+    if (spacedExponent(line)) return { status: 'note', note: 'Not checked: a number follows an exponent after a space (u^4 2 may be u^42 or u^4 times 2), so this line can be read two ways. Write the times sign.', proofLine: null };
+    const defs0 = pageDefinitions(previousTexts, ctx, skip);
+    // a line that names its own point is judged at that point and nowhere else
+    const own = ownPoint(line, ctx);
+    if (own) {
+      const defs = new Map(defs0);
+      const got = valuesAtPoint(own.line, ctx, defs, own.point), want = valueAt(ctx.canonical, own.point, v);
+      if (!got || !Number.isFinite(want)) return { status: 'note', note: `Not checked: Pri cannot work this line out at ${v} = ${fmtNum(own.point)}, so it is not marked right or wrong.`, proofLine: null };
+      if (got.every(g => Math.abs(g - want) <= 1e-9 * Math.max(1, Math.abs(want)))) {
+        const usedOwn = new Map([...defs].filter(([L]) => new RegExp('(?<![A-Za-z])' + L + '(?![A-Za-z])').test(own.line.replace(/^[^=]*=/, ''))));
+        return { status: 'ok', note: undefined, says: say(own.point, usedOwn), proofLine: null };
+      }
+      const bad = got.find(g => Math.abs(g - want) > 1e-9 * Math.max(1, Math.abs(want)));
+      const message = `At ${v} = ${fmtNum(own.point)} this line gives ${fmtNum(Number(bad.toPrecision(8)))}, but the derivative is ${fmtNum(Number(want.toPrecision(8)))} there.`;
+      const diagnosis = D('derivative-check', 'This line does not check out', message, `Recheck the value at ${v} = ${fmtNum(own.point)}.`, 'medium', { x: own.point });
+      return { status: 'break', note: message, diagnosis, proofLine: null, atOwnPoint: true };
+    }
     if (!claim) return null;
     const sub = substituteDefinitions(line, previousTexts, ctx, skip);
-    const points = pagePoints(previousTexts, ctx);
     if (sub && sub.free.size) {
       const L = [...sub.free].sort().join(', ');
       return { status: 'note', note: `Not checked: ${L} is not defined on this page, so Pri cannot tell whether this line is true.`, proofLine: null };
     }
     const judged = sub ? assessCalculusLine(sub.line, ctx, meta, stage) : assessCalculusLine(line, ctx, meta, stage);
     const defs = sub ? sub.defs : new Map();
-    if (judged && judged.status === 'break' && points.length && points.some(a => holdsAtPoint(line, ctx, defs, a))) {
-      const a = points.find(pt => holdsAtPoint(line, ctx, defs, pt));
-      const used = [...defs].map(([L, d]) => `${L} = ${d.text}`);
-      return { status: 'ok', note: undefined, atPoint: a, says: `At ${ctx.variable} = ${fmtNum(a).replace(/^-/, '−')}${used.length ? `, with ${used.join(' and ')},` : ''} this line equals dy/d${ctx.variable}`, proofLine: line };
+    if (judged && judged.status === 'break') {
+      // A line with no variable in it (a constant) may be a value at the point the page is working at. Only the point IN FORCE counts: the most
+      // recent one stated before the line. A value that fits an earlier point only is a stale value, not a proved one: a note.
+      const st = pageState(previousTexts, ctx, defs0);
+      const constant = !!valuesAtPoint(line, ctx, defs0, 0);
+      if (constant && st.point !== null && holdsAtPoint(line, ctx, defs0, st.point)) return { status: 'ok', note: undefined, atPoint: st.point, says: say(st.point, sub ? sub.defs : new Map()), proofLine: line };
+      if (constant && st.point !== null && st.stated.some(a => a !== st.point && holdsAtPoint(line, ctx, defs0, a))) {
+        return { status: 'note', note: `Not checked: this value fits an earlier point on the page, not ${v} = ${fmtNum(st.point)} where the page is working now.`, proofLine: null };
+      }
+      if (constant && st.unknown) return { status: 'note', note: 'Not checked: the page gives a value to a letter it defined, so it is working at a point Pri cannot name, and this line may be true there.', proofLine: null };
     }
     if (!sub) return null;
     if (!judged) return null;
     const substituted = [...sub.defs].map(([L, d]) => `${L} = ${d.text}`);
-    if (judged.status !== 'break') return { ...judged, substituted, ...(judged.status === 'ok' ? { says: `With ${substituted.join(' and ')}, this line equals dy/d${ctx.variable}` } : {}), proofLine: sub.line };
+    if (judged.status !== 'break') return { ...judged, substituted, ...(judged.status === 'ok' ? { says: `With ${substituted.join(' and ')}, this line equals dy/d${v}` } : {}), proofLine: sub.line };
     // The slip catalogue names slips of the question's own function; this line is judged after the student's substitution, so it is told what is
     // true of it: a counterexample at a number, truthful and specific.
     let message = `Putting ${substituted.join(' and ')} into this line does not give the derivative.`;
@@ -1057,9 +1132,9 @@ export function assessOnPage(line, ctx, meta, stage, previousTexts = [], skip = 
       const seg = readSegment(segs[segs.length - 1], ctx);
       if (seg && seg.kind === 'plain' && !seg.approx.used) {
         for (const x of [2, 3, 1, -1, 0.5, 4]) {
-          const got = seg.asFunction(x), want = valueAt(ctx.canonical, x, ctx.variable);
-          if (!Number.isFinite(got) || !Number.isFinite(want) || Math.abs(got - want) <= 1e-7 * Math.max(1, Math.abs(want))) continue;
-          message = `Putting ${substituted.join(' and ')} into this line, at ${ctx.variable} = ${x} it gives ${fmtNum(Number(got.toPrecision(8)))}, but the derivative is ${fmtNum(Number(want.toPrecision(8)))} there.`;
+          const g = seg.asFunction(x), want = valueAt(ctx.canonical, x, v);
+          if (!Number.isFinite(g) || !Number.isFinite(want) || Math.abs(g - want) <= 1e-7 * Math.max(1, Math.abs(want))) continue;
+          message = `Putting ${substituted.join(' and ')} into this line, at ${v} = ${x} it gives ${fmtNum(Number(g.toPrecision(8)))}, but the derivative is ${fmtNum(Number(want.toPrecision(8)))} there.`;
           break;
         }
       }
