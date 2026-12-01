@@ -1,0 +1,180 @@
+{
+ "about": "A page marked with the AI line check on. The model text is a REAL provider answer (gpt-5.6-terra, captured 1 Dec 2026 by tools/ai-line-check-eval.mjs); the report is the engine's real output (the real question, generator me11-poly) with the layer folded in by the layer's own code, and the award rows are the engine's own (schemePay, generic step rule, author tier). The photograph drawn around the lines is synthetic.",
+ "prompt": "When $P(x) = x^3 + x^2 + 8x - 9$ is divided by $(x + 5)$, the quotient is $x^2 + px + q$ and there is a remainder. Find the remainder.",
+ "lines": [
+  "1, 1, 8, -9",
+  "r=-5",
+  "p=1-5=-3",
+  "Now q=8+20=28",
+  "Therefore R=-9-140=-149",
+  "Therefore -149"
+ ],
+ "stepReport": {
+  "lines": [
+   {
+    "text": "1, 1, 8, -9",
+    "status": "note",
+    "note": "Not checked: this line has no arithmetic Pri can check on its own.",
+    "unverified": true,
+    "state": "unverified"
+   },
+   {
+    "text": "r=-5",
+    "status": "ok",
+    "state": "verified",
+    "note": "Matches step 1 of the worked solution (Synthetic division by x = r).",
+    "solutionMatch": true,
+    "fact": {
+     "kind": "solution-step",
+     "step": 1,
+     "heading": "Synthetic division by x = r"
+    },
+    "tickClass": "true-as-written",
+    "aiComment": {
+     "comment": "Uses r=-5 for the divisor x+5.",
+     "v": 1
+    }
+   },
+   {
+    "text": "p=1-5=-3",
+    "status": "break",
+    "note": "$1 - 5$ comes to $-4$, but this line gives $-3$.",
+    "diagnosis": {
+     "code": "arithmetic-not-equal",
+     "title": "The two sides of this line are not equal",
+     "message": "$1 - 5$ comes to $-4$, but this line gives $-3$.",
+     "fix": "Work this line out again, one operation at a time.",
+     "confidence": "high",
+     "expectedFrom": "sides",
+     "sides": {
+      "count": 2,
+      "left": {
+       "text": "1-5",
+       "tex": "-4",
+       "bare": false
+      },
+      "right": {
+       "text": "-3",
+       "tex": "-3",
+       "bare": true
+      }
+     }
+    },
+    "state": "wrong",
+    "aiComment": {
+     "comment": "The subtraction is wrong: 1-5 is not -3. This shows an arithmetic error in finding p.",
+     "v": 1
+    }
+   },
+   {
+    "text": "Now q=8+20=28",
+    "status": "note",
+    "note": "Follows from the earlier slip.",
+    "unverified": true,
+    "state": "unverified"
+   },
+   {
+    "text": "Therefore R=-9-140=-149",
+    "status": "note",
+    "note": "Follows from the earlier slip.",
+    "unverified": true,
+    "state": "unverified",
+    "aiComment": {
+     "comment": "This correctly uses q=28: -5(28)=-140, so -9-140=-149.",
+     "v": 1
+    }
+   },
+   {
+    "text": "Therefore -149",
+    "status": "note",
+    "note": "Follows from the earlier slip.",
+    "unverified": true,
+    "state": "unverified",
+    "aiComment": {
+     "comment": "States the remainder obtained in the preceding line.",
+     "v": 1
+    }
+   }
+  ],
+  "firstBreak": 2,
+  "diagnosis": {
+   "code": "arithmetic-not-equal",
+   "title": "The two sides of this line are not equal",
+   "message": "$1 - 5$ comes to $-4$, but this line gives $-3$.",
+   "fix": "Work this line out again, one operation at a time.",
+   "confidence": "high",
+   "expectedFrom": "sides",
+   "sides": {
+    "count": 2,
+    "left": {
+     "text": "1-5",
+     "tex": "-4",
+     "bare": false
+    },
+    "right": {
+     "text": "-3",
+     "tex": "-3",
+     "bare": true
+    }
+   }
+  },
+  "source": "value-chain",
+  "summary": {
+   "total": 6,
+   "checked": 1,
+   "given": [],
+   "verified": [
+    2
+   ],
+   "arithmetic": [],
+   "conditions": [],
+   "wrong": [
+    3
+   ],
+   "unverified": [
+    1,
+    4,
+    5,
+    6
+   ],
+   "unread": [],
+   "reason": "Pri checks only the arithmetic on this question. These lines have none it can check on its own.",
+   "aiChecked": [],
+   "aiDoubt": []
+  },
+  "solutionMatched": true,
+  "aiLineCheck": {
+   "version": "ai-line-check-v2",
+   "engineProved": 0,
+   "aiChecked": 0,
+   "aiDoubt": 0,
+   "explained": 4
+  },
+  "aiFeedback": {
+   "label": "Feedback written by AI. Marks are set by Pri’s engine.",
+   "note": "You identified r=-5 from the divisor x+5. On line 3, 1-5 was evaluated as -3 instead of -4; this is an arithmetic subtraction error. The later q and R calculations use 28 and give -149, but they do not follow from p=-3. Check each subtraction before carrying its value into the next synthetic-division step.",
+   "markJustification": [
+    {
+     "criterion": 0,
+     "sentence": "0 of 2 marks: the final answer is not correct.",
+     "source": "engine"
+    }
+   ],
+   "fixSteps": [
+    "p=1-5=-4",
+    "q=8+20=28",
+    "R=-9-140=-149"
+   ],
+   "fixFallback": false,
+   "marksBasis": {
+    "awarded": 0,
+    "possible": 2
+   }
+  }
+ },
+ "receipt": {
+  "awarded": 0,
+  "possible": 2
+ },
+ "table": null
+}

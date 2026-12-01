@@ -12,6 +12,7 @@
 // a separate mandatory release gate.
 import { interpretAfterStepCheck, reportWithInterpretation } from './lineInterpreter/overlay.js';
 import { adoptProved } from '../../client/src/engine/provedLines.js';
+import { feedbackForAttempt, feedbackRefusal, feedbackMayFollow, FEEDBACK_SCOPE } from './aiLineCheck/service.js';
 import { createHash, randomInt, randomUUID } from 'node:crypto';
 import { asyncRouter, asyncHandler } from './asyncRouter.js';
 import { asStore } from './store.js';
@@ -1373,6 +1374,28 @@ export function createPracticeRouter(db, { transcribe = transcribeHandwriting, e
     return res.status(200).json(result.response);
   });
 
+  // ── AI feedback for a submitted, marked attempt (aiLineCheck/service.js) ──────────────────────────────────────────────────────────────
+  // Idempotent and owner-only. 404 when the layer is off (India, any other edition, no switch), the question is not this account's, was not marked,
+  // or is in a sealed mode. The stored feedback is returned unchanged; otherwise it is computed once under the same budgets and stored with the attempt.
+  router.post('/:id/feedback', rateLimit(db, 'practice-feedback', { limit: 120, windowMs: 60 * 60 * 1000 }), async (req, res) => {
+    const qid = String(req.params.id || '');
+    if (!UUID.test(qid) || !plain(req.body ?? {}) || Object.keys(req.body ?? {}).length) return reject(res, 400, 'PRACTICE_FEEDBACK_INVALID', 'Invalid feedback request.');
+    const unavailable = () => reject(res, 404, 'AI_FEEDBACK_UNAVAILABLE', 'There is no AI feedback for this question.');
+    if (feedbackRefusal({ env, q: {}, reply: {} }) === 'off') return unavailable();
+    const accountId = req.platformSession.account_id;
+    const now = Date.now();
+    const sealed = await db.get("SELECT response_json FROM idempotency_keys WHERE account_id=? AND scope='practice-question' AND key=? AND expires_at>?", [accountId, qid, now]);
+    if (!sealed) return unavailable();
+    let q; try { q = JSON.parse(sealed.response_json); } catch { return unavailable(); }
+    const grades = await db.all("SELECT response_json FROM idempotency_keys WHERE account_id=? AND scope='practice-grade' AND key LIKE ? AND expires_at>? ORDER BY created_at DESC", [accountId, `${qid}:%`, now]);
+    let reply = null;
+    for (const row of grades) { try { const r = JSON.parse(row.response_json); if (r && r.resolved === true && r.invalid !== true) { reply = r; break; } } catch { /* next */ } }
+    if (feedbackRefusal({ env, q, reply }) !== null) return unavailable();
+    const reference = [`Answer: ${answerTextFor(q)}`, ...(Array.isArray(q.steps) ? q.steps.slice(0, 14).map(st => `${String(st?.h ?? '')}: ${String(st?.d ?? '')}`) : [])].join('\n');
+    const out = await feedbackForAttempt({ db, accountId, qid, q, reply, reference, env, now, maxAge: MAX_AGE });
+    return res.status(200).json(out);
+  });
+
   router.post('/:id/submit', rateLimit(db, 'practice-grade', { limit: 300, windowMs: 60 * 60 * 1000 }), async (req, res) => {
     const body = req.body;
     const qid = String(req.params.id || '');
@@ -1893,6 +1916,10 @@ export function createPracticeRouter(db, { transcribe = transcribeHandwriting, e
       if (resolved && !invalid && !notRead && evidence && evidence.shownReport) response.stepReport = response.stepReport ? adoptProved(response.stepReport, evidence.shownReport) : evidence.shownReport;
       // A question the marker could not judge line by line says why (`noLineReport.reason`: no-working, multiple-choice, graph-sketch, board-scheme, lines-not-readable), so the page never has to guess.
       if (resolved && !invalid && !notRead && !response.stepReport && evidence && evidence.noLineReport) response.noLineReport = evidence.noLineReport;
+      // The mark never waits for the AI: this reply is the engine's, exactly as with the layer off. When AI feedback may follow (the layer is on for this
+      // edition, the question is not sealed, there are lines to comment on) the reply says so with one flag; the client then asks POST /:id/feedback,
+      // after the commit, off this request's path (aiLineCheck/service.js).
+      if (resolved && !invalid && !notRead && feedbackMayFollow({ env, q, reply: { resolved, invalid, workingNotRead: notRead, stepReport: response.stepReport } })) response.aiFeedbackPending = true;
       // Everything this reply adds to the account's records goes in ONE
       // statement: the immutable reply, the completion when it resolves, and —
       // for a submission that carried its picture — the receipts /recognize

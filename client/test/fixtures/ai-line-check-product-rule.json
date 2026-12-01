@@ -1,0 +1,304 @@
+{
+ "about": "A page marked with the AI line check on. The model text is a REAL provider answer (gpt-5.6-terra, captured 1 Dec 2026 by tools/ai-line-check-eval.mjs); the report is the engine's real output (the real question, generator y12-diff) with the layer folded in by the layer's own code, and the award rows are the engine's own (schemePay, generic step rule, author tier). The photograph drawn around the lines is synthetic.",
+ "prompt": "Use the product rule to find the gradient of $y = (4x - 3)(2x + 1)$ at the point where $x = -1$.",
+ "lines": [
+  "Use the product rule to find the gradient of y = (4x−3)(2x+1)",
+  "at the point where x = −1.",
+  "Let u = 4x − 3, v = 2x + 1",
+  "dy/dx = u′v + uv′",
+  "= 4(2x+1) + (4x−3)(2)",
+  "= 8x + 4 + 8x − 6",
+  "= 16x − 2",
+  "At x = −1:",
+  "dy/dx = 16(−1) − 2",
+  "= −16 − 2",
+  "= −18",
+  "Gradient = −18"
+ ],
+ "stepReport": {
+  "lines": [
+   {
+    "text": "Use the product rule to find the gradient of y = (4x−3)(2x+1)",
+    "status": "note",
+    "state": "unverified",
+    "unverified": true,
+    "context": true,
+    "note": "This line states the task or names the method; there is no step in it to check.",
+    "aiComment": {
+     "comment": "States the task and the method to use.",
+     "v": 1
+    }
+   },
+   {
+    "text": "at the point where x = −1.",
+    "status": "note",
+    "stage": 0,
+    "note": "This line is not labelled as a derivative (dy/dx, y′ or f′(x)), so it is not checked as one.",
+    "state": "unverified",
+    "ai": {
+     "verdict": "checked",
+     "comment": "Uses the point given in the question.",
+     "generic": false,
+     "v": 1
+    }
+   },
+   {
+    "text": "Let u = 4x − 3, v = 2x + 1",
+    "status": "note",
+    "stage": 0,
+    "note": "This line is not labelled as a derivative (dy/dx, y′ or f′(x)), so it is not checked as one.",
+    "state": "unverified",
+    "ai": {
+     "verdict": "checked",
+     "comment": "Defines u = 4x − 3 and v = 2x + 1 for the product rule.",
+     "generic": false,
+     "v": 1
+    }
+   },
+   {
+    "text": "dy/dx = u′v + uv′",
+    "status": "note",
+    "stage": 0,
+    "note": "Skipped: I couldn’t read this derivative line safely.",
+    "state": "unverified",
+    "ai": {
+     "verdict": "checked",
+     "comment": "States the product rule dy/dx = u′v + uv′.",
+     "generic": false,
+     "v": 1
+    }
+   },
+   {
+    "text": "= 4(2x+1) + (4x−3)(2)",
+    "status": "note",
+    "stage": 0,
+    "note": "This line is not labelled as a derivative (dy/dx, y′ or f′(x)), so it is not checked as one.",
+    "state": "unverified",
+    "ai": {
+     "verdict": "checked",
+     "comment": "Substitutes u′ = 4, v = 2x+1, u = 4x−3 and v′ = 2 into the product rule.",
+     "generic": false,
+     "v": 1
+    }
+   },
+   {
+    "text": "= 8x + 4 + 8x − 6",
+    "status": "ok",
+    "state": "arithmetic",
+    "note": "This is the line above, written another way. It matches expanding brackets.",
+    "valueChain": {
+     "rule": "true-as-written"
+    },
+    "tickClass": "true-as-written",
+    "aiComment": {
+     "comment": "Expanded both products: 4(2x+1) = 8x + 4 and (4x−3)(2) = 8x − 6.",
+     "v": 1
+    }
+   },
+   {
+    "text": "= 16x − 2",
+    "status": "ok",
+    "state": "arithmetic",
+    "note": "This is the line above, written another way.",
+    "valueChain": {
+     "rule": "true-as-written"
+    },
+    "how": {
+     "kind": "collected",
+     "groups": [
+      {
+       "fromTex": "8x + 8x",
+       "toTex": "16x"
+      },
+      {
+       "fromTex": "4 - 6",
+       "toTex": "-2"
+      }
+     ]
+    },
+    "tickClass": "true-as-written",
+    "aiComment": {
+     "comment": "Combined like terms: 8x + 8x = 16x and 4 − 6 = −2.",
+     "v": 1
+    }
+   },
+   {
+    "text": "At x = −1:",
+    "status": "note",
+    "stage": 0,
+    "note": "This line is not labelled as a derivative (dy/dx, y′ or f′(x)), so it is not checked as one.",
+    "state": "unverified",
+    "ai": {
+     "verdict": "checked",
+     "comment": "States the substitution point x = −1.",
+     "generic": false,
+     "v": 1
+    }
+   },
+   {
+    "text": "dy/dx = 16(−1) − 2",
+    "status": "ok",
+    "stage": 0,
+    "note": "Putting x = −1 into the line above gives −18, as written here.",
+    "state": "verified",
+    "valueChain": {
+     "rule": "ai-veto-substitution"
+    },
+    "explain": {
+     "short": "Correct substitution",
+     "sentence": "Putting x = −1 into the line above gives −18, as written here."
+    },
+    "fromAiLayer": true
+   },
+   {
+    "text": "= −16 − 2",
+    "status": "ok",
+    "state": "arithmetic",
+    "note": "This equals the line above: $-18$.",
+    "valueChain": {
+     "rule": "arithmetic"
+    },
+    "fact": {
+     "kind": "equals-line-above",
+     "tex": "-18"
+    },
+    "tickClass": "true-as-written",
+    "aiComment": {
+     "comment": "Evaluates 16(−1) as −16.",
+     "v": 1
+    }
+   },
+   {
+    "text": "= −18",
+    "status": "ok",
+    "state": "arithmetic",
+    "note": "This equals the line above: $-18$.",
+    "valueChain": {
+     "rule": "true-as-written"
+    },
+    "fact": {
+     "kind": "equals-line-above",
+     "tex": "-18"
+    },
+    "how": {
+     "kind": "evaluated",
+     "valueTex": "−18"
+    },
+    "tickClass": "true-as-written",
+    "aiComment": {
+     "comment": "Calculates −16 − 2 = −18.",
+     "v": 1
+    }
+   },
+   {
+    "text": "Gradient = −18",
+    "status": "note",
+    "stage": 0,
+    "note": "This matches a later result, but Pri has not yet verified the prerequisite stage, so it cannot receive step credit.",
+    "state": "unverified",
+    "aiComment": {
+     "comment": "States the gradient obtained from dy/dx at x = −1.",
+     "v": 1
+    }
+   }
+  ],
+  "firstBreak": -1,
+  "diagnosis": null,
+  "completedStages": 0,
+  "totalStages": 2,
+  "source": "value-chain",
+  "folded": true,
+  "summary": {
+   "total": 12,
+   "checked": 5,
+   "given": [],
+   "verified": [
+    9
+   ],
+   "arithmetic": [
+    6,
+    7,
+    10,
+    11
+   ],
+   "conditions": [],
+   "wrong": [],
+   "unverified": [
+    1,
+    12
+   ],
+   "unread": [],
+   "reason": "Pri could not tie these lines to anything it can prove about this question, so it did not mark them.",
+   "context": [
+    1
+   ],
+   "aiChecked": [
+    2,
+    3,
+    4,
+    5,
+    8
+   ],
+   "aiDoubt": []
+  },
+  "answerLine": 10,
+  "aiLineCheck": {
+   "version": "ai-line-check-v2",
+   "engineProved": 1,
+   "aiChecked": 5,
+   "aiDoubt": 0,
+   "explained": 5
+  },
+  "aiFeedback": {
+   "label": "Feedback written by AI. Marks are set by Pri’s engine.",
+   "note": "You defined u = 4x − 3 and v = 2x + 1, then applied dy/dx = u′v + uv′. You expanded to 8x + 4 + 8x − 6 and simplified to 16x − 2 before substituting x = −1, which keeps the arithmetic clear. You then evaluated 16(−1) − 2 as −18 and stated the gradient. For a harder variant, apply the product rule to a product where both factors have negative coefficients.",
+   "markJustification": [
+    {
+     "criterion": 0,
+     "sentence": "1 mark: Step 2 of the worked solution (Product rule): y' = 4(2x + 1) + 2(4x - 3). The final answer is correct, so this criterion is met.",
+     "source": "engine"
+    },
+    {
+     "criterion": 1,
+     "sentence": "Criterion 1 was awarded 1 mark out of 1 for stating Gradient = −18 in line 12.",
+     "source": "ai"
+    }
+   ],
+   "fixSteps": null,
+   "fixFallback": false,
+   "marksBasis": {
+    "awarded": 2,
+    "possible": 2
+   }
+  }
+ },
+ "receipt": {
+  "awarded": 2,
+  "possible": 2
+ },
+ "table": {
+  "typeId": "generic-solution-steps",
+  "items": [
+   {
+    "key": "step-2",
+    "text": "Step 2 of the worked solution (Product rule): y' = 4(2x + 1) + 2(4x - 3)",
+    "marks": 1,
+    "awarded": true,
+    "verified": true,
+    "basis": "answer",
+    "lines": [],
+    "reason": "The final answer is correct, so this criterion is met."
+   },
+   {
+    "key": "answer",
+    "text": "Gives the final answer correctly, in the form the question asks.",
+    "marks": 1,
+    "awarded": true,
+    "verified": true,
+    "basis": "answer",
+    "lines": [],
+    "reason": "The final answer is correct, so this criterion is met."
+   }
+  ]
+ }
+}

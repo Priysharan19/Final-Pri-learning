@@ -20,7 +20,14 @@ export function TickMark({ kind, index = 0 }) {
     <svg className={`mp-t-glyph is-${kind}`} viewBox="0 0 26 24" width="26" height="24" aria-hidden="true" focusable="false" style={{ '--i': Math.min(index, 12) }}>
       {kind === 'right'
         ? <path d={TICK_PATH} pathLength="1" />
-        : <><path d={CROSS_A} pathLength="1" /><path d={CROSS_B} pathLength="1" className="b" /></>}
+        : kind === 'ai'
+          // the AI tick: the same stroke, drawn dotted, so it can never be taken for an engine tick
+          ? <path d={TICK_PATH} pathLength="1" />
+          : kind === 'comment'
+            ? <path d="M8 12 H18" pathLength="1" />
+            : kind === 'doubt'
+              ? <circle cx="13" cy="12" r="8" />
+            : <><path d={CROSS_A} pathLength="1" /><path d={CROSS_B} pathLength="1" className="b" /></>}
     </svg>
   );
 }
@@ -100,7 +107,7 @@ export function TeacherSheet({ kind, view, page, marks, selected, pick, onKey, m
   // eslint-disable-next-line react-hooks/exhaustive-deps
   [marks, page, words, dim.w, dim.h, tick]);
   const at = n => placements.find(p => p.n === n);
-  const gutterWords = needWide ? marks.filter(m => at(m.n)?.word === 'gutter' && important.has(m.n)).map(m => ({ id: `p${m.n}`, n: m.n, kind: m.kind, text: m.phrase, y: at(m.n).y })) : [];
+  const gutterWords = needWide ? marks.filter(m => at(m.n)?.word === 'gutter' && important.has(m.n)).map(m => ({ id: `p${m.n}`, n: m.n, kind: m.kind, ai: !!m.sayAi, text: m.phrase, y: at(m.n).y })) : [];
   const colW = GUTTER_WIDE - 100;
   const items = gutterWords.map(p => ({ id: p.id, y: p.y / dim.h, h: textHeight(p.text.length + 2, colW, 14, 1.15, 5) }));
   const tops = alignCards(items, dim.h, { gap: 4 }).map((t, i) => Math.max(0, Math.min(t.top, dim.h - items[i].h)));
@@ -124,7 +131,7 @@ export function TeacherSheet({ kind, view, page, marks, selected, pick, onKey, m
                 style={{ left: `${(p.leader.x0 / dim.w) * 100}%`, top: `${(p.leader.y / dim.h) * 100}%`, width: `${((p.leader.x1 - p.leader.x0) / dim.w) * 100}%` }} />
             ) : null; })}
             {marks.map(m => { const p = at(m.n); return p && p.word && p.word !== 'gutter' ? (
-              <span key={`w${m.n}`} className={`mp-t-say is-${m.kind}`} data-mp-say={m.n} data-mp-say-plain={p.word.text} aria-hidden="true"
+              <span key={`w${m.n}`} className={`mp-t-say is-${m.kind}${m.sayAi ? ' is-aiwords' : ''}`} data-mp-say={m.n} data-mp-say-plain={p.word.text} aria-hidden="true"
                 style={{ left: `${(p.word.x0 / dim.w) * 100}%`, top: `${(p.word.y / dim.h) * 100}%`, fontSize: `${p.word.font}px`, ...(p.word.wrap ? { width: `${((p.word.x1 - p.word.x0) / dim.w) * 100}%`, whiteSpace: 'normal', lineHeight: 1.05 } : {}) }}><Say mark={m} prose={prose} /></span>
             ) : null; })}
             <div className="mp-markers mp-t-markers" ref={markersRef} role="group" aria-label={TEXT.marksOnPage} onKeyDown={e => { if (e.key === 'Escape' && open) { e.stopPropagation(); setOpen(null); } else onKey(e); }}>
@@ -135,7 +142,7 @@ export function TeacherSheet({ kind, view, page, marks, selected, pick, onKey, m
                 const style = onPage ? { left: `${(p.x / dim.w) * 100}%`, top: `${(p.y / dim.h) * 100}%`, '--sz': `${p.size}px` } : { top: `${(p.y / dim.h) * 100}%`, '--sz': `${p.size}px` };
                 return (
                   <button key={m.n} type="button" className={`mp-marker mp-t-tick is-${m.kind}${onPage ? '' : ' in-gutter'}${selected === m.n ? ' is-active' : ''}${p.num ? '' : ' is-small'}`}
-                    data-mp-box={m.n} data-mp-status={m.kind === 'right' ? 'checked' : 'first-error'} data-mp-where={p.where} data-mp-placement={p.placement}
+                    data-mp-box={m.n} data-mp-status={m.kind === 'right' ? 'checked' : m.kind === 'ai' ? 'ai-checked' : m.kind === 'doubt' ? 'ai-doubt' : m.kind === 'comment' ? 'comment' : 'first-error'} data-mp-where={p.where} data-mp-placement={p.placement}
                     data-mp-class={m.cls || undefined} data-mp-phrase={m.phrase || undefined} aria-label={markLabel(m)} aria-pressed={selected === m.n} tabIndex={selected === m.n ? 0 : -1} aria-describedby={open?.n === m.n ? `${uid}-pop` : undefined}
                     style={style} onClick={() => { pick(m.n, false); setOpen(o => (o?.n === m.n && o.via === 'tap' ? null : { n: m.n, via: 'tap' })); }}
                     onMouseEnter={() => setOpen(o => (o?.via === 'tap' ? o : { n: m.n, via: 'hover' }))} onMouseLeave={() => setOpen(o => (o?.n === m.n && o.via === 'hover' ? null : o))}
@@ -173,7 +180,7 @@ export function TeacherSheet({ kind, view, page, marks, selected, pick, onKey, m
               role="img" aria-label={markBoxLabel(m)} style={{ top: markTops[i].top }}>{m.paid.text}</span>
           ))}
           {gutterWords.map((p, i) => (
-            <button key={p.id} type="button" tabIndex={-1} aria-hidden="true" className={`mp-t-words is-${p.kind}`} data-mp-words={p.n} data-mp-say-plain={p.text}
+            <button key={p.id} type="button" tabIndex={-1} aria-hidden="true" className={`mp-t-words is-${p.kind}${p.ai ? ' is-aiwords' : ''}`} data-mp-words={p.n} data-mp-say-plain={p.text}
               style={{ top: tops[i], maxHeight: items[i].h }} onClick={() => pick(p.n, true)}>
               <Say mark={marks.find(x => x.n === p.n)} prose={prose} />
             </button>
@@ -223,9 +230,10 @@ export function MarkList({ prose = null, page, marks, lineOpen, toggleLine, read
           <li key={l.n} data-mp-list-n={l.n}>
             <span className="n">{l.n}</span>
             <span className={`is-${m.kind}`}>
-              <button type="button" className="mp-link" data-mp-plain={w.head} onClick={() => pick(l.n, true)}>{m.kind === 'right' ? <Say mark={m} prose={prose} /> : w.head}</button>
+              <button type="button" className={`mp-link${m.sayAi ? ' is-aiwords' : ''}`} data-mp-plain={w.head} onClick={() => pick(l.n, true)}>{m.kind === 'right' && !m.sayAi ? <Say mark={m} prose={prose} /> : w.head}</button>
               {w.tail ? <span className="hand"> {w.tail}</span> : null}
               {w.corrected ? <span> {w.corrected}</span> : null}
+              {w.aiExplain ? <span className="mp-t-aiw" data-mp-ai-explain> {w.aiExplain}</span> : null}
               {w.mark ? <span> {w.mark}</span> : null}
             </span>
           </li>
@@ -255,7 +263,7 @@ export function ViewToggle({ view, setView }) {
 }
 
 /** The examiner's workspace: the server's marks, one row per real criterion, then the footer. Rows and the page trace each other. */
-export function Assessment({ model, rowFocus, setRowFocus, tracedRows, examinerNote = null, children = null }) {
+export function Assessment({ model, rowFocus, setRowFocus, tracedRows, examinerNote = null, aiPending = false, children = null }) {
   if (!model) return null;
   const { mark, state, rows } = model;
   return (
@@ -289,7 +297,18 @@ export function Assessment({ model, rowFocus, setRowFocus, tracedRows, examinerN
         </>
       )}
       <p className="mp-t-foot" data-mp-foot>{model.footer}</p>
-      {examinerNote && <div className="mp-t-note" data-mp-examiner-note><h4 className="mp-t-caps mp-t-h">{TEXT.note}</h4><p>{examinerNote}</p></div>}
+      {model.aiNote && <p className="mp-t-ainote" data-mp-ai-note>{model.aiNote}</p>}
+      {aiPending && <p className="mp-t-ailoading" data-mp-ai-loading role="status">{TEXT.aiLoading}</p>}
+      {(examinerNote || model.feedback?.note) && <div className="mp-t-note" data-mp-examiner-note><h4 className="mp-t-caps mp-t-h">{TEXT.note}</h4><p>{examinerNote || model.feedback.note}</p></div>}
+      {model.feedback && model.feedback.justification.length > 0 && (
+        <div className="mp-t-just" data-mp-mark-justification><h4 className="mp-t-caps mp-t-h">{TEXT.markJustification}</h4>
+          <ol>{model.feedback.justification.map(j => <li key={j.n} className={j.ai ? 'is-aiwords' : undefined} data-mp-just-source={j.ai ? 'ai' : 'engine'}><span className="mp-t-ord" aria-hidden="true">{String(j.n).padStart(2, '0')}</span> {j.sentence}</li>)}</ol></div>
+      )}
+      {model.feedback && (model.feedback.steps || model.feedback.fallback) && (
+        <div className="mp-t-fix" data-mp-how-to-fix><h4 className="mp-t-caps mp-t-h">{TEXT.howToFix}</h4>
+          {model.feedback.steps ? <ol>{model.feedback.steps.map((t, i) => <li key={i}>{t}</li>)}</ol> : <p>{TEXT.fixFallback}</p>}</div>
+      )}
+      {model.feedback && <p className="mp-t-ailabel" data-mp-ai-label>{model.feedback.label}</p>}
       {children}
     </details>
   );

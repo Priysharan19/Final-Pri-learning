@@ -3314,6 +3314,29 @@
       "bodyLimit": "1mb"
     },
     {
+      "method": "POST",
+      "path": "/v1/practice/:id/feedback",
+      "auth": "session",
+      "roles": [
+        "student"
+      ],
+      "verifiedEmail": true,
+      "guardianConsent": true,
+      "mfa": false,
+      "ownership": "AI line check follow-up (ADR-0001 amendment 2026-12-01; server/platform/aiLineCheck/service.js). Runs AFTER the mark is committed and never changes it: the submit reply is the engine's, identical with the layer on and off, and only carries aiFeedbackPending. Owner only: the sealed question (idempotency_keys scope practice-question) and the stored grade reply (scope practice-grade) are read for the session's own account_id, so another account's, an unknown and a malformed attempt id are the same 404 AI_FEEDBACK_UNAVAILABLE. Also 404 when the layer is off (PRI_FEATURE_AI_LINE_CHECK is not exactly 1, default OFF, or the edition is not Prithagoras), when the attempt is in a sealed mode (rush, match, placement, review), is not submitted and marked, or has no lines; the body must be empty (400 otherwise). The feedback is computed once (concurrent requests share one provider call), stored with the attempt (idempotency_keys scope practice-ai-feedback, exported with the account and deleted with it) and a failure is cached for 10 minutes as { status: none }, so a repeat request makes no second provider call. What the provider receives: the question text, the student's working lines, the engine's verdict labels and its own reasons for each line, the worked solution and the award rows; no account, profile, name or email; the request is store:false; the key lives only in the server environment; no working text or model output is logged (only call counts, status and token totals). A model output never sets a mark; the engine's veto and checks decide what is shown, and the page says it was written by AI. Spend: per-account and global daily limits and the paid-call ceiling must all be configured or no call is made.",
+      "rateLimits": [
+        {
+          "key": "practice-feedback",
+          "limit": 120,
+          "windowMs": 3600000,
+          "identity": "account"
+        }
+      ],
+      "csrf": "double-submit-when-session-cookie",
+      "origin": "enforced",
+      "bodyLimit": "1mb"
+    },
+    {
       "method": "GET",
       "path": "/v1/practice/:id/figure",
       "auth": "session",
