@@ -347,6 +347,40 @@ const phrase = (m, i) => m.marks.find(x => x.n === i + 1)?.phrase ?? null;
   ok(st(nl, 4) !== 'break', `a non-linear definition has no unique point: a constant line that could be true is never crossed (${st(nl, 4)})`);
   const none = run(q7, [P7[0], 'Let u = 2x + 6', 'dy/dx = 10 × 4097'], '10(2x + 6)^4');
   ok(st(none, 2) !== 'ok', 'no point on the page: a constant line is not ticked');
+
+  // ── the second review: values at a stated point, and derivatives of the page's own f, g, h ──
+  const PQ = ['Use the product rule to differentiate y = x^3(x + 5), giving your answer expanded and simplified.', 'Let u = x^3 and v = x + 5'];
+  const pv = (t, extra = []) => run(prod, [...PQ, ...extra, t], '4x^3 + 15x^2');
+  const at = (m, i) => m.rep.lines[i]?.status;
+  const tickPhrase = (m, n) => m.marks.find(x => x.n === n)?.phrase ?? '';
+  for (const t of ["At x = 1: u = 1, v = 6, u' = 3, v' = 1", 'At x = 1: u = 1, v = 6, du/dx = 3, dv/dx = 1', "At x = 2: u = 8, v = 7, u' = 12, v' = 1", 'At x = 1: du/dx = 3, dv/dx = 1']) {
+    const m = pv(t); ok(at(m, 2) === 'ok', `values at a stated point, each clause true, are ticked: ${t} (${at(m, 2)})`);
+    ok(/^At x = \d, each value checks against your own u/.test(tickPhrase(m, 3)), `the tick says why: ${tickPhrase(m, 3)}`);
+  }
+  for (const t of ["At x = 1: u = 1, v = 6, u' = 4, v' = 1", 'At x = 1: u = 2, v = 6, du/dx = 3, dv/dx = 1', "At x = 2: u = 8, v = 7, u' = 3, v' = 1", 'At x = 1: du/dx = 3, dv/dx = 2']) {
+    const m = pv(t); ok(at(m, 2) === 'break' && m.rep.lines[2].note.length > 10, `one clause false at the point: crossed, naming it: ${t} (${at(m, 2)}: ${m.rep.lines[2].note})`);
+  }
+  { const m = pv("u' = 3 and v' = 1", ['At x = 1:']); ok(at(m, 3) === 'ok', `the point in force from an earlier line: u′ = 3 is ticked (${at(m, 3)})`);
+    const w = pv("u' = 4 and v' = 1", ['At x = 1:']); ok(at(w, 3) === 'break', `the point in force: u′ = 4 is crossed (${at(w, 3)})`);
+    const f = pv("u' = 3x^2 and v' = 1"); ok(at(f, 2) === 'ok', 'a function-level derivative needs no point'); const no = pv("u' = 3 and v' = 1"); ok(at(no, 2) !== 'ok' && at(no, 2) !== 'break', `a number for a changing derivative with no point on the page is a note (${at(no, 2)})`);
+    const und = pv('At x = 1: w = 2, w\' = 1'); ok(at(und, 2) !== 'ok' && at(und, 2) !== 'break', `a letter the page never defined is a note (${at(und, 2)})`);
+    const old = pv("At x = 2: u' = 3", ['At x = 1:']); ok(at(old, 3) === 'break', `the line's own point beats the point in force (${at(old, 3)})`); }
+  // the numeric-answer product question (the stationary-point form): the display passes read the same page the same way
+  { let qs = null; for (let sd = 1; sd <= 160 && !qs; sd++) { const c = G.generateQuestion('y12-diff', 2, sd); if (/y = x\^\{3\}\(x \+ 12\)\$ has two stationary/.test(c.prompt)) qs = c; }
+    if (qs) { const P = ['Find the stationary points of y = x^3(x + 12).', 'Let u = x^3 and v = x + 12', "At x = 1: u = 1, v = 13, u' = 3, v' = 1", "u' = 3 and v' = 1"];
+      const m = run(qs, P, '-9'); ok(!m.rep.lines.some(l => l?.status === 'break'), `numeric question: the true values at the point are not crossed (${m.rep.lines.map(l => l?.status)})`);
+      const w = run(qs, [P[0], P[1], "At x = 1: u = 1, v = 13, u' = 4, v' = 1"], '-9'); ok(w.rep.lines[2]?.status === 'break', 'numeric question: a wrong value at the point is crossed'); } else ok(false, 'the stationary-point product question was found'); }
+  // f, g, h defined by the page
+  const FP = ['Use the product rule to differentiate y = x^3(x + 5), giving your answer expanded and simplified.'];
+  const fp = (...ls) => run(prod, [...FP, ...ls], '4x^3 + 15x^2');
+  { const m = fp('Let f(x) = 2x + 6', "f'(x) = 2"); ok(at(m, 2) === 'ok' && /^The derivative of your f\(x\) = 2x \+ 6$/.test(tickPhrase(m, 3)), `f′(x) = 2 after Let f(x) = 2x + 6 is ticked (${at(m, 2)}; ${tickPhrase(m, 3)})`);
+    for (const t of ["f'(x) = 2", 'df/dx = 2', 'd/dx(f) = 2', 'd/dx(f(x)) = 2']) { const k = fp('Let f(x) = 2x + 6', t); ok(at(k, 2) === 'ok', `${t} is the derivative of your f (${at(k, 2)})`); }
+    for (const t of ["f'(x) = 3", 'df/dx = 2x', 'd/dx(f) = 6', "f'(x) = 2x + 6"]) { const k = fp('Let f(x) = 2x + 6', t); ok(at(k, 2) === 'break', `${t} is not the derivative of your f: crossed (${at(k, 2)})`); }
+    const g = fp('Let g(x) = x^2 + 1', "g'(x) = 2x"); ok(at(g, 2) === 'ok', 'g′(x) = 2x is ticked'); ok(at(fp('Let g(x) = x^2 + 1', "g'(x) = 2x + 1"), 2) === 'break', 'g′(x) = 2x + 1 is crossed');
+    ok(at(fp('Let h(x) = 3x', "h'(x) = 3"), 2) === 'ok', 'h′(x) = 3 for h = 3x is ticked');
+    const un = fp("f'(x) = 2"); ok(at(un, 1) !== 'ok' && at(un, 1) !== 'break', `f never defined: a note (${at(un, 1)})`);
+    const twice = fp('Let f(x) = 2x + 6', 'Let f(x) = x^2', "f'(x) = 2"); ok(at(twice, 3) !== 'ok' && at(twice, 3) !== 'break', `f defined twice: a note (${at(twice, 3)})`);
+    const nt = fp('Let g(x) = x^2', "g'(x) = 3"); ok(at(nt, 2) !== 'ok', 'a number for a changing derivative with no point is not ticked'); }
 }
 
 // ── the named answer: exact binding to the asked quantity ───────────────────────────────────────────────────────────────────────────────────

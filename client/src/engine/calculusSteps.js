@@ -945,7 +945,7 @@ export function sideLine(line, ctx, previousTexts = []) {
 // only under the student's own substitution. It is judged there: true after the page's own definition (or at the page's own point) is true,
 // false under every one of those readings is crossed, and a letter the page never defines is not provable either way. Before this, the letter was
 // left unbound, so a TRUE line (5u^4 × 2) was crossed as "does not follow from the question" and took the first-error slot.
-const CLAUSE_SPLIT = /\s*(?:,|;|\band\b|\bso\b|\bthen\b|\bwhere\b|\bwith\b|\bwhen\b)\s*/i;
+const CLAUSE_SPLIT = /\s*(?:,|;|\band\b|\bso\b|\bthen\b|\bwith\b|\bwhen\b)\s*/i;
 const BOUND_LETTER = /(?<![A-Za-z'′_])([A-Za-z])(?![A-Za-z0-9_'′])/g;
 // (split before normalising: normalize drops the comma of "At x = 1, y = 256")
 const clausesOf = prior => String(prior).replace(/^\s*∴\s*/, '').split(CLAUSE_SPLIT).map(c => normalize(c).trim().replace(/^let\s+/i, '')).filter(Boolean);
@@ -1141,6 +1141,121 @@ export function assessOnPage(line, ctx, meta, stage, previousTexts = [], skip = 
     } catch { /* the generic sentence stands */ }
     const diagnosis = D('derivative-check', 'This line does not check out', message, 'Recheck the rule used on this line, then put your definition back in to test it.', 'medium');
     return { status: 'break', note: message, diagnosis, substituted, proofLine: sub.line };
+  } catch { return null; }
+}
+
+// ── Lines about the page's OWN functions and letters: f′(x) = 2 after Let f(x) = 2x + 6, and At x = 1: u = 1, v = 6, u′ = 3, v′ = 1 ───────────────────────
+//
+// Such a line is not a claim about the question's derivative. Each clause `name = value` is compared with the page's own definition: the value of a
+// defined function at the point the page is working at, or its derivative as a function (or at the point when the claim is a number). Every clause
+// true: ticked, and the tick says so. One clause provably false (an exact derivative, a value that differs): crossed, naming that clause. A name defined
+// twice, a name not defined, a derivative the engine cannot take exactly, a number claimed for a changing derivative with no point on the page: a note.
+const FN_NAME = /^[a-hp-wA-H]$/;
+/** The functions of the variable the page defines by name (Let f(x) = 2x + 6, u = x^3): Map letter -> { ast, text }, and the names defined two ways. */
+export function pageFunctions(previousTexts, ctx) {
+  const v = ctx.variable;
+  const skip = new Set(['y', 'e', 'd', v, ctx.dependent].filter(Boolean));
+  const defs = new Map(), clash = new Set();
+  for (const prior of previousTexts) for (const clause of clausesOf(prior)) {
+    const m = /^([A-Za-z])\s*(?:\(\s*[A-Za-z]\s*\))?\s*=\s*([^=]+)$/.exec(clause);
+    if (!m || skip.has(m[1]) || !FN_NAME.test(m[1])) continue;
+    const ast = tryParse(m[2]);
+    if (!ast) continue;
+    const vars = variablesOf(ast);
+    if (!vars.has(v) || [...vars].some(l => l !== v && l !== 'e')) continue;
+    const old = defs.get(m[1]);
+    if (old && !sameFunction(x => valueAt(old.ast, x, v), x => valueAt(ast, x, v))) clash.add(m[1]);
+    defs.set(m[1], { ast, text: m[2].trim() });
+  }
+  return { defs, clash };
+}
+/** `At x = 1: …` at the head of a line: { point, rest }, or null. */
+function headPoint(line, v) {
+  const t = String(line).replace(/^\s*∴\s*/, '').trim();
+  const m = new RegExp('^(?:(?:at|when|for|with|put|substituting|substitute|sub)\\s+)*' + v + '\\s*=\\s*' + NUM + '\\s*[:;,]\\s*(\\S.*)$', 'i').exec(t);
+  return m ? { point: Number(m[1]), rest: m[2] } : null;
+}
+const derivName = lhs => {
+  const t = lhs.replace(/\s+/g, '');
+  let m = /^([A-Za-z])['′](?:\([A-Za-z]\))?$/.exec(t) || /^d([A-Za-z])\/d[A-Za-z]$/.exec(t) || /^d\/d[A-Za-z]\(([A-Za-z])(?:\([A-Za-z]\))?\)$/.exec(t) || /^d\/d[A-Za-z]([A-Za-z])$/.exec(t);
+  return m ? m[1] : null;
+};
+export function pageClaims(line, ctx, previousTexts = [], known = new Set()) {
+  try {
+    if (!ctx || ctx.relation !== 'derivative' || !line || String(line).length > MAX_LINE_CHARS || spacedExponent(line)) return null;
+    const v = ctx.variable;
+    const head = headPoint(line, v);
+    const body = head ? head.rest : String(line);
+    const clauses = body.split(CLAUSE_SPLIT).map(c => normalize(c).trim().replace(/^(?:then|so|hence|thus)\s+/i, '')).filter(Boolean);
+    if (!clauses.length) return null;
+    const { defs, clash } = pageFunctions(previousTexts, ctx);
+    const read = [];
+    for (const c of clauses) {
+      const m = /^([^=]+?)\s*=\s*([^=]+)$/.exec(c);
+      if (!m) return null;
+      const lhs = m[1].trim();
+      const dn = derivName(lhs);
+      const name = dn || (/^[A-Za-z]$/.test(lhs) ? lhs : null);
+      if (!name || name === 'y' || name === ctx.dependent || name === 'F' || known.has(name) || !(FN_NAME.test(name))) return null;   // (a letter the question itself uses is the question's, never the page's own function)
+      read.push({ text: c, name, deriv: !!dn, rhs: m[2].trim() });
+    }
+    const st = pageState(previousTexts, ctx, pageDefinitions(previousTexts, ctx));
+    const point = head ? head.point : st.point;
+    // handled here: a line that heads its own point, a derivative of a function named f, g, h … (not the u, v the product and quotient passes read at function level),
+    // or numbers only on a page that has a point in force
+    const rhsVar = r => { const a = tryParse(r.rhs); return !a || variablesOf(a).has(v); };
+    const allConst = read.every(r => !rhsVar(r));
+    if (!head && !read.some(r => r.deriv && !'uvw'.includes(r.name)) && !allConst) return null;
+    if (read.some(r => !r.deriv && (rhsVar(r) || point === null))) return null;   // a definition or a restatement of a function, or a value with no point: not read here
+    let undecided = null, abstain = false;
+    const facts = [];
+    for (const r of read) {
+      if (clash.has(r.name)) { undecided = undecided || `${r.name} is defined two different ways on this page, so Pri cannot tell which one this line is about.`; continue; }
+      const def = defs.get(r.name);
+      if (!def) { undecided = undecided || `${r.name} is not defined on this page, so Pri cannot tell whether this line is true.`; continue; }
+      const rhs = tryParse(r.rhs);
+      if (!rhs) { undecided = undecided || 'Pri cannot read this line.'; continue; }
+      const rvars = variablesOf(rhs), rhsHasVar = rvars.has(v), foreign = [...rvars].some(l => l !== v && l !== 'e');
+      if (foreign) { undecided = undecided || 'Pri cannot read this line.'; continue; }
+      const cache = new WeakMap();
+      if (!r.deriv) {
+        if (rhsHasVar || point === null) { undecided = undecided || 'Pri cannot read this line.'; continue; }
+        const want = valueAt(def.ast, point, v), got = valueAt(rhs, point, v);
+        if (!Number.isFinite(want) || !Number.isFinite(got)) { undecided = undecided || 'Pri cannot work this line out.'; continue; }
+        if (near(want, got)) facts.push(`${r.name} = ${fmtNum(want)}`);
+        else return { status: 'break', note: `At ${v} = ${fmtNum(point)}, ${r.name} = ${def.text} is ${fmtNum(Number(want.toPrecision(8)))}, not ${fmtNum(Number(got.toPrecision(8)))}.`, proven: true };
+        continue;
+      }
+      const dd = derivativeAt(def.ast, 1.3, v, cache);
+      if (!dd.exact) { undecided = undecided || `Pri cannot differentiate ${r.name} = ${def.text} exactly.`; continue; }
+      const dAt = x => derivativeAt(def.ast, x, v, cache).value;
+      const constantD = SAMPLE_POINTS.every(x => near(dAt(x), dAt(SAMPLE_POINTS[0])));
+      if (rhsHasVar || constantD) {
+        // function against function (a constant claim for a constant derivative is a function too); the u, v of a product or quotient page are read at function level elsewhere
+        if ('uvw'.includes(r.name) && !rhsHasVar && point === null) { abstain = true; continue; }
+        if ('uvw'.includes(r.name) && rhsHasVar) return null;
+        if ('uvw'.includes(r.name) && !rhsHasVar) { /* a constant at a stated point: read at the point below */ } else {
+        let comparable = 0, differ = null;
+        for (const x of SAMPLE_POINTS) { const a = valueAt(rhs, x, v), b = dAt(x); if (!Number.isFinite(a) || !Number.isFinite(b)) continue; comparable++; if (!near(a, b) && !differ) differ = { x, a, b }; }
+        if (comparable < 4) { undecided = undecided || 'Pri cannot work this line out.'; continue; }
+        if (!differ) { facts.push(`${r.name}′ = ${r.rhs}`); continue; }
+        if (!rhsHasVar && point !== null && near(valueAt(rhs, point, v), dAt(point))) { facts.push(`${r.name}′ = ${r.rhs}`); continue; }
+        return { status: 'break', note: `The derivative of ${r.name}(x) = ${def.text} is not ${r.rhs}: at ${v} = ${differ.x} it is ${fmtNum(Number(differ.b.toPrecision(8)))}, but this line gives ${fmtNum(Number(differ.a.toPrecision(8)))}.`, proven: true };
+        }
+      }
+      if (point === null) { undecided = undecided || `This number may be the derivative at a point the page does not state, so Pri does not mark it.`; continue; }
+      const want = dAt(point), got = valueAt(rhs, point, v);
+      if (!Number.isFinite(want) || !Number.isFinite(got)) { undecided = undecided || 'Pri cannot work this line out.'; continue; }
+      if (near(want, got)) facts.push(`${r.name}′ = ${fmtNum(want)}`);
+      else return { status: 'break', note: `At ${v} = ${fmtNum(point)}, the derivative of ${r.name} = ${def.text} is ${fmtNum(Number(want.toPrecision(8)))}, not ${fmtNum(Number(got.toPrecision(8)))}.`, proven: true };
+    }
+    if (undecided) return { status: 'note', note: `Not checked: ${undecided}`, proven: false };
+    if (abstain) return null;
+    const fn = [...new Set(read.map(r => r.name))].map(n => `${n}${read.some(r => r.name === n && !r.deriv) ? '' : '(x)'} = ${defs.get(n).text}`);
+    const says = point !== null && (head || read.some(r => !r.deriv || !/[a-z]/i.test(r.rhs.replace(/\be\b/g, ''))))
+      ? `At ${v} = ${fmtNum(point).replace(/^-/, '−')}, each value checks against your own ${fn.join(' and ')}`
+      : `The derivative of your ${fn.join(' and ')}`;
+    return { status: 'ok', note: undefined, says, proven: true };
   } catch { return null; }
 }
 

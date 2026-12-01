@@ -12,7 +12,7 @@ import { normalize, parse, evaluate, exprEquivalent, ambiguousReadings, ambiguou
 // working is checked comes out of this — see "What an evaluation may cost" in expr.js.
 const EVALUATION_BUDGET = 50000;
 import { diagnoseStep } from './diagnose.js';
-import { assessCalculusLine, assessOnPage, calculusContext, lineProvenFalse, refineDerivativeLine, sideLine, unbracketedReadings } from './calculusSteps.js';
+import { assessCalculusLine, assessOnPage, pageClaims, calculusContext, lineProvenFalse, refineDerivativeLine, sideLine, unbracketedReadings } from './calculusSteps.js';
 import { diagnoseTopicLine } from './misconceptions/topics/index.js';
 import { answerTooLong } from './checker-core.js';
 import { changedTerm } from './slips.js';
@@ -2065,7 +2065,8 @@ function stepCheckSingle(meta, workingText, system = null, { loneBranches = fals
         const side = sideLine(line, calculus, out.map(l => String(l.text)));
         // The student's own page: a letter they defined (Let u = 2x + 6) is replaced by its definition, and a line written at the number the page
         // fixed (At x = 1) is also read there. A line true under that reading is never crossed; a letter the page does not define is not provable.
-        const onPage = side ? null : assessOnPage(line, calculus, meta, calculusStage, out.map(l => String(l.text)), pageKnownLetters(prompt, meta));
+        const own = side ? null : pageClaims(line, calculus, out.map(l => String(l.text)), pageKnownLetters(prompt, meta));
+        const onPage = side ? null : own ? { ...own, side: true, proofLine: own.proven ? line : null } : assessOnPage(line, calculus, meta, calculusStage, out.map(l => String(l.text)), pageKnownLetters(prompt, meta));
         let assessed = side ? { status: side.status, note: side.note, side: true } : onPage || assessCalculusLine(line, calculus, meta, calculusStage);
         pageSays = onPage?.says || null;
         // Every-reading rule for an exponent written as an unbracketed fraction (x^-1/2 is x^(-1/2) or (x^-1)/2) and for a decimal

@@ -29,6 +29,7 @@ import { pageProofs2, NEUTRAL as NEUTRAL_CLASSES2 } from './pageProofs2.js';
 import { pageProofs4, NEUTRAL4 } from './pageProofs4.js';
 const NEUTRAL_CLASSES = { has: c => NEUTRAL_CLASSES2.has(c) || NEUTRAL4.has(c) };
 import { styleProofs } from './styleProofs.js';
+import { pageClaimLines } from './pageClaimLines.js';
 
 const MINUS = /[−–—]/g;
 const clean = t => String(t ?? '').replace(MINUS, '-').replace(/\s+/g, ' ').trim();
@@ -417,7 +418,7 @@ function proveChainRule(text) {
 const unjudged = l => l && l.status === 'note' && !l.unread && !l.unreadable && (l.state === undefined || l.state === 'unverified') && l.note !== 'Follows from the earlier slip.';
 
 /** A note the page proofs (pageProofs.js) may turn into a tick or a heading: unjudged, unread, or a stated condition; never a candidate root or a slip follow-on. */
-export const openNote = l => !!l && l.status === 'note' && !l.candidate && !l.slipFollow && l.note !== 'Follows from the earlier slip.' && l.state !== 'wrong' && !l.context;
+export const openNote = l => !!l && l.status === 'note' && !l.candidate && !l.slipFollow && l.note !== 'Follows from the earlier slip.' && l.state !== 'wrong' && !l.context && !l.pageClaimHeld;
 
 /**
  * @param q       the question (only `prompt` is read)
@@ -426,6 +427,14 @@ export const openNote = l => !!l && l.status === 'note' && !l.candidate && !l.sl
  * @returns the same report with each provable note line ticked, or `report` itself when none is
  */
 export function provedLines(q, meta, report, ctx = null) {
+  if (!report || !Array.isArray(report.lines)) return report;
+  // Lines about the page's own functions and letters (f′(x) after Let f(x) = …, At x = 1: u = 1, u′ = 3) are settled first, against the page's own definitions.
+  let settled = report;
+  try { settled = pageClaimLines(q, report, (l, i) => openNote(l)); } catch { settled = report; }
+  const out = provedLinesRest(q, meta, settled, ctx);
+  return out === settled ? (settled === report ? report : settled) : out;
+}
+function provedLinesRest(q, meta, report, ctx = null) {
   if (!report || !Array.isArray(report.lines)) return report;
   const brk = report.lines.findIndex(l => l?.status === 'break');
   const limit = brk >= 0 ? brk : report.lines.length;

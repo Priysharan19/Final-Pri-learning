@@ -37,6 +37,7 @@ import { solutionMatch, _internals as SOLUTION_INTERNALS } from '../../client/sr
 import { lineChains } from '../../client/src/engine/lineChains.js';
 import { provedLines, provedLinesBank, openNote, withLines } from '../../client/src/engine/provedLines.js';
 import { integrationLines } from '../../client/src/engine/integrationLines.js';
+import { pageClaimLines } from '../../client/src/engine/pageClaimLines.js';
 import { witnessOf } from '../../client/src/engine/pageProofs2.js';
 import { unboxed } from '../../client/src/engine/boxes.js';
 import { displayFields, bankDisplayFields } from '../../client/src/engine/displayFields.js';
@@ -483,8 +484,10 @@ export function stepEvidence(q, answer, steps, result, opts = null) {
   try {
     if (typeof steps === 'string' && steps.trim() && !OBJECTIVE.has(q.answerType) && q.answerType !== 'graph-sketch' && !Array.isArray(q.boardScheme) && !(opts && (opts.proved === false || opts.solutionMatch === false || opts.integrationLines === false)) && (/^gen:(?:y11|y12|me11|me12)-/.test(String(q.contentId ?? '')) || typeof q._bank === 'string')) {
       const base = shownReport || report || trueAsWritten(q, steps, opts);
-      const more = base ? integrationLines(q, base, l => openNote(l)) : null;
-      if (more && more !== base) shownReport = holdAmbiguous(more);
+      let settled = base; try { settled = base ? pageClaimLines(q, base, l => openNote(l)) : base; } catch { settled = base; }
+      const more = settled ? integrationLines(q, settled, l => openNote(l)) : null;
+      if (settled && settled !== base && !(more && more !== settled)) shownReport = holdAmbiguous(settled);
+      if (more && more !== settled) shownReport = holdAmbiguous(more);
     }
   } catch { /* the report stands */ }
   let markingReport = null;
