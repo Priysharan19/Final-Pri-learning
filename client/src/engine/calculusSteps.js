@@ -199,7 +199,7 @@ export function calculusContext(meta, prompt) {
     const eq = plain && plain.split('=');
     if (eq && eq.length === 2 && /^[a-z](\([a-z]\))?$/i.test(eq[0].trim())) {
       const given = tryParse(eq[1]);
-      if (given) return { relation: 'derivative', given, variable: (variablesOf(given).values().next().value) || 'x', dependent: eq[0].trim().replace(/\(.*$/, ''), canonical: tryParse(meta.canonical) };
+      if (given) return { relation: 'derivative', given, variable: ([...variablesOf(given)].find(l => l !== 'e') || 'x'), dependent: eq[0].trim().replace(/\(.*$/, ''), canonical: tryParse(meta.canonical) };
     }
   }
   // A derivative of one named quantity with respect to another ("Find dA/dr if A = πr²", \frac{dA}{dr} where A = …): the prompt
@@ -935,6 +935,137 @@ export function sideLine(line, ctx, previousTexts = []) {
     const a = /^([A-Za-z])\s*(?:\(\s*[A-Za-z]\s*\))?\s*=\s*(.+)$/.exec(text);
     if (a && !dep.has(a[1]) && !/=/.test(a[2].replace(/[<>≤≥!]=/g, ''))) return { status: 'note', note: defNote };
     return null;
+  } catch { return null; }
+}
+
+// ── The student's own definitions (let u = …) and stated point (at x = 1) ──────────────────────────────────────────────
+//
+// A derivative line may be written in a letter the student defined on an earlier line (Let u = 2x + 6, then dy/dx = 5u^4 × 2) or with the
+// variable already replaced by a number the page fixed (At x = 1, then dy/dx = 24(1)(3 + 1)^3). Such a line is a claim about the derivative
+// only under the student's own substitution. It is judged there: true after the page's own definition (or at the page's own point) is true,
+// false under every one of those readings is crossed, and a letter the page never defines is not provable either way. Before this, the letter was
+// left unbound, so a TRUE line (5u^4 × 2) was crossed as "does not follow from the question" and took the first-error slot.
+const CLAUSE_SPLIT = /\s*(?:,|;|\band\b|\bso\b|\bthen\b|\bwhere\b|\bwith\b|\bwhen\b)\s*/i;
+const BOUND_LETTER = /(?<![A-Za-z'′_])([A-Za-z])(?![A-Za-z0-9_'′])/g;
+const clausesOf = prior => normalize(String(prior)).replace(/^∴\s*/, '').replace(/^let\s+/i, '').split(CLAUSE_SPLIT).map(c => c.trim().replace(/^let\s+/i, '')).filter(Boolean);
+
+/** The functions of the variable the page defines for single letters (u = 2x + 6), or null for none. A letter defined two different ways is dropped. */
+export function pageDefinitions(previousTexts, ctx, skip = new Set()) {
+  const v = ctx.variable;
+  const dep = new Set(['y', 'F', 'f', 'g', 'd', 'e', v, ctx.dependent, ...skip].filter(Boolean));
+  const defs = new Map(), clash = new Set();
+  for (const prior of previousTexts) {
+    for (const clause of clausesOf(prior)) {
+      const m = /^([A-Za-z])\s*=\s*([^=]+)$/.exec(clause);
+      if (!m || dep.has(m[1])) continue;
+      const ast = tryParse(m[2]);
+      if (!ast) continue;
+      const vars = variablesOf(ast);
+      if (!vars.has(v) || [...vars].some(l => l !== v && l !== 'e')) continue;   // a constant (u = 4) is a value at a point, not the function
+      const old = defs.get(m[1]);
+      if (old && !sameFunction(x => valueAt(old.ast, x, v), x => valueAt(ast, x, v))) clash.add(m[1]);
+      defs.set(m[1], { ast, text: m[2].trim() });
+    }
+  }
+  for (const L of clash) defs.delete(L);
+  return defs;
+}
+
+/** The numbers the page fixed the variable to (At x = 1:, When x = 2,), the last one first. */
+export function pagePoints(previousTexts, ctx) {
+  const out = [];
+  const re = new RegExp('^(?:(?:at|when|for|with|put|substituting|sub)\\s+)?' + ctx.variable + '\\s*=\\s*(-?\\d+(?:\\.\\d+)?)\\s*[:.]?$', 'i');
+  for (const prior of previousTexts) for (const clause of clausesOf(prior)) { const m = re.exec(clause.replace(/^(?:at|when|for)\s+/i, '(?:)').replace(/^\(\?:\)/, '')); if (m) out.push(Number(m[1])); }
+  return out.reverse();
+}
+
+/**
+ * The line with every letter the page defined replaced by its definition, in brackets: { line, defs, free }.
+ * `free` holds the letters of the line that are neither the variable, the question's own, nor defined on the page (not provable).
+ * Null when the line names no such letter, or is a formula in u, v, u′, v′ (formulaProvenFalse judges those).
+ */
+export function substituteDefinitions(line, previousTexts, ctx, skip = new Set()) {
+  try {
+    if (ctx.relation !== 'derivative' || !line || FORMULA_LABEL.test(String(line)) || /∫|\\int/.test(String(line))) return null;
+    const defs = pageDefinitions(previousTexts, ctx, skip);
+    const text = normalize(String(line));
+    const own = new Set(['y', 'F', 'f', 'g', 'e', ctx.variable, ctx.dependent, ...skip].filter(Boolean));
+    const free = new Set(), used = new Map();
+    // labels (dy/dx, y′ =) are not part of the claim: only the right of the first '=' that follows a label is read for letters
+    const out = text.replace(BOUND_LETTER, (m, L, off) => {
+      if (own.has(L) || (L === 'd' && /^\s*\//.test(text.slice(off + 1))) || (L === 'd' && /\/\s*$/.test(text.slice(0, off)))) return m;
+      if (defs.has(L)) { used.set(L, defs.get(L)); return `(${defs.get(L).text})`; }
+      free.add(L); return m;
+    });
+    if (!used.size && !free.size) return null;
+    return { line: out, defs: used, free };
+  } catch { return null; }
+}
+
+/** Does every claim segment of the line equal the question's derivative at the number the page fixed, with each defined letter at that number too? */
+function holdsAtPoint(line, ctx, defs, a) {
+  const v = ctx.variable;
+  const segs = segmentsOf(line).filter(t => t !== '' && !LABEL.test(t));
+  if (!segs.length || /∫|\\int|d\s*\/\s*d/.test(String(line).replace(/^\s*(?:∴\s*)?d[a-z]\s*\/\s*d[a-z]\s*=/i, ''))) return false;
+  const want = valueAt(ctx.canonical, a, v);
+  if (!Number.isFinite(want)) return false;
+  const env = { [v]: a };
+  for (const [L, d] of defs) env[L] = valueAt(d.ast, a, v);
+  return segs.every(t => {
+    const ast = tryParse(t);
+    if (!ast) return false;
+    const vars = variablesOf(ast);
+    if (vars.has(v) || [...vars].some(l => l !== 'e' && !(l in env))) return false;   // the variable written out is a claim about the function, not about the point
+    let got = NaN; try { got = evaluate(ast, env); } catch { got = NaN; }
+    return Number.isFinite(got) && Math.abs(got - want) <= 1e-9 * Math.max(1, Math.abs(want));
+  });
+}
+
+/**
+ * assessCalculusLine for a derivative line read under the student's own page: the letters it defined are replaced by their definitions, and a line
+ * written with the number the page fixed (At x = 1) is also read at that number. Null: the page adds nothing, so the plain assessment applies.
+ * Otherwise { …assessed, proofLine }: proofLine is the text lineProvenFalse must judge (the substituted line). A letter the page never defines makes
+ * the line unprovable: a note, never a cross.
+ */
+export function assessOnPage(line, ctx, meta, stage, previousTexts = [], skip = new Set()) {
+  try {
+    if (!ctx || ctx.relation !== 'derivative' || !ctx.canonical || !line || String(line).length > MAX_LINE_CHARS) return null;
+    const claim = /^\s*(?:∴\s*)?(?:d[a-z]\s*\/\s*d[a-z]|[a-z]\s*['′](?:\s*\(\s*[a-z]\s*\))?)?\s*=/i.test(String(line)) || /^\s*(?:∴\s*)?(?:so|hence|then|therefore)?\s*(?:d[a-z]\s*\/\s*d[a-z]|[a-z]\s*['′](?:\s*\(\s*[a-z]\s*\))?)\s*=/i.test(String(line));
+    if (!claim) return null;
+    const sub = substituteDefinitions(line, previousTexts, ctx, skip);
+    const points = pagePoints(previousTexts, ctx);
+    if (sub && sub.free.size) {
+      const L = [...sub.free].sort().join(', ');
+      return { status: 'note', note: `Not checked: ${L} is not defined on this page, so Pri cannot tell whether this line is true.`, proofLine: null };
+    }
+    const judged = sub ? assessCalculusLine(sub.line, ctx, meta, stage) : assessCalculusLine(line, ctx, meta, stage);
+    const defs = sub ? sub.defs : new Map();
+    if (judged && judged.status === 'break' && points.length && points.some(a => holdsAtPoint(line, ctx, defs, a))) {
+      const a = points.find(pt => holdsAtPoint(line, ctx, defs, pt));
+      const used = [...defs].map(([L, d]) => `${L} = ${d.text}`);
+      return { status: 'ok', note: undefined, atPoint: a, says: `At ${ctx.variable} = ${fmtNum(a).replace(/^-/, '−')}${used.length ? `, with ${used.join(' and ')},` : ''} this line equals dy/d${ctx.variable}`, proofLine: line };
+    }
+    if (!sub) return null;
+    if (!judged) return null;
+    const substituted = [...sub.defs].map(([L, d]) => `${L} = ${d.text}`);
+    if (judged.status !== 'break') return { ...judged, substituted, ...(judged.status === 'ok' ? { says: `With ${substituted.join(' and ')}, this line equals dy/d${ctx.variable}` } : {}), proofLine: sub.line };
+    // The slip catalogue names slips of the question's own function; this line is judged after the student's substitution, so it is told what is
+    // true of it: a counterexample at a number, truthful and specific.
+    let message = `Putting ${substituted.join(' and ')} into this line does not give the derivative.`;
+    try {
+      const segs = segmentsOf(sub.line).filter(t => t !== '' && !LABEL.test(t));
+      const seg = readSegment(segs[segs.length - 1], ctx);
+      if (seg && seg.kind === 'plain' && !seg.approx.used) {
+        for (const x of [2, 3, 1, -1, 0.5, 4]) {
+          const got = seg.asFunction(x), want = valueAt(ctx.canonical, x, ctx.variable);
+          if (!Number.isFinite(got) || !Number.isFinite(want) || Math.abs(got - want) <= 1e-7 * Math.max(1, Math.abs(want))) continue;
+          message = `Putting ${substituted.join(' and ')} into this line, at ${ctx.variable} = ${x} it gives ${fmtNum(Number(got.toPrecision(8)))}, but the derivative is ${fmtNum(Number(want.toPrecision(8)))} there.`;
+          break;
+        }
+      }
+    } catch { /* the generic sentence stands */ }
+    const diagnosis = D('derivative-check', 'This line does not check out', message, 'Recheck the rule used on this line, then put your definition back in to test it.', 'medium');
+    return { status: 'break', note: message, diagnosis, substituted, proofLine: sub.line };
   } catch { return null; }
 }
 

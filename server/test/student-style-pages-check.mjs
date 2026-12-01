@@ -8,6 +8,7 @@
 // Display only: the marks are those of the engine without the pass. India questions never reach it.
 import './support/hermetic.mjs';
 process.env.PRI_EDITION = 'prithagoras';
+const { withSchemePlan } = await import('../../client/src/engine/schemePlans.js');
 const { PRODUCT_RULE_PAGE: PAGE, PRODUCT_RULE_PROMPT: PROMPT, productRuleQuestion } = await import('./support/student-style-fixtures.mjs');
 const G = await import('../../client/src/engine/generators/index.js');
 const { MARKER_OPS } = await import('../platform/markerOps.js');
@@ -238,6 +239,76 @@ const phrase = (m, i) => m.marks.find(x => x.n === i + 1)?.phrase ?? null;
   console.log(`style mutation scan: ${scanned} single-character mutants of the 6 lines the pass proves (3, 4, 5, 8-condition 8, 9, 12), ${accepted_} still accepted (each still true by an independent reference), ${falseAccepts.length} accepted that the reference calls false`);
   ok(falseAccepts.length === 0, `no false mutant is accepted: ${falseAccepts.slice(0, 8).join(' | ')}`);
   ok(scanned > 150 && accepted_ < scanned / 3, `the scan is not vacuous (${scanned} mutants, ${accepted_} accepted)`);
+}
+
+
+// ── a line in the student's own letter (Let u = …) or at the student's own point (At x = 1): judged there (live defect, 1 Dec 2026, p07 of the real-photo run) ──────
+// `dy/dx = 5u^4 × 2` is TRUE after `Let u = 2x + 6`, and was crossed ("does not follow from the question") because u was left unbound; the false cross also took the
+// first-error slot, so the planted `= 10u^5` after it was only "Follows from the earlier slip". A line the engine cannot prove false under the page's own
+// definition is never crossed; true under it is ticked with the substitution as the reason; a letter the page never defines is a note; display never moves a mark.
+{
+  const tex = t => t.replace(/\^\(([^()]*)\)/g, '^{$1}').replace(/\^(-?\d+)/g, '^{$1}');
+  const mkq = (y, answer) => withSchemePlan({ ...G.generateQuestion('y12-diff', 1, 7), prompt: `Differentiate $y = ${tex(y)}$ using the chain rule.`, answer }, 'y12-diff');
+  const run = (q, lines, ans) => { const r = MARKER_OPS.practice({ q, answer: ans, working: lines.join('\n'), evidenceIfWrong: true, policy }, () => {}); const rep = r.evidence.shownReport || r.evidence.stepReport; const page = buildMarkedPage({ model: buildAnnotatedWorking({ lines, stepReport: rep, page: true }) }); return { r, rep, page, marks: T.buildTeacherMarks({ page }) }; };
+  const crossedAt = (m, i) => m.rep.lines[i]?.status === 'break';
+  const tickedAt = (m, i) => m.rep.lines[i]?.status === 'ok';
+  // the real page (p07: y12-diff level 1 seed 7)
+  const q7 = G.generateQuestion('y12-diff', 1, 7);
+  const P7 = ['Differentiate y = (2x + 6)^5 using the chain rule.', 'Let u = 2x + 6, so y = u^5', 'du/dx = 2 and dy/du = 5u^4', 'Chain rule: dy/dx = dy/du × du/dx', 'dy/dx = 5u^4 × 2', '= 10u^4', '= 10(2x + 6)^4', 'Answer: dy/dx = 10(2x + 6)^4'];
+  const base = run(q7, P7, '10(2x + 6)^4');
+  ok(P7.every((_, i) => !crossedAt(base, i)), 'p07: no line of the true chain-rule page is crossed');
+  ok(tickedAt(base, 4) && tickedAt(base, 5) && tickedAt(base, 6), 'p07: dy/dx = 5u^4 × 2, = 10u^4 and the answer in x are ticked');
+  const ph4 = base.marks.find(x => x.n === 5)?.phrase;
+  ok(ph4 === 'With u = 2x + 6, this line equals dy/dx', `p07: the tick says why: ${ph4}`);
+  const planted = run(q7, P7.map((t, i) => (i === 5 ? '= 10u^5' : t)), '10(2x + 6)^4');
+  ok(!crossedAt(planted, 4) && crossedAt(planted, 5) && planted.rep.lines[5].note.includes('u = 2x + 6'), `p07 planted: the true line stays true, the planted = 10u^5 is crossed at its own line: ${planted.rep.lines[5].note}`);
+  ok(!tickedAt(planted, 5), 'p07 planted: the wrong line is not ticked');
+  ok(base.r.result.correct === true && planted.r.result.correct === true, 'the marks do not move: the answer is marked on its own');
+  // every composite form, in both ways of writing the definition: a true line is never crossed; the same line with one number changed is never ticked
+  const forms = [['(U)^4', 'u^4', '4u^3', U => `4(${U})^3`], ['(U)^5', 'u^5', '5u^4', U => `5(${U})^4`], ['sin(U)', 'sin u', 'cos u', U => `cos(${U})`], ['cos(U)', 'cos u', '-sin u', U => `-sin(${U})`], ['e^(U)', 'e^u', 'e^u', U => `e^(${U})`], ['ln(U)', 'ln u', '1/u', U => `1/(${U})`]];
+  const inners = [['2x + 6', '2'], ['3x - 4', '3'], ['x^2 + 1', '2x'], ['3x^2 - 2', '6x'], ['4 - x', '-1']];
+  let trueLines = 0, crossedTrue = 0, wrongLines = 0, wrongTicked = 0, wrongCrossed = 0;
+  for (const [yOf, yu, dydu, dydx] of forms) for (const [U, du] of inners) {
+    const y = yOf.replace('U', U), ans = `${dydx(U)} * (${du})`.replace(/(\d)\(/g, '$1*(');
+    const q = mkq(y, { expr: ans });
+    const t1 = [`Differentiate y = ${y} using the chain rule.`, `Let u = ${U}, so y = ${yu}`, `du/dx = ${du} and dy/du = ${dydu}`, 'Chain rule: dy/dx = dy/du × du/dx', `dy/dx = ${dydu} × ${du}`, `dy/dx = ${dydx(U)} × ${du}`];
+    const t2 = [`Differentiate y = ${y} using the chain rule.`, `u = ${U}`, `y = ${yu}`, `dy/du = ${dydu}`, `du/dx = ${du}`, 'dy/dx = dy/du × du/dx', `dy/dx = ${dydu} × ${du}`, `dy/dx = ${dydx(U)} × ${du}`];
+    for (const [t, claim] of [[t1, 4], [t2, 6]]) {
+      const m = run(q, t, `${dydx(U)} × ${du}`);
+      trueLines += t.length; crossedTrue += t.filter((_, i) => crossedAt(m, i)).length;
+      ok(tickedAt(m, claim), `${y} with u = ${U}: ${t[claim]} is ticked`);
+      const bump = t[claim].replace(/(×\s*)(-?\d+)(x?)$/, (all, a, n, x) => `${a}${Number(n) + 1}${x}`);
+      if (bump !== t[claim]) { const w = t.slice(); w[claim] = bump; const mw = run(q, w, `${dydx(U)} × ${du}`); wrongLines++; if (tickedAt(mw, claim)) wrongTicked++; if (crossedAt(mw, claim)) wrongCrossed++; }
+    }
+  }
+  ok(crossedTrue === 0, `${trueLines} true chain-rule lines in u, ${crossedTrue} crossed`);
+  ok(wrongTicked === 0 && wrongCrossed === wrongLines, `${wrongLines} wrong coefficient variants: ${wrongTicked} ticked, ${wrongCrossed} crossed`);
+  // a letter the page never defines is not provable: a note, never a cross, never a tick
+  const un = run(q7, ['Differentiate y = (2x + 6)^5 using the chain rule.', 'dy/dx = 5w^4 × 2', '= 10(2x + 6)^4'], '10(2x + 6)^4');
+  ok(un.rep.lines[1].status === 'note' && /w is not defined/.test(un.rep.lines[1].note), `an undefined letter is a note: ${un.rep.lines[1].note}`);
+  // a letter defined two different ways is not read either way
+  const two = run(q7, ['Differentiate y = (2x + 6)^5 using the chain rule.', 'Let u = 2x + 6', 'Let u = 3x', 'dy/dx = 5u^4 × 2'], '10(2x + 6)^4');
+  ok(two.rep.lines[3].status !== 'break' && two.rep.lines[3].status !== 'ok', `a letter defined twice is not provable: ${two.rep.lines[3].status}`);
+  // product and quotient rule with named u, v, u', v'  (real generated questions: y12-diff level 2 seed 7 and level 3 seed 8)
+  const prod = G.generateQuestion('y12-diff', 2, 7);
+  const pr = ['Use the product rule to differentiate y = x^3(x + 5), giving your answer expanded and simplified.', 'Let u = x^3 and v = x + 5', "u' = 3x^2 and v' = 1", "dy/dx = u'v + uv'", 'dy/dx = 3x^2(x + 5) + x^3(1)', '= 3x^3 + 15x^2 + x^3', '= 4x^3 + 15x^2'];
+  const mp = run(prod, pr, '4x^3 + 15x^2'); ok(pr.every((_, i) => !crossedAt(mp, i)), `product rule in u and v: no true line crossed (${pr.map((_, i) => mp.rep.lines[i]?.status)})`);
+  const pr2 = [pr[0], 'u = x^3', 'v = x + 5', 'du/dx = 3x^2', 'dv/dx = 1', 'dy/dx = v du/dx + u dv/dx', 'dy/dx = (x + 5)(3x^2) + (x^3)(1)', '= 4x^3 + 15x^2'];
+  const mp2 = run(prod, pr2, '4x^3 + 15x^2'); ok(pr2.every((_, i) => !crossedAt(mp2, i)), `product rule written v du/dx + u dv/dx: no true line crossed (${pr2.map((_, i) => mp2.rep.lines[i]?.status)})`);
+  const wr = pr.slice(); wr[3] = "dy/dx = u'v - uv'"; ok(!tickedAt(run(prod, wr, '4x^3 + 15x^2'), 3), "the wrong product rule u'v - uv' is not ticked");
+  const wr2 = pr.slice(); wr2[4] = 'dy/dx = 3x^2(x + 5) + x^3(2)'; ok(crossedAt(run(prod, wr2, '4x^3 + 15x^2'), 4), 'a wrong product-rule expansion is crossed at its own line');
+  const quot = G.generateQuestion('y12-diff', 3, 8);
+  const qr = ['Find the gradient of y = (2x - 3)/(4x - 2) at the point where x = 1. Give your answer as a decimal.', 'Let u = 2x - 3 and v = 4x - 2', "u' = 2 and v' = 4", "dy/dx = (u'v - uv')/v^2", 'At x = 1: u = -1, v = 2', "dy/dx = (2(2) - (-1)(4))/2^2", '= 8/4 = 2'];
+  const mq = run(quot, qr, '2'); ok(qr.every((_, i) => !crossedAt(mq, i)), `quotient rule in u and v: no true line crossed (${qr.map((_, i) => mq.rep.lines[i]?.status)})`);
+  const qw = qr.slice(); qw[5] = 'dy/dx = (2(2) - (-1)(5))/2^2'; ok(!tickedAt(run(quot, qw, '2'), 5), 'a wrong quotient-rule substitution is not ticked');
+  // the value at the point the page fixed: true lines are not crossed, a wrong value is not ticked
+  const qe = mkq('(3x^2 + 1)^4', { expr: '24x(3x^2 + 1)^3' });
+  const pt = ['Differentiate y = (3x^2 + 1)^4 using the chain rule.', 'Let u = 3x^2 + 1, so y = u^4', 'dy/dx = 4(3x^2 + 1)^3 × 6x', 'dy/dx = 24x(3x^2 + 1)^3', 'At x = 1:', 'dy/dx = 24(1)(3 + 1)^3', 'dy/dx = 24 × 64', '= 1536'];
+  const mpt = run(qe, pt, '24x(3x^2 + 1)^3'); ok(pt.every((_, i) => !crossedAt(mpt, i)), `value at the page's own point: no true line crossed (${pt.map((_, i) => mpt.rep.lines[i]?.status)})`);
+  ok(tickedAt(mpt, 5) && /^At x = 1 this line equals dy\/dx$/.test(mpt.marks.find(x => x.n === 6)?.phrase ?? ''), `the value at the point is ticked with its reason: ${mpt.marks.find(x => x.n === 6)?.phrase}`);
+  const ptw = pt.slice(); ptw[5] = 'dy/dx = 24(1)(3 + 2)^3';
+  ok(!tickedAt(run(qe, ptw, '24x(3x^2 + 1)^3'), 5), 'a wrong value at the point is not ticked');
+  const ptn = pt.slice(); ptn[4] = 'Then:'; ok(tickedAt(run(qe, ptn, '24x(3x^2 + 1)^3'), 5) === false, 'no point on the page: the constant claim is not read at a point');
 }
 
 // ── the named answer: exact binding to the asked quantity ───────────────────────────────────────────────────────────────────────────────────

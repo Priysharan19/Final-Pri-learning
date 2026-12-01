@@ -12,7 +12,7 @@ import { normalize, parse, evaluate, exprEquivalent, ambiguousReadings, ambiguou
 // working is checked comes out of this — see "What an evaluation may cost" in expr.js.
 const EVALUATION_BUDGET = 50000;
 import { diagnoseStep } from './diagnose.js';
-import { assessCalculusLine, calculusContext, lineProvenFalse, refineDerivativeLine, sideLine, unbracketedReadings } from './calculusSteps.js';
+import { assessCalculusLine, assessOnPage, calculusContext, lineProvenFalse, refineDerivativeLine, sideLine, unbracketedReadings } from './calculusSteps.js';
 import { diagnoseTopicLine } from './misconceptions/topics/index.js';
 import { answerTooLong } from './checker-core.js';
 import { changedTerm } from './slips.js';
@@ -37,6 +37,12 @@ import { stepCheckVectorChain } from './vectorChain.js';
 export { lostMarks, ruleKeyFor };
 
 export { cleanInput, parseNumericInput };
+
+/** The single letters the question itself uses (its function, its parameters): never read as a letter the student defined. */
+function pageKnownLetters(prompt, meta) {
+  const spans = [...String(prompt || '').matchAll(/\$([^$]+)\$/g)].map(m => m[1]).join(' ');
+  return new Set((`${spans} ${meta?.canonical || ''} ${meta?.source || ''}`.replace(/\\[a-zA-Z]+/g, ' ').replace(/\b(?:sin|cos|tan|sec|cosec|csc|cot|ln|log|exp|sqrt|arc[a-z]+)\b/gi, ' ').match(/(?<![A-Za-z])[A-Za-z](?![A-Za-z])/g) || []));
+}
 
 function malformedRatioInput(rawInput) {
   const s = cleanInput(rawInput).replace(/\bto\b/gi, ':').replace(/\s+/g, '');
@@ -1493,6 +1499,7 @@ function stepCheckSingle(meta, workingText, system = null, { loneBranches = fals
     let status = 'note';
     let note;
     let lineDiagnosis = null;
+    let pageSays = null;
     let restates = false;
     let impliedStep = false;
     let incomplete = false;
@@ -2054,7 +2061,11 @@ function stepCheckSingle(meta, workingText, system = null, { loneBranches = fals
         // antiderivative is verified by differentiating it, and a slip is
         // named. A line it cannot read falls through to the old rule below.
         const side = sideLine(line, calculus, out.map(l => String(l.text)));
-        let assessed = side ? { status: side.status, note: side.note, side: true } : assessCalculusLine(line, calculus, meta, calculusStage);
+        // The student's own page: a letter they defined (Let u = 2x + 6) is replaced by its definition, and a line written at the number the page
+        // fixed (At x = 1) is also read there. A line true under that reading is never crossed; a letter the page does not define is not provable.
+        const onPage = side ? null : assessOnPage(line, calculus, meta, calculusStage, out.map(l => String(l.text)), pageKnownLetters(prompt, meta));
+        let assessed = side ? { status: side.status, note: side.note, side: true } : onPage || assessCalculusLine(line, calculus, meta, calculusStage);
+        pageSays = onPage?.says || null;
         // Every-reading rule for an exponent written as an unbracketed fraction (x^-1/2 is x^(-1/2) or (x^-1)/2) and for a decimal
         // approximation of an exact constant (6.28r for 2πr): neither is provably false, so the line abstains.
         if (assessed && assessed.status === 'break' && !assessed.side && calculus) {
@@ -2085,7 +2096,7 @@ function stepCheckSingle(meta, workingText, system = null, { loneBranches = fals
         const onlyIntegralAux = /∫/.test(proseClean) && !/[→]|d\/d[a-z]\s*[(\[a-z0-9]|\b[uvw]\b|\bd[uvw]\b/i.test(proseClean);
         const provenFalse = assessed && assessed.status === 'break' && !SIDE_DEFINITION.test(squashed)
           && (!AUXILIARY_CALCULUS.test(proseClean) || onlyIntegralAux || /^\s*=/.test(String(line).trim()) || DERIVATIVE_CLAIM.test(squashed))
-          && lineProvenFalse(line, calculus, out.map(l => String(l.text)));
+          && (onPage && onPage.proofLine === null ? false : lineProvenFalse(onPage?.proofLine || line, calculus, out.map(l => String(l.text))));
         if (assessed && assessed.status === 'break' && !assessed.side && !provenFalse && (SIDE_DEFINITION.test(squashed) || AUXILIARY_CALCULUS.test(proseClean) || !DERIVATIVE_CLAIM.test(squashed)
             || calculus?.relation === 'antiderivative')) {   // a derivative claim inside an integral question is about a side function
           // A definition or a side derivative of the method (u = 2x + 2, du = 2x dx, d/du u^4 = 4u^3)
@@ -2150,7 +2161,9 @@ function stepCheckSingle(meta, workingText, system = null, { loneBranches = fals
       if (named) { note = named.message; lineDiagnosis = named; }
     }
     if (status === 'break' && firstBreak === -1) firstBreak = i;
-    out.push({ text: line, status, note, ...(incomplete ? { state: 'incomplete', incomplete: true } : {}), ...(restates ? { restates: true } : {}), ...(impliedStep ? { implied: true } : {}), ...(lineDiagnosis ? { diagnosis: lineDiagnosis } : {}) });
+    out.push({ text: line, status, note, ...(incomplete ? { state: 'incomplete', incomplete: true } : {}), ...(restates ? { restates: true } : {}), ...(impliedStep ? { implied: true } : {}), ...(lineDiagnosis ? { diagnosis: lineDiagnosis } : {}),
+      // a line proved true under the student's own definition or point says so (display only: the status is the engine's, never this)
+      ...(status === 'ok' && pageSays ? { fact: { kind: 'proved', proof: 'substitution-into-derivative', says: pageSays, saysSegs: [{ t: 'text', v: pageSays }], sentence: `${pageSays}.` }, tickClass: 'substitution-into-derivative' } : {}) });
   });
 
   // Branches were allowed on the promise that the working keeps every root.
