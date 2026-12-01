@@ -138,7 +138,7 @@ ok(last(BAG, ['= 1/3', '= 0.35']) === 'cross' && last(BAG, ['= 1/3', '= 0.34']) 
 ok(last(BALL, ['= 1/3', '= 0.3333']) === 'note', 'a prompt that asks for no precision and an operand nobody reached: a note');
 ok(last('Find the exact value.', ['= 1/3', '= 0.3333']) === 'note', 'an exact question never takes a decimal');
 ok(last(BAG, ['= (54/100)', '= 0.5']) === 'note', 'a finite decimal under an equals sign is not a rounding');
-ok(last(BALL, ['= √2/2', '= 0.7071']) === 'tick', 'a surd rounded');
+ok(last(BALL, ['= √2/2', '= 0.7071']) === 'note', 'a surd over a number is read two ways, so it is a note');
 ok(last(BALL, ['= 2 + 3', '= 5 cm']) === 'tick', 'a unit after a number');
 ok(kinds(BALL, ['See Fig. 1 = 5', '= 6']).pop() === 'note', 'words are not a label');
 
@@ -151,7 +151,7 @@ ok(last(SIG, ['S_4 = 6(3^4 - 1)/(3 - 1)']) === 'tick' && last(SIG, ['S_3 = 6(3^3
 const ARI = 'An arithmetic sequence has first term $a = -4$ and common difference $d = 3$. Find the $19$th term.';
 ok(last(ARI, ['T_19 = -4 + (18)(3)']) === 'tick' && last(ARI, ['T_19 = -4 + (18)(3) = -4 + 54 = 50']) === 'tick', 'the 19th term');
 ok(last(ARI, ['T_19 = -4 + (18)(3) = -4 + 54 = 52']) === 'cross' && last(ARI, ['T_19 = -4 + (19)(3)']) === 'cross', 'a wrong 19th term, and the wrong number of steps');
-ok(last('Find the sum of the first $16$ terms of the arithmetic series $2 + 8 + 14 + \\cdots$', ['S_16 = 16/2 (2(2) + (15)(6))']) === 'tick', 'a sum read from the first three terms');
+ok(last('Find the sum of the first $16$ terms of the arithmetic series $2 + 8 + 14 + \\cdots$', ['S_16 = (16/2)(2(2) + (15)(6))']) === 'tick' && last('Find the sum of the first $16$ terms of the arithmetic series $2 + 8 + 14 + \\cdots$', ['S_16 = 16/2 (2(2) + (15)(6))']) === 'note', 'a sum read from the first three terms; a division then an implied product is a note even when right');
 ok(last('Find the sum of the first $16$ terms of the arithmetic series $2 + 8 + 14 + \\cdots$', ['S_16 = (16/2)(2(2) + (15)(5))']) === 'cross' && last('Find the sum of the first $16$ terms of the arithmetic series $2 + 8 + 14 + \\cdots$', ['S_16 = 16/2 (2(2) + (15)(5))']) !== 'cross', 'a wrong common difference in the sum; a division then an implied product is not read one way');
 const GRP = 'In a group of $46$ students, $18$ play violin ($A$), $26$ play piano ($B$) and $16$ play both. One student is chosen at random.';
 ok(last(GRP, ['P(B) = 26/46']) === 'tick' && last(GRP, ['P(A and B) = 16/46']) === 'tick' && last(GRP, ['P(A | B) = (16/46) / (26/46)']) === 'tick' && last(GRP, ['P(A or B) = (18 + 26 - 16)/46']) === 'tick', 'probabilities from the counts the question states');
@@ -183,6 +183,66 @@ ok(last('Use the sine rule.', ['Sine rule: sin B / b = sin A / a']) === 'tick' &
 ok(last(SIN, ['sin B / a = sin A / b']) === 'note', 'a swapped sine rule in letters is a note');
 ok(last('A group of 46 students.', ['P(A | B) = P(A and B) / P(B)']) === 'tick' && last('A group of 46 students.', ['P(A | B) = P(A and B) / P(A)']) === 'note', 'conditional probability');
 ok(last('A group of 46 students.', ['P(A | B) = P(A ∩ B) / P(B)']) === 'tick', 'with the intersection sign');
+
+
+// ── review of PR #1150: prompts read exactly or not at all ────────────────────────────────────────────
+{
+  const GEO = 'A geometric series has first term 16 and common ratio 1/2. Find the sum of the first 4 terms.';
+  ok(last(GEO, ['S_4 = 16(1 - (1/2)^4)/(1 - 1/2)']) === 'tick' && last(GEO, ['S_4 = 30']) === 'tick' && last(GEO, ['S_4 = 64']) === 'cross', 'a bare-slash ratio is read as a fraction, not as its numerator');
+  ok(last('The geometric series has first term $16$ and common ratio $\\frac{1}{2}$.', ['S_4 = 30']) === 'tick' && last('The geometric series has first term $16$ and common ratio $\\dfrac{1}{2}$.', ['S_4 = 64']) === 'cross', 'a LaTeX fraction');
+  const FR = 'An arithmetic sequence has first term 1/2 and common difference 3/2. Find the sum of the first 4 terms.';
+  ok(last(FR, ['S_4 = 11']) === 'tick' && last(FR, ['S_4 = 22']) === 'cross', 'first term and difference as fractions');
+  ok(last('An arithmetic sequence has first term -4 and common difference 1/2. Find the 19th term.', ['T_19 = -4 + 18(1/2)']) === 'tick', 'a negative first term and a fractional difference');
+  ok(last('A geometric sequence has first term 0.5 and common ratio -0.5. Find the 4th term.', ['T_4 = 0.5 x (-0.5)^3']) === 'tick' && last('A geometric sequence has first term 0.5 and common ratio -0.5. Find the 4th term.', ['T_4 = 0.5 x (-0.5)^3 = 0.0625']) === 'cross', 'decimals and a negative ratio');
+  for (const awkward of [
+    'A geometric series has first term 2√3 and common ratio 2. Find the sum of the first 4 terms.',
+    'A geometric series has first term 1 1/2 and common ratio 2. Find the sum of the first 4 terms.',
+    'A geometric series has first term 3 and common ratio 2^{-1}. Find the sum of the first 4 terms.',
+    'A geometric series has first term 3 and common ratio 50%. Find the sum of the first 4 terms.',
+    'A geometric series has first term 3 and common ratio 1/2π. Find the sum of the first 4 terms.',
+    'A geometric series has first term 3 and common ratio 2. Another series has first term 5 and common ratio 3. Find S_4 of the first.',
+    'A geometric series has first term 3 and common ratio 2. Find the sum of the first 4 terms, S_4.'.replace('3 and', '3x and'),
+  ]) ok(['S_4 = 45', 'S_4 = 99', 'S_4 = 3(2^4 - 1)/(2 - 1)'].every(t => last(awkward, [t]) === 'note'), `an uncertain prompt number makes the world unknown: ${awkward.slice(0, 70)}`);
+  const COMP = 'An investment bond of \\$12,500 grows at 2% per annum, compounded annually. How much interest has been earned after 2 years, in dollars?';
+  for (const awkward of [COMP.replace('2%', '2/3%'), COMP.replace('2%', '2.5%^2'), COMP.replace('after 2 years', 'after 2 years and 6 months'), COMP.replace('2 years', '2/3 years'), COMP.replace('\\$12,500', '\\$12,500/4'), COMP.replace('at 2%', 'at 2% or 3%')])
+    ok(['A = 12 500 x (1.02)^2', 'A = 12 500 x (1.04)^2', 'Interest = 13 005 - 12 000'].every(t => last(awkward, [t]) === 'note'), `compound interest with an uncertain number is unknown: ${awkward.slice(24, 80)}`);
+  const GRP2 = 'In a group of $46$ students, $18$ play violin ($A$), $26$ play piano ($B$) and $16$ play both.';
+  for (const awkward of [GRP2.replace('$18$', '$18/20$'), GRP2.replace('$26$', '$26$%'), GRP2.replace('$16$ play both', '$16$ play both and $14$ play both'), GRP2 + ' In a group of $50$ students, $5$ play chess.', GRP2.replace('($B$)', '($A$)')])
+    ok(['P(B) = 26/46', 'P(B) = 28/46', 'P(A and B) = 18/46'].every(t => last(awkward, [t]) === 'note'), `probability counts with an uncertain number are unknown: ${awkward.slice(0, 60)}`);
+  const TRI = 'In triangle $ABC$, $\\angle A = 49°$, $a = 22$ cm and $b = 15$ cm, with $\\angle B$ acute. Find $\\angle C$.';
+  for (const awkward of [TRI.replace('$a = 22$ cm', '$a = 22/2$ cm'), TRI.replace('$b = 15$ cm', '$b = 1.5$ m'), TRI.replace('$a = 22$', '$a = 2^2$'), TRI.replace('$a = 22$', '$a = 22\\%$')])
+    ok(['sin B = 15 sin 49° / 22', 'sin B = 0.3146', 'sin B = 0.5146'].every(t => last(awkward, [t]) !== 'cross'), `triangle data with an uncertain number is unknown: ${awkward.slice(40, 90)}`);
+  ok(last(TRI, ['sin B = 0.3146']) === 'cross', 'the same triangle, certain, still crosses a wrong value');
+
+  // 2. under an ambiguous notation a tick needs every reading to agree
+  for (const [a, b] of [['= 6 ÷ 2/3', '= 1'], ['= 1/2 ÷ 1/3', '= 1/6'], ['= 1/2π', '= 1.5708'], ['= 10 / 2 sin 30°', '= 2.5'], ['= 6 ÷ 2/3', '= 9'], ['= 1/2π', '= 0.0796']])
+    ok(last(BALL, [a, b]) === 'note' && last(BALL, [b.replace('=', '= 0 +'), b]) !== 'cross', `an ambiguous line is never ticked or crossed: ${a} / ${b}`);
+  ok(last(BALL, ['= 6 ÷ (2/3)', '= 9']) === 'tick' && last(BALL, ['= 1/(2π)', '= 0.1592']) === 'tick' && last(BALL, ['= 10 / (2 sin 30°)', '= 10']) === 'tick', 'the same lines with brackets are read one way and ticked');
+
+  // 3. points where a line is not defined are not in its solutions
+  const DOM = 'Solve $\\dfrac{x+1}{x^2}>0$.';
+  ok(last(DOM, ['(x + 1)/x^2 > 0', 'x + 1 > 0']) === 'note' && last(DOM, ['(x + 1)/x^2 > 0', 'x > -1']) === 'note', 'a step that gains x = 0 is not the same solution set');
+  ok(last(DOM, ['(x + 1)/x^2 > 0', 'x > -1 and x != 0']) === 'tick' && last(DOM, ['(x + 1)/x^2 > 0', 'x > -1, x ≠ 0']) === 'tick', 'a stated restriction restores equality');
+  ok(last(DOM, ['(x + 1)/x^2 > 0', 'x + 1 > 0 and x ≠ 0']) === 'tick', 'the restriction beside the step');
+  ok(last('Solve $\\sqrt{x}>-1$.', ['sqrt(x) > -1', 'x > -1']) === 'note' && last('Solve $\\sqrt{x}>-1$.', ['sqrt(x) > -1', 'x >= 0']) === 'tick', 'a square root has x >= 0 as its domain');
+  ok(last('Solve $\\ln x>0$.', ['ln(x) > 0', 'x > 1']) === 'tick' && last('Solve $\\ln x<1$.', ['ln(x) < 1', 'x < e']) === 'note' && last('Solve $\\ln x<1$.', ['ln(x) < 1', '0 < x < e']) === 'tick', 'a logarithm has x > 0 as its domain');
+  ok(last('Solve $\\dfrac{1}{x}<1$.', ['1/x < 1', 'x > 1']) !== 'tick' && last('Solve $\\dfrac{1}{x}<1$.', ['1/x < 1', 'x < 0 or x > 1']) === 'tick', 'a reciprocal');
+  ok(last(DOM, ['(x + 1)/x^2 > 0', 'x + 1 > 0']) !== 'cross', 'a step that gains a point is a note, never crossed');
+
+  // 4. a sum ticked against the wrong series
+  const SUM = 'Evaluate $\\displaystyle\\sum_{k=1}^{4}(2k+1)$.';
+  ok(last(SUM, ['S = 2 + 4 + 6 + 8 = 20']) === 'cross' && /24/.test(says(SUM, ['S = 2 + 4 + 6 + 8 = 20'])), 'the sum of the wrong series is crossed against the question');
+  ok(last(SUM, ['S = 3 + 5 + 7 + 9 = 24']) === 'tick' && last(SUM, ['S = 3 + 5 + 7 + 9']) === 'tick', 'the right series is ticked');
+  ok(/arithmetic/i.test(says(BALL, ['x = 2 + 3 = 5'])) && !/follows|question/i.test(says(BALL, ['x = 2 + 3 = 5'])), 'a chain that only checks arithmetic says arithmetic and nothing about the question');
+  ok(/Nothing here checks/.test(run(BALL, [note('= 2 + 3'), note('= 5')]).pop().note), 'the sentence says it does not check the calculation');
+  ok(last('Find the sum of the series.', ['S = 2 + 4 + 6 + 8 = 20']) !== 'cross', 'with no series in the question there is nothing to contradict');
+
+  // 5. a reference is a verified line
+  ok(JSON.stringify(kinds(QUAD, ['Solve x^2 - 5x + 6 < 0', 'x^2 - 5x < 6', 'x(x - 5) < 6'], R)) === '["note","note","note"]', 'a superset is a note and a rewrite of it is not "the same as the line above"');
+  ok(JSON.stringify(kinds(QUAD, ['Solve x^2 - 5x + 6 < 0', 'x^2 - 5x < -6', 'x(x - 5) < -6'], R)) === '["note","tick","tick"]', 'a correct step then its rewrite are ticked');
+  ok(last(QUAD, ['Solve x^2 - 5x + 6 < 0', 'x^2 - 5x < 6', '(x - 2)(x - 3) < 0'], R) === 'tick', 'a later line is compared with the question, not with the unverified one');
+  ok(last(QUAD, ['Solve x^2 - 5x + 6 < 0', 'x >= 0', '(x - 2)(x - 3) < 0'], R) === 'tick' && last(QUAD, ['Solve x^2 - 5x + 6 < 0', 'x >= 0', 'x < 2 or x > 3'], R) !== 'cross', 'a loose condition in between: ticked when right, never crossed');
+}
 
 // ── not for another edition, and the rest of the page is left alone ──────────────────
 {

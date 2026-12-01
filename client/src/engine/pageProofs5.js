@@ -201,6 +201,8 @@ const CASEWORDS = /\b(?:case|if|when|assume|suppose|either|where|given|let)\b/i;
 
 /** The question's triangle(s) as environments: [{ a: 20, A: 1.2, ... }]: one for a labelled or SAS triangle, two or one for SSA. */
 function trianglesOf(prompt) {
+  // a number stuck to a `/`, `^`, `√`, `π` or `%`, or sides in two units: the triangle is not certain
+  { const t = String(prompt ?? '').replace(/\\\$/g, ' ').replace(/\$+/g, ' '); if (/\d\s*\\?[\/^√π%]|[\/^√π]\s*\d|\\(?:frac|sqrt|pi)/.test(t)) return []; const units = new Set([...t.matchAll(/\d\s*(mm|cm|km|m)\b/g)].map(m => m[1])); if (units.size > 1) return []; }
   let w = null; try { w = triangleWorld(prompt); } catch { w = null; }
   if (w && w.kind === 'labelled' && w.letters) return [w.letters];
   return ssaWorlds(prompt);
@@ -263,7 +265,13 @@ function judgeChain(text, prevChain, mode, envs, flags = {}) {
   if (verdicts.every(v => v.verdict === 'wrong')) return { ...verdicts[0], world: !!worlds[0] };
   return null;
 }
+// Under an ambiguous notation (`6 ÷ 2/3`, `1/2π`, `24/2 (...)`) a tick needs every reading to agree, exactly as a cross does: the engine reads one way, so nothing is ticked.
 function judgeOne(ch, pc, mode, flags = {}) {
+  const v = judgeOneRaw(ch, pc, mode, flags);
+  if (v && v.verdict === 'ok' && (ch.ambiguous || (pc && pc.ambiguous))) return { verdict: null };
+  return v;
+}
+function judgeOneRaw(ch, pc, mode, flags = {}) {
   const hops = [];
   // the side before the first of this line: the line above's last value, for a continuation or the same label again
   let before = null, beforeKind = null;
@@ -302,20 +310,23 @@ function judgeOne(ch, pc, mode, flags = {}) {
   if (bareLabel && (flags.bank || /^(?:sin|cos|tan|sec|cosec|csc|cot)/i.test(squash(ch.label)))) return { verdict: null };
   const value = FMT(last.exact);
   const angleNote = seq.some(s => s.inv) ? ' (an angle read in degrees)' : '';
+  // numbers alone (no triangle, no quantity from the question) are only arithmetic: the wording says no more
+  const arith = !seq.some(x => x.quantity || x.env);
+  const NOTE_ARITH = ' Nothing here checks that this is the right calculation for the question.';
   if (rounded.length) {
     const r = rounded[rounded.length - 1];
     const places = r.b.dp === 0 && r.unit > 1 ? `the nearest ${r.unit}` : r.dp === 0 ? 'the nearest whole number' : `${r.dp} decimal place${r.dp === 1 ? '' : 's'}`;
     const says = `${FMT(r.exact)} rounds to ${FMT(r.b.v)} at ${places}`;
-    return { verdict: 'ok', says: says.length > 70 ? `Correctly rounded to ${places}` : says, sentence: `Correct: the value before the rounding is ${FMT(r.exact)}${angleNote}, and ${FMT(r.b.v)} is that value rounded to ${places}.${bareLabel ? ' Only the numbers are checked; what the name on the left stands for is not.' : ''}` };
+    return { verdict: 'ok', says: says.length > 70 ? `Correctly rounded to ${places}` : says, sentence: `${arith ? 'The arithmetic on this line is correct' : 'Correct'}: the value before the rounding is ${FMT(r.exact)}${angleNote}, and ${FMT(r.b.v)} is that value rounded to ${places}.${bareLabel ? ' Only the numbers are checked; what the name on the left stands for is not.' : ''}${arith ? NOTE_ARITH : ''}` };
   }
   if (hops.some(h => h.kind === 'input')) return { verdict: 'ok', says: 'Agrees with the triangle, to the accuracy of the rounding', sentence: `Correct: for the triangle in the question this comes to ${FMT6(hops.find(h => h.kind === 'input').exact)}, and the line agrees with it to the accuracy of the numbers rounded on the way.` };
   if (seq.some(x => x.quantity)) { const qs = seq.find(x => x.quantity); return { verdict: 'ok', says: `Comes to ${FMT6(last.exact)}, as ${qs.text} does in the question`, sentence: `Correct: from the numbers the question gives, ${qs.text} is ${FMT6(qs.v)}, and every value on this line comes to it.` }; }
   const aboveWord = hops.some(h => h.fromAbove) ? `Equal to the line above, ${value}` : `Every value on this line comes to ${value}`;
-  return { verdict: 'ok', says: aboveWord, sentence: `Correct: ${hops.some(h => h.fromAbove) ? 'this line continues the line above and every value on it comes to' : 'every value on this line is computed and comes to'} ${value}${angleNote}.${bareLabel ? ' Only the numbers are checked; what the name on the left stands for is not.' : ''}` };
+  return { verdict: 'ok', says: arith ? `The arithmetic is correct: ${hops.some(h => h.fromAbove) ? 'equal to the line above, ' : ''}${value}` : aboveWord, sentence: `${arith ? 'The arithmetic on this line is correct' : 'Correct'}: ${hops.some(h => h.fromAbove) ? 'this line continues the line above and every value on it comes to' : 'every value on this line is computed and comes to'} ${value}${angleNote}.${bareLabel ? ' Only the numbers are checked; what the name on the left stands for is not.' : ''}${arith ? NOTE_ARITH : ''}` };
 }
 
 // ── A: inequalities ─────────────────────────────────────────────────────────────────────────────────────────────────
-const REL_SPLIT = /(<=|>=|<|>)/;
+const REL_SPLIT = /(<=|>=|!=|<|>)/;
 const PREFIX = /^(?:answer|ans|solution(?: set)?|so|hence|therefore|thus|∴|solve|factorise|factorize|expand|simplify|rearrange|we get|this gives|giving|gives)(?![A-Za-z])\s*[:\-]?\s*/i;
 function exprOf(raw, v) {
   let s = String(raw ?? '').trim();
@@ -331,7 +342,9 @@ function readIneq(text) {
   for (let i = 0; i < 3 && PREFIX.test(t); i++) t = t.replace(PREFIX, '');
   t = t.replace(/\s*\((?:[A-Za-z][A-Za-z ,]*)\)\s*$/, '').trim();
   if (!t || t.length > MAXC || !/[<>≤≥]|\\le|\\ge/.test(t) || /[;:⇒→]|=>|->/.test(t)) return null;
-  t = t.replace(/≤|\\leq?(?![a-z])/g, '<=').replace(/≥|\\geq?(?![a-z])/g, '>=').replace(/−/g, '-');
+  // `x + 1 > 0, x ≠ 0`: a restriction written beside the inequality is part of the statement
+  if (t.includes(',')) { const pieces = t.split(/\s*,\s*/); if (pieces.every(x => /[<>≤≥≠=]/.test(x))) t = pieces.join(' and '); }
+  t = t.replace(/≠/g, '!=').replace(/≤|\\leq?(?![a-z])/g, '<=').replace(/≥|\\geq?(?![a-z])/g, '>=').replace(/−/g, '-');
   if (hasWords(t.replace(/\b(?:or|and)\b/g, ' '))) return null;
   const groupsText = t.split(/\s+or\s+|\s*∪\s*/i);
   const groups = [];
@@ -356,9 +369,11 @@ function readIneq(text) {
   if (v === null || !groups.length) return null;
   return { v, groups, text: t, key: squash(t) };
 }
-const REL_FN = { '<': (a, b, e) => a < b - e, '<=': (a, b, e) => a <= b + e, '>': (a, b, e) => a > b + e, '>=': (a, b, e) => a >= b - e };
+const REL_FN = { '!=': (a, b, e) => Math.abs(a - b) > e, '<': (a, b, e) => a < b - e, '<=': (a, b, e) => a <= b + e, '>': (a, b, e) => a > b + e, '>=': (a, b, e) => a >= b - e };
 const gOf = (p, v) => x => { try { return evaluate(p.l, { [v]: x }) - evaluate(p.r, { [v]: x }); } catch { return NaN; } };
 function holds(S, x) {
+  // a place where a side is not a number (a pole, a root of a negative, a log of zero) is in no solution set
+  if (S.poles && S.poles.some(q => Math.abs(q - x) <= 1e-6 * (1 + Math.abs(x)))) return false;
   return S.groups.some(g => g.every(p => {
     let a, b; try { a = evaluate(p.l, { [S.v]: x }); b = evaluate(p.r, { [S.v]: x }); } catch { return false; }
     if (!Number.isFinite(a) || !Number.isFinite(b)) return false;
@@ -409,27 +424,41 @@ function criticalsOfPair(S, p) {
   if (co) return polyRoots(co);
   // not a polynomial: scan a wide window for sign changes and for places where the difference is not a number; the tail must keep its sign
   const W = 200, N = 20000;
-  const pts = [];
+  const pts = [], xs = [-W], vs = [g(-W)];
+  S.poles = S.poles || [];
   let px = -W, pv = g(px);
   for (let i = 1; i <= N; i++) {
     const x = -W + (2 * W * i) / N, v = g(x);
+    xs.push(x); vs.push(v);
     const fp = Number.isFinite(pv), fv = Number.isFinite(v);
     if (fp !== fv) {
       let a = px, b = x;
       for (let k = 0; k < 60; k++) { const m = (a + b) / 2; if (Number.isFinite(g(m)) === fp) a = m; else b = m; }
-      pts.push((a + b) / 2);
+      pts.push(fp ? a : b);   // the edge of the domain, on the side that is a number
+      if (Math.abs(g(fp ? a : b)) > 1e6) S.poles.push((a + b) / 2);   // blows up on the side that is a number: a pole (a square root's edge does not)
     } else if (fp && fv) {
       if (pv === 0) pts.push(px);
       else if (pv * v < 0) {
         let a = px, b = x, fa = pv;
         for (let k = 0; k < 70; k++) { const m = (a + b) / 2, fm = g(m); if (!Number.isFinite(fm)) break; if (fa * fm <= 0) b = m; else { a = m; fa = fm; } }
-        pts.push((a + b) / 2);
+        const r = (a + b) / 2;
+        pts.push(r);
+        if (Math.abs(g(r)) > 1e3 * Math.max(Math.abs(pv), Math.abs(v), 1)) S.poles.push(r);   // the difference blows up here: a pole, not a root
       }
     }
     px = x; pv = v;
   }
+  // a pole the grid steps over without a sign change (1/x^2): a point where the difference is huge and far larger than both neighbours
+  for (let i = 1; i < N; i++) {
+    const m = Math.abs(vs[i]);
+    if (Number.isFinite(m) && m > 1e4 && m > 50 * Math.abs(vs[i - 1]) && m > 50 * Math.abs(vs[i + 1])) {
+      let a = xs[i - 1], b = xs[i + 1];
+      for (let k = 0; k < 100; k++) { const m1 = a + (b - a) / 3, m2 = b - (b - a) / 3; if (Math.abs(g(m1)) < Math.abs(g(m2))) a = m1; else b = m2; }
+      const r = (a + b) / 2; pts.push(r); S.poles.push(r);
+    }
+  }
   const edge = [g(W - 1), g(W * 50), g(W * 5000)], edgeL = [g(-W + 1), g(-W * 50), g(-W * 5000)];
-  const same = a => a.every(Number.isFinite) && (a.every(v => v > 0) || a.every(v => v < 0));
+  const same = a => a.every(v => !Number.isFinite(v)) || (a.every(Number.isFinite) && (a.every(v => v > 0) || a.every(v => v < 0)));
   if (!same(edge) || !same(edgeL)) return null;
   return pts;
 }
@@ -532,6 +561,7 @@ const ROOTWORD = /^(?:so\s*,?\s*|hence\s*,?\s*)?(?:roots?|critical (?:values?|po
 function texIneq(tex) {
   let t = String(tex ?? '').replace(/\\(?:left|right|displaystyle|,|;|!|quad|qquad)/g, ' ').replace(/\\(?:leqslant|leq|le)(?![A-Za-z])/g, '<=').replace(/\\(?:geqslant|geq|ge)(?![A-Za-z])/g, '>=').replace(/\\(?:times|cdot)/g, '*').replace(/\\(?:lvert|rvert|mid)/g, '|');
   for (let i = 0; i < 4; i++) t = t.replace(/\\[dt]?frac\s*\{([^{}]*)\}\s*\{([^{}]*)\}/g, '(($1)/($2))').replace(/\\sqrt\s*\{([^{}]*)\}/g, 'sqrt($1)');
+  t = t.replace(/\\(ln|log|sin|cos|tan|exp)\s*\(/g, '$1(').replace(/\\(ln|log|sin|cos|tan|exp)\s*([A-Za-z0-9])/g, '$1($2)');
   t = t.replace(/\^\s*\{([^{}]*)\}/g, '^($1)').replace(/[{}]/g, m => (m === '{' ? '(' : ')'));
   return /\\[A-Za-z]/.test(t) ? null : t.replace(/\s+/g, ' ').trim();
 }
@@ -628,9 +658,28 @@ function probabilityRule(text) {
 // `S_3`, `T_19`, `P(A and B)`, `A`, `Interest`: a name whose value the PROMPT alone fixes. Used as the first side of a chain, so a closed expression after it is compared with that value.
 const plainPrompt = prompt => String(prompt ?? '').replace(/\\\$/g, '\u0001').replace(/\$\$?([^$]+)\$\$?/g, (_, t) => ` ${texIneq(t) ?? t} `).replace(/\u0001/g, '$').replace(/\*\*/g, '').replace(/\s+/g, ' ');
 const numIn = s => Number(String(s).replace(/[,\s]/g, ''));
+// A number read from the prompt is read exactly or not at all: a decimal, a negative, a fraction `a/b` (also `\frac{a}{b}` and `(a)/(b)`); anything stuck to it (`/`, `^`, `√`, `π`, `%`,
+// a letter, a bracket, a second digit group as in a mixed number) makes the quantity unknown, and a world with an unknown quantity ticks and crosses nothing.
+const NUMX = String.raw`(-?\d+(?:\.\d+)?)(?:\s*\/\s*(\d+(?:\.\d+)?))?`;
+const unbracket = p => p.replace(/\(\s*(-?\d+(?:\.\d+)?)\s*\)/g, '$1').replace(/\(\s*(-?\d+(?:\.\d+)?\s*\/\s*\d+(?:\.\d+)?)\s*\)/g, '$1');
+/** The exact value of the number a regex match ends with (groups g, g+1 are numerator and denominator), or null when anything is stuck to it. */
+function exactNum(p, m, g) {
+  const end = m.index + m[0].length, start = m.index + m[0].indexOf(m[g]);
+  const next = p.slice(end).match(/^\s*(.)/)?.[1] ?? '', after = p.slice(end, end + 2);
+  if (/^[\/^√π%(]/.test(next) || /^[A-Za-z]/.test(p.slice(end)) || /^\.\d/.test(after) || (/^\s+\d/.test(p.slice(end)) && !/^\s+\d+\s*(?:cm|m|km|mm|units?|years?|terms?)\b/.test(p.slice(end)))) return null;
+  if (/[\/^√π\d.]$/.test(p.slice(0, start).trimEnd()) && !/[=:\s]$/.test(p.slice(0, start).slice(-1))) return null;
+  const a = Number(m[g]), d = m[g + 1] === undefined ? 1 : Number(m[g + 1]);
+  return d === 0 ? null : a / d;
+}
+/** Exactly one `prefix number` in the prompt, read exactly: its value; null when there is none, two, or one that is not certain. */
+function soleNum(p, prefix) {
+  const ms = [...p.matchAll(new RegExp(`${prefix}\\s*(?:is|of|=|:)?\\s*(?:[a-z]\\s*=\\s*)?${NUMX}`, 'gi'))];
+  return ms.length === 1 ? exactNum(p, ms[0], ms[0].length - 2) : null;
+}
 function seriesWorld(prompt) {
   const raw = String(prompt ?? '');
   // sigma notation: \sum_{k=1}^{N} f(k)
+  if ((raw.match(/\\sum/g) || []).length > 1) return null;
   const sg = /\\sum_\{?\s*([a-z])\s*=\s*1\s*\}?\^\{?\s*(\d+)\s*\}?\s*(.+?)(?:\$|\.?$)/.exec(raw.replace(/\\displaystyle/g, ''));
   if (sg) {
     const k = sg[1];
@@ -639,28 +688,34 @@ function seriesWorld(prompt) {
     let ast; try { if (ambiguousForms(body).length) return null; ast = parse(normalize(body)); } catch { return null; }
     if (!ast || ast.t === 'equation' || [...variablesOf(ast)].some(x => x !== k)) return null;
     const t = n => evaluate(ast, { [k]: n });
-    return { T: n => t(n), S: n => { let s = 0; for (let i = 1; i <= n; i++) s += t(i); return s; } };
+    return { N: Number(sg[2]), T: n => t(n), S: n => { let s = 0; for (let i = 1; i <= n; i++) s += t(i); return s; } };
   }
-  const p = plainPrompt(raw);
-  const a = /first term\s*(?:is|of|=)?\s*(?:a\s*=\s*)?(-?\d+(?:\.\d+)?)/i.exec(p), d = /common difference\s*(?:is|of|=)?\s*(?:d\s*=\s*)?(-?\d+(?:\.\d+)?)/i.exec(p), r = /common ratio\s*(?:is|of|=)?\s*(?:r\s*=\s*)?(-?\d+(?:\.\d+)?)/i.exec(p);
-  if (a && d && !r && !/\b(?:geometric)\b/i.test(p)) { const A = Number(a[1]), D = Number(d[1]); return { T: n => A + (n - 1) * D, S: n => (n / 2) * (2 * A + (n - 1) * D) }; }
-  if (a && r && !d && !/\barithmetic\b/i.test(p)) { const A = Number(a[1]), Rr = Number(r[1]); return { T: n => A * Rr ** (n - 1), S: n => (Rr === 1 ? A * n : A * (Rr ** n - 1) / (Rr - 1)) }; }
-  const ls = /(?:series|sequence)\s*(-?\d+(?:\.\d+)?)\s*\+\s*(-?\d+(?:\.\d+)?)\s*\+\s*(-?\d+(?:\.\d+)?)\s*\+/i.exec(p);
-  if (ls && /\b(?:arithmetic)\b/i.test(p) && !/\bgeometric\b/i.test(p)) { const A = Number(ls[1]), D = Number(ls[2]) - A; if (close(Number(ls[3]) - Number(ls[2]), D)) return { T: n => A + (n - 1) * D, S: n => (n / 2) * (2 * A + (n - 1) * D) }; }
-  if (ls && /\bgeometric\b/i.test(p) && !/\barithmetic\b/i.test(p)) { const A = Number(ls[1]), Rr = Number(ls[2]) / A; if (A !== 0 && close(Number(ls[3]) / Number(ls[2]), Rr)) return { T: n => A * Rr ** (n - 1), S: n => (Rr === 1 ? A * n : A * (Rr ** n - 1) / (Rr - 1)) }; }
+  const p = unbracket(plainPrompt(raw));
+  const A = soleNum(p, 'first term'), D = soleNum(p, 'common difference'), Rr = soleNum(p, 'common ratio');
+  const stated = n => n !== null && Number.isFinite(n);
+  const geo = /\bgeometric\b/i.test(p), ari = /\barithmetic\b/i.test(p);
+  if (stated(A) && stated(D) && !/common ratio/i.test(p) && !geo) return { T: n => A + (n - 1) * D, S: n => (n / 2) * (2 * A + (n - 1) * D) };
+  if (stated(A) && stated(Rr) && !/common difference/i.test(p) && !ari) return { T: n => A * Rr ** (n - 1), S: n => (Rr === 1 ? A * n : A * (Rr ** n - 1) / (Rr - 1)) };
+  const lm = [...p.matchAll(/(?:series|sequence)\s*(-?\d+(?:\.\d+)?)\s*\+\s*(-?\d+(?:\.\d+)?)\s*\+\s*(-?\d+(?:\.\d+)?)\s*\+/gi)];
+  if (lm.length === 1 && !/[\/^√π%]/.test(p.slice(lm[0].index + lm[0][0].length, lm[0].index + lm[0][0].length + 2)) && !/[\/^√π]\s*$/.test(p.slice(0, lm[0].index + lm[0][0].indexOf(lm[0][1]) ))) {
+    const [x, y, z] = [Number(lm[0][1]), Number(lm[0][2]), Number(lm[0][3])];
+    if (ari && !geo) { const Dd = y - x; if (close(z - y, Dd)) return { T: n => x + (n - 1) * Dd, S: n => (n / 2) * (2 * x + (n - 1) * Dd) }; }
+    if (geo && !ari && x !== 0) { const R = y / x; if (close(z / y, R)) return { T: n => x * R ** (n - 1), S: n => (R === 1 ? x * n : x * (R ** n - 1) / (R - 1)) }; }
+  }
   return null;
 }
+const cleanCount = (p, m, idx, pct = false) => { const s = m.index + m[0].indexOf(m[idx]), e = s + m[idx].length; return !/[\/^√π.\-\d]$/.test(p.slice(Math.max(0, s - 1), s)) && !(pct ? /^\s*%\s*[\/^√π%.\d]/ : /^[\/^√π%.]/).test(p.slice(e)) && !/^\s*\d/.test(p.slice(pct ? e + p.slice(e).indexOf('%') + 1 : e)); };
 function probabilityWorld(prompt) {
   const p = plainPrompt(prompt);
-  const tot = /(?:group|class|among|of)\s+(?:of\s+)?(\d+)\s+(?:students|people|children|pupils|customers|candidates|members|adults)/i.exec(p);
-  if (!tot) return null;
-  const N = Number(tot[1]);
+  const tots = [...p.matchAll(/(?:group|class|among|of)\s+(?:of\s+)?(\d+)\s+(?:students|people|children|pupils|customers|candidates|members|adults)/gi)];
+  if (tots.length !== 1 || !cleanCount(p, tots[0], 1)) return null;
+  const N = Number(tots[0][1]);
   const counts = {};
-  for (const m of p.matchAll(/(\d+)\s+(?:[A-Za-z]+\s+){1,3}?\(\s*([A-Z])\s*\)/g)) counts[m[2]] = Number(m[1]);
-  const both = /(\d+)\s+(?:[A-Za-z]+\s+)?both/i.exec(p);
+  for (const m of p.matchAll(/(\d+)\s+(?:[A-Za-z]+\s+){1,3}?\(\s*([A-Z])\s*\)/g)) { if (!cleanCount(p, m, 1) || counts[m[2]] !== undefined) return null; counts[m[2]] = Number(m[1]); }
+  const boths = [...p.matchAll(/(\d+)\s+(?:[A-Za-z]+\s+)?both/gi)];
   const letters = Object.keys(counts);
-  if (letters.length !== 2 || !both) return null;
-  const [X, Y] = letters, n = { [X]: counts[X], [Y]: counts[Y] }, nb = Number(both[1]);
+  if (letters.length !== 2 || boths.length !== 1 || !cleanCount(p, boths[0], 1) || /%/.test(p)) return null;
+  const [X, Y] = letters, n = { [X]: counts[X], [Y]: counts[Y] }, nb = Number(boths[0][1]);
   if (!(N > 0 && nb <= Math.min(n[X], n[Y]) && n[X] <= N && n[Y] <= N)) return null;
   return { N, n, nb, X, Y };
 }
@@ -671,6 +726,7 @@ function labelValueOf(label, prompt, memo) {
   const w = (memo.get(key) ?? (() => { const o = { series: (() => { try { return seriesWorld(prompt); } catch { return null; } })(), prob: (() => { try { return probabilityWorld(prompt); } catch { return null; } })() }; memo.set(key, o); return o; })());
   let m;
   if (/^(?:A|FV|Amount|Total|Interest|I)$/.test(L)) { const c = compoundWorld(prompt); if (c) return { v: /^(?:Interest|I)$/.test(L) ? c.A - c.P : c.A }; }
+  if (w.series && w.series.N && /^(?:S|Sum|Total)$/.test(L)) { const v = w.series.S(w.series.N); return Number.isFinite(v) ? { v } : null; }
   if (w.series && (m = /^([ST])_?(\d{1,3})$/.exec(L))) { const n = Number(m[2]); const v = m[1] === 'S' ? w.series.S(n) : w.series.T(n); return Number.isFinite(v) ? { v } : null; }
   if (w.prob && (m = /^P\(([A-Z])(?:(?:and|∩)([A-Z])|(?:or|∪)([A-Z])|\|([A-Z]))?\)$/.exec(L))) {
     const { N, n, nb, X, Y } = w.prob;
@@ -685,8 +741,9 @@ function labelValueOf(label, prompt, memo) {
 function compoundWorld(prompt) {
   const p = plainPrompt(prompt);
   const dollars = [...p.matchAll(/\$\s*(\d[\d,]*(?:\.\d+)?)/g)], rates = [...p.matchAll(/(\d+(?:\.\d+)?)\s*%/g)], years = [...p.matchAll(/(?:after|for|over)\s+(\d+)\s+years?/gi)];
-  if (dollars.length !== 1 || rates.length !== 1 || years.length !== 1 || !/compound/i.test(p) || /monthly|quarterly|half[- ]year|daily|weekly|fortnight|each (?:month|year)|per month/i.test(p)) return null;
+  if (dollars.length !== 1 || rates.length !== 1 || years.length !== 1 || !/compound/i.test(p) || /monthly|quarterly|half[- ]year|daily|weekly|fortnight|each (?:month|year)|per month|\b(?:months?|weeks?|days?)\b/i.test(p)) return null;
   if (/\b(?:rate|opening|how many years|how long|deposit)\b/i.test(p)) return null;
+  if (!cleanCount(p, rates[0], 1, true) || !cleanCount(p, years[0], 1) || /^[\/^√π]/.test(p.slice(dollars[0].index + dollars[0][0].length))) return null;
   const P = numIn(dollars[0][1]), r = Number(rates[0][1]) / 100, n = Number(years[0][1]);
   if (!(P > 0 && r > 0 && n > 0 && n <= 60)) return null;
   return { P, A: P * (1 + r) ** n };
@@ -743,6 +800,7 @@ export function pageProofs5(q, lines, limit, open, opts = {}) {
       const S = readIneq(text);
       if (S || ROOTWORD.test(clean(text)) || rootsLineOf(text)) {
         const P = promptIneqOf();
+        let skipped = false;
         const ref = (() => {
           for (let j = i - 1; j >= 0; j--) {
             const lj = out[j];
@@ -751,7 +809,8 @@ export function pageProofs5(q, lines, limit, open, opts = {}) {
             const sj = readIneq(tj);
             // a restated line is the question's own inequality only when it says exactly what the question says; any other statement kept out of the working (a condition) is not a step
             if (sj && lj.context === true) { if (P && compareSets(P, sj)?.same) { trusted.add(j); return { S: sj, j }; } continue; }
-            if (sj) { if (P && !trusted.has(j) && compareSets(P, sj)?.same) trusted.add(j); return { S: sj, j }; }
+            // only a line proved against the question (or against such a line) is a reference: an inequality nobody verified is not one more line can be said to match
+            if (sj) { if (P && !trusted.has(j) && compareSets(P, sj)?.same) trusted.add(j); if (trusted.has(j)) return { S: sj, j }; skipped = true; continue; }
             if (lj.context === true || isProse(tj) || ROOTWORD.test(clean(tj)) || (lj.status === 'ok' && rootsLineOf(tj))) continue;
             return null;
           }
@@ -762,7 +821,7 @@ export function pageProofs5(q, lines, limit, open, opts = {}) {
           if (cmp && cmp.same) {
             res = ref.S.key !== S.key ? (() => { const d = describeStep(ref.S, S); return tick(l, CLASS5.step, d.says, d.sentence); })() : tick(l, CLASS5.step, 'Same solutions as the line above', 'Correct: this line states the same inequality as the line above.');
             if (ref.j === -1 || trusted.has(ref.j)) trusted.add(i);
-          } else if (cmp && cmp.diff && canCross && (ref.j === -1 || trusted.has(ref.j)) && !pageText.slice(0, i + 1).some(tx => CASEWORDS.test(tx))) {
+          } else if (cmp && cmp.diff && canCross && !skipped && (ref.j === -1 || trusted.has(ref.j)) && !pageText.slice(0, i + 1).some(tx => CASEWORDS.test(tx))) {
             const a = relOf(ref.S), b = relOf(S);
             // a different set is a wrong rewrite when neither set holds the other (a sign not reversed, a complement), or when both lines are one plain inequality (a solved form of a linear step)
             const linear = p => { const co = fitPoly(gOf(p, ref.S.v)); return !!co && co.length <= 2; };
