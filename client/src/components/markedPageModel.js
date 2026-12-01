@@ -135,7 +135,8 @@ export function buildMarkedPage({ model, boxes = null, markReady = true } = {}) 
   const first = cards.find(c => c.status === 'first-error') || null;
   const notFinished = cards.filter(c => c.status === 'incomplete').map(c => c.n);
   const quiet = cards.filter(c => isQuiet(c.status)).map(c => c.n);
-  const everyLine = !first && !quiet.length && !notFinished.length && cards.every(c => c.status === 'checked') && model.allChecked !== false && model.onlyArithmetic !== true && model.mixedAll !== true;
+  const stated = cards.filter(c => c.stated === true).length;
+  const everyLine = !stated && !first && !quiet.length && !notFinished.length && cards.every(c => c.status === 'checked') && model.allChecked !== false && model.onlyArithmetic !== true && model.mixedAll !== true;
 
   // AI lines (server/platform/aiLineCheck) are counted by their own words on the teacher page (tallyOf), never as right and never as wrong; here they are not "not checked" either.
   const counts = { right: checked, wrong: first ? 1 : 0, unchecked: cards.filter(c => c.status !== 'checked' && c.status !== 'condition' && c.status !== 'first-error' && c.status !== 'ai-checked' && c.status !== 'ai-doubt').length };
@@ -156,12 +157,13 @@ export function buildMarkedPage({ model, boxes = null, markReady = true } = {}) 
     if (counts.right) parts.push({ key: 'mp.sum.right', vars: { count: counts.right }, count: true });
     if (counts.wrong) parts.push({ key: 'mp.sum.wrong', vars: { count: counts.wrong }, count: true });
     if (counts.unchecked) parts.push({ key: 'mp.sum.unchecked', vars: { count: counts.unchecked }, count: true });
+    if (stated) parts.push({ key: 'au.stated', au: true, vars: { count: stated }, count: true });  // Prithagoras wording (i18n/strings.au.js), no catalogue key
   }
   const mark = markOf;
 
   const judged = cards.map((card, i) => ({ n: card.n, index: i, card, status: card.status, box: aligned ? boxes[i] : null, collapsed: isQuiet(card.status) }));
   return {
-    header: { parts, mark, everyLine, counts, finalWrong },
+    header: { parts, mark, everyLine, counts, finalWrong, stated },
     lines: judged,
     // Lines Pri could not read as maths are ONE card, not one each.
     // `unread`: the lines Pri could not read at all (the reading floor), a subset of `lines`; they get their own sentence.

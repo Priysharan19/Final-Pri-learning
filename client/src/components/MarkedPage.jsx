@@ -14,6 +14,7 @@
 import React, { useEffect, useId, useMemo, useRef, useState } from 'react';
 import Icon from './Icon.jsx';
 import { useT, useLanguage } from '../i18n/index.js';
+import { AU_STATED_VALUES } from '../i18n/strings.au.js';
 import { commentFor } from '../engine/lineCommentary.js';
 import { buildAnnotatedWorking } from './annotatedWorkingModel.js';
 import { CardBody, ruleLabel } from './AnnotatedWorking.jsx';
@@ -78,7 +79,7 @@ function Header({ page, t, hasTable, scoreShown, teacher = false }) {
       <p className="mp-sentence" data-mp-sentence role="status">
         {lead.length > 0 && <span data-mp-lead>{lead.map(p => t(p.key, p.vars)).join(' ')}</span>}
         {!teacher && lead.length > 0 && counts.length > 0 && ' '}
-        {!teacher && counts.length > 0 && <span data-mp-counts>{counts.map(p => t(p.key, p.vars)).join(' ')}</span>}
+        {!teacher && counts.length > 0 && <span data-mp-counts>{counts.map(p => (p.au ? (AU_STATED_VALUES.count ? AU_STATED_VALUES.count(p.vars.count) : '') : t(p.key, p.vars))).filter(Boolean).join(' ')}</span>}
       </p>
       {/* The host's score card already shows the figure: it is not printed a second time, only what it does not say. */}
       {!teacher && mark && scoreShown && finalWrong && <p className="mp-mark-quiet" data-mp-mark-note>{t('mp.mark.finalWrongNote')}</p>}

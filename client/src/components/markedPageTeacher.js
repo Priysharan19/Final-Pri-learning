@@ -50,7 +50,7 @@ export const PHRASES = Object.freeze({
   secondDerivative: 'Correct second derivative',
   signClaim: 'Correct sign',
   natureClaim: 'Correct nature',
-  pointClaim: 'Correct stationary point',
+  pointClaim: 'Point is on the curve',
   conclusionMatches: 'Correct conclusion',
   conditionLine: 'Condition stated',
   functionValue: 'Correct function value',
@@ -65,6 +65,7 @@ export const PHRASES = Object.freeze({
   binomialCoefficient: 'Correct binomial coefficient',
   triangleValue: 'Correct value for the triangle',
   solutionsInInterval: 'All the solutions in the interval',
+  statedValue: 'A value stated without working',
   conclusion: 'Correct answer',
   heading: 'Heading',
   question: 'Question restated',
@@ -154,7 +155,9 @@ const TICK = {
   'equivalent-expressions': 'equivalentExpressions', 'definite-integral-evaluated': 'definiteIntegral', 'several-claims': 'severalClaims',
   'given-data': 'givenData', 'method-stated': 'methodStated', 'formula-value': 'formulaValue', defines: 'defines', 'method-claim': 'methodClaim', 'condition-value': 'conditionValue', model: 'model', 'substitution-formula': 'substitutionFormula', 'conclusion-sentence': 'conclusionSentence',
   'function-value': 'functionValue', 'equation-solved': 'equationSolved', 'condition-stated': 'conditionStated', 'derivative-of-function': 'derivativeOfFunction', 'conclusion-extremum': 'conclusionExtremum',
-  'check-values-list': 'checkValuesList', 'figure-label': 'figureLabel', 'point-on-curve': 'pointOnCurve', 'exact-value': 'exactValue', 'binomial-coefficient': 'binomialCoefficient', 'triangle-value': 'triangleValue', 'solutions-in-interval': 'solutionsInInterval'
+  'check-values-list': 'checkValuesList', 'figure-label': 'figureLabel', 'point-on-curve': 'pointOnCurve', 'exact-value': 'exactValue', 'binomial-coefficient': 'binomialCoefficient', 'triangle-value': 'triangleValue', 'solutions-in-interval': 'solutionsInInterval', 'stated-value': 'statedValue',
+  // the style pass (engine/styleProofs.js): the lines around the working
+  'factors-defined': 'factors', 'part-derivatives': 'differentiation', 'rule-statement': 'ruleStatement', 'rule-expansion': 'differentiation', 'substitution-into-derivative': 'substitution'
 };
 // ids the engine gives a tick when it had no specific proof to name; a named rule the page itself read between the two lines (`card.rules`) is more specific, so it is shown instead
 const WEAK_TICK = new Set(['true-as-written', 'matches-worked-step']);
@@ -296,9 +299,12 @@ export function tallyOf(page) {
   const ai = lines.filter(l => l.status === 'ai-checked').length;
   const doubt = lines.filter(l => l.status === 'ai-doubt').length;
   const unchecked = lines.filter(l => !['checked', 'first-error', 'condition', 'ai-checked', 'ai-doubt'].includes(l.status)).length;
+  const stated = lines.filter(l => l.card?.stated === true).length;
   const s = n => (n === 1 ? '' : 's');
-  if (!ai && !doubt) return `${right} line${s(right)} correct. ${wrong} wrong. ${unchecked} not checked.`;
-  return `${right} line${s(right)} correct (engine). ${ai} AI-checked. ${doubt ? `${doubt} AI doubt${s(doubt)}. ` : ''}${wrong} wrong. ${unchecked} not checked.`;
+  // a value stated with no working is neither correct nor hidden: it has its own count
+  const tail = stated ? ` ${stated} value${s(stated)} without working.` : '';
+  if (!ai && !doubt) return `${right} line${s(right)} correct. ${wrong} wrong. ${unchecked} not checked.${tail}`;
+  return `${right} line${s(right)} correct (engine). ${ai} AI-checked. ${doubt ? `${doubt} AI doubt${s(doubt)}. ` : ''}${wrong} wrong. ${unchecked} not checked.${tail}`;
 }
 
 const rectsOverlap = (a, b) => a.x0 < b.x1 && b.x0 < a.x1 && a.y0 < b.y1 && b.y0 < a.y1;
@@ -528,6 +534,7 @@ export const DETAILS = Object.freeze({
   binomialCoefficient: 'The question names one expansion and one power of x; this line comes to the coefficient of that power, worked out from the expansion.',
   triangleValue: 'The triangle in the question is fixed by what it gives. Every value on this line comes to the same number for that triangle.',
   solutionsInInterval: 'The equation above has exactly these solutions in the interval the question gives, and this line lists them all.',
+  statedValue: 'A value stated without working: Pri cannot check it.',
   exactValue: 'Every value on this line comes to the same number, worked out exactly. Only the numbers are checked.',
   conclusion: 'This is the answer the question asks for, and it is correct.',
   heading: 'A heading: nothing to check.',

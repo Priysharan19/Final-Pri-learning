@@ -130,7 +130,7 @@ export function labelOf(raw, w) {
   if (call2 && call2[1] !== v) { const a = constOf(call2[1]); if (a !== null) return { kind: 'd2', a }; }
   return null;
 }
-const truthOf = (kind, w, a) => (kind === 'y' ? w.f(a) : kind === 'd1' ? w.d1(a) : w.d2(a));
+export const truthOf = (kind, w, a) => (kind === 'y' ? w.f(a) : kind === 'd1' ? w.d1(a) : w.d2(a));
 const fmt = x => { const r = Math.round(x * 1e6) / 1e6; return String(Object.is(r, -0) ? 0 : r); };
 
 // ── a line, taken apart ─────────────────────────────────────────────────────
@@ -139,7 +139,7 @@ const FILLER_TAIL = /(?:\b(?:so|hence|therefore|thus|giving|which\s+is|it\s+is|t
 /** `(a, b)` with a and b constants. */
 function pointOf(s) { const m = new RegExp(String.raw`^\(\s*(${NUMRE})\s*,\s*(${NUMRE})\s*\)$`).exec(clean(s)); if (!m) return null; const p = constOf(m[1]), q = constOf(m[2]); return p === null || q === null ? null : { p, q }; }
 
-function takeApart(text, w) {
+export function takeApart(text, w) {
   let t = lead(text).replace(/[.]+$/, '').trim();
   let nature = null;
   if (/^\(.*\)$/.test(t) && !/[=<>]/.test(t)) t = t.slice(1, -1).trim();
@@ -174,7 +174,7 @@ function takeApart(text, w) {
 }
 
 const holdsRel = (v, rel) => (rel.op === '<' ? v < rel.rhs - 1e-6 : rel.op === '>' ? v > rel.rhs + 1e-6 : rel.op === '≤' ? v <= rel.rhs + 1e-9 : v >= rel.rhs - 1e-9);
-const elemAt = (s, w, a) => {
+export const elemAt = (s, w, a) => {
   const ast = astOf(s);
   if (!ast || ast.t === 'equation') return null;
   const free = [...variablesOf(ast)].filter(x => x !== 'e');
@@ -189,7 +189,15 @@ const tickOf = (l, cls, note, extra = {}) => ({ text: l.text, status: 'ok', stat
 const FILLER = new Set(['for', 'the', 'so', 'hence', 'then', 'therefore', 'set', 'put', 'we', 'need', 'to', 'find', 'have', 'must', 'use', 'solve', 'stationary', 'turning', 'point', 'points', 'occur', 'occurs', 'when', 'where', 'at', 'are', 'is', 'a', 'if', 'and', 'of', 'curve', 'gradient', 'slope', 'equal', 'equals', 'zero', 'first', 'derivative']);
 const NUMWORD = { one: 1, two: 2, three: 3, four: 4, 1: 1, 2: 2, 3: 3, 4: 4 };
 
-function normQ(s) { return String(s).toLowerCase().replace(MINUS, '-').replace(/[²³⁴]/g, c => SUP[c]).replace(/(?<!\d)\.|\.(?!\d)/g, '').replace(/[^a-z0-9=+\-^/.<>()]/g, ''); }
+const GREEK_NAMES = { 'θ': 'theta', 'α': 'alpha', 'β': 'beta', 'γ': 'gamma', 'δ': 'delta', 'λ': 'lambda', 'μ': 'mu', 'σ': 'sigma', 'π': 'pi', 'φ': 'phi', 'ω': 'omega', '√': 'sqrt', 'Δ': 'delta' };
+function normQ(s, loose = false) {
+  let t = String(s).toLowerCase().replace(MINUS, '-').replace(/[²³⁴]/g, c => SUP[c]);
+  // loose (a question restated over several lines, styleProofs.js): one spelling for one expression: a Greek letter by its name, and a bracket round a single letter or number dropped on both sides (`cos(θ)` and `cosθ`, `^(10)` and `^10`)
+  if (loose) t = t.replace(/[θαβγδλμσπφωΔ√]/g, c => GREEK_NAMES[c]);
+  t = t.replace(/(?<!\d)\.|\.(?!\d)/g, '').replace(/[^a-z0-9=+\-^/.<>()]/g, '');
+  if (loose) t = t.replace(/\(([a-z0-9.]+)\)/g, '$1').replace(/\(([a-z0-9.]+)\)/g, '$1');
+  return t;
+}
 
 const HEAD_WORDS = /^(?:solution|answer|working|working out|workings|method|solve|conclusion|step\s*\d+|part\s*\(?[a-z0-9]\)?|stationary points|the stationary points are|nature of (?:the )?stationary points|second derivative test|the second derivative|to find (?:the )?stationary points|finding (?:the )?stationary points)$/i;
 /** A heading is one of a short fixed set of label forms: a line with a number, a relation or any assertion ("The larger root is zero:") is never one. */
@@ -249,16 +257,16 @@ export function pageProofs(q, lines, limit, open, { promptOnly = false } = {}) {
 }
 
 /** The prompt as masked text plus its maths spans (plain, normalised): `The curve § has two stationary points. Find the larger §-coordinate.` */
-function promptMask(prompt) {
+function promptMask(prompt, loose = false) {
   const text = String(prompt ?? '').replace(/\\\$/g, '\u0001');
   const spans = []; let masked = '', last = 0;
   for (const m of text.matchAll(/\$\$?([^$]+)\$\$?/g)) {
     let plain = m[1]; try { plain = texToPlain(m[1]) || m[1]; } catch { /* the TeX as written */ }
-    const n = normQ(plain);
-    masked += normQ(text.slice(last, m.index).replace(/\*\*/g, '')); last = m.index + m[0].length;
+    const n = normQ(plain, loose);
+    masked += normQ(text.slice(last, m.index).replace(/\*\*/g, ''), loose); last = m.index + m[0].length;
     if (n.length >= 3) { spans.push(n); masked += '§'; } else masked += n;
   }
-  masked += normQ(text.slice(last).replace(/\*\*/g, ''));
+  masked += normQ(text.slice(last).replace(/\*\*/g, ''), loose);
   return { masked, spans: [...new Set(spans)].sort((x, y) => y.length - x.length) };
 }
 /**
@@ -267,10 +275,10 @@ function promptMask(prompt) {
  * (longest) expression in full, and its words are the prompt's words. A line with any coefficient changed, or cut so that it holds only part of the
  * main expression, is ordinary maths and is judged as such.
  */
-function restatedQuestion(q, l, text) {
-  const line = normQ(clean(text));
+export function restatedQuestion(q, l, text, loose = false) {
+  const line = normQ(clean(text), loose);
   if (line.length < 12) return null;
-  const { masked, spans } = promptMask(q?.prompt);
+  const { masked, spans } = promptMask(q?.prompt, loose);
   if (!spans.length || !masked) return null;
   let lineMasked = line, mainSeen = false;
   for (const sp of spans) {

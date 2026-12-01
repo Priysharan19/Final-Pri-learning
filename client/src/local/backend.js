@@ -3,6 +3,7 @@
 // Implements every API the UI uses against IndexedDB. No network required.
 // ─────────────────────────────────────────────────────────────────────────────
 import { derivedMetaOff } from '../engine/derivedMetaOff.js';
+import { angleUnitOfSuffix } from '../engine/units.js';
 import {
   get, put, del, add, all, byIndex, rawByIndex, atomicBatch, uuid, wipeProfile,
   requestPersistentStorage, storageEstimate,
@@ -1918,7 +1919,7 @@ function stepMetaFor(q) {
   if (q.answerType === 'expression' && a.expr) return { kind: 'expression', canonical: a.expr };
   if (q.answerType === 'numeric' && a.value !== undefined) {
     const m = (q.answerPrefix || '').match(/^([a-z])\s*=$/i);
-    if (m) return { kind: 'equation', variable: m[1], solutions: [a.value], ...(a.tol > 0 ? { tol: a.tol } : {}) };
+    if (m) return { kind: 'equation', variable: m[1], solutions: [a.value], ...(a.tol > 0 ? { tol: a.tol } : {}), ...(angleUnitOfSuffix(q.answerSuffix) === 'deg' ? { angle: 'deg' } : {}) };
     // Kept identical to the server's stepMetaFor (server/platform/markerOps.js), the marker's authority: a
     // numeric prompt that is one plain single-variable equation is checked as that equation.
     const source = String(q.prompt || '').match(/^\s*\$([^$]+)\$\s*$/);

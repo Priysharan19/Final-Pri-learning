@@ -132,3 +132,19 @@ export const AU_FINAL_ANSWER_NOTE = Object.freeze({
   pick: line => `Pri looked at this line for your final answer: ${line} Tap the answer you mean, or type it here.`,
   none: line => `Pri looked at this line for your final answer: ${line} It does not give one Pri can take. Type it here.`
 });
+
+// Prithagoras only (no catalogue key, so no Hindi): the marked page counts a value stated with no working on its own; it is not "correct" and is not hidden.
+// The Priyabhata edition never reaches the pass that makes such a line, so its build carries an empty stub.
+export const AU_STATED_VALUES = Object.freeze({
+  count: n => `${n} value${n === 1 ? '' : 's'} without working.`
+});
+
+// Wording that exists only in the Prithagoras edition (no shared English key, no Hindi): the marked page and the lines summary below it speak the same words, so a statement
+// (the question restated, a condition, a heading) is neither checked nor "not verified". Looked up by i18n/core.js in the Prithagoras build only; the India build gets an empty object.
+export const AU_EXTRA_STRINGS = Object.freeze({
+  'verdict.workingWhichNeutralAll': 'Lines checked: {checked}. Lines {neutral} restate the question, give a condition or head the working, so there was nothing in them to check.',
+  'verdict.workingWhichNeutralRest': 'Lines checked: {checked}. Lines {neutral} restate the question, give a condition or head the working. Not verified: {rest}.',
+  'verdict.workingWhichNeutralUnread': 'Lines checked: {checked}. Lines {neutral} restate the question, give a condition or head the working. Could not be read as maths: {unread}.',
+  'verdict.workingWhichNeutralMixed': 'Lines checked: {checked}. Lines {neutral} restate the question, give a condition or head the working. Could not be read as maths: {unread}. Not verified: {rest}.',
+  'verifiedMarks.finalAcceptedAllChecked': 'Final answer accepted. Every line of your working was checked, or restates the question or gives a condition.',
+});

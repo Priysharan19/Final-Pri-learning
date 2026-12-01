@@ -1,0 +1,263 @@
+// Pri Learning · the style page pass (client/src/engine/styleProofs.js, displayFields.withNamedAnswers) through the real marking path
+//
+// The owner's fifth photographed page (the product rule, 27 November 2026) said "4 lines correct. 0 wrong. 7 not checked." and "True as written". Every line of it is now
+// ticked with a verified fact, or is a neutral statement. This suite pins that page, and attacks each new recogniser from both sides:
+//   - a TRUE variant (another way to write the same thing) is ticked / neutral and never crossed;
+//   - a NEAR MISS (a wrong definition, a wrong formula, a changed coefficient, a value the prompt does not state, a label the question does not ask) is never ticked or neutralised;
+//   - a bulk single-character mutation scan over every line the pass ticks or neutralises: a mutant is accepted only when an independent reference says it is still true.
+// Display only: the marks are those of the engine without the pass. India questions never reach it.
+import './support/hermetic.mjs';
+process.env.PRI_EDITION = 'prithagoras';
+const { PRODUCT_RULE_PAGE: PAGE, PRODUCT_RULE_PROMPT: PROMPT, productRuleQuestion } = await import('./support/student-style-fixtures.mjs');
+const G = await import('../../client/src/engine/generators/index.js');
+const { MARKER_OPS } = await import('../platform/markerOps.js');
+const { buildAnnotatedWorking } = await import('../../client/src/components/annotatedWorkingModel.js');
+const { buildMarkedPage } = await import('../../client/src/components/markedPageModel.js');
+const T = await import('../../client/src/components/markedPageTeacher.js');
+const SP = await import('../../client/src/engine/styleProofs.js');
+const PP = await import('../../client/src/engine/pageProofs.js');
+const EX = await import('../../client/src/engine/expr.js');
+await G.loadAllBanks();
+let pass = 0, fail = 0;
+const ok = (c, m) => { if (c) pass++; else { fail++; console.error('FAIL:', m); } };
+
+const Q = productRuleQuestion(G);
+const policy = { methodMarks: true };
+const mark = (lines, ans = '-18', q = Q) => {
+  const r = MARKER_OPS.practice({ q, answer: ans, working: lines.join('\n'), evidenceIfWrong: true, policy }, () => {});
+  const rep = r.evidence.shownReport || r.evidence.stepReport;
+  const page = buildMarkedPage({ model: buildAnnotatedWorking({ lines, stepReport: rep, page: true }) });
+  return { r, rep, page, marks: page ? T.buildTeacherMarks({ page }) : [], tally: page ? T.tallyOf(page) : null };
+};
+const state = (m, i) => m.page?.lines[i]?.status ?? 'none';
+const accepted = (m, i) => ['checked', 'condition'].includes(state(m, i));
+const phrase = (m, i) => m.marks.find(x => x.n === i + 1)?.phrase ?? null;
+
+// ── the owner's page, line by line ────────────────────────────────────────────────────────────────────────────────────────────────────────
+{
+  const m = mark(PAGE);
+  ok(m.tally === '9 lines correct. 0 wrong. 0 not checked.', `the page: ${m.tally}`);
+  const want = ['condition', 'condition', 'checked', 'checked', 'checked', 'checked', 'checked', 'condition', 'checked', 'checked', 'checked', 'checked'];
+  ok(JSON.stringify(PAGE.map((_, i) => state(m, i))) === JSON.stringify(want), `statuses ${PAGE.map((_, i) => state(m, i))}`);
+  ok(phrase(m, 2) === 'u and v are the two factors of y', `line 3: ${phrase(m, 2)}`);
+  ok(phrase(m, 3) === 'Product rule', `line 4: ${phrase(m, 3)}`);
+  ok(phrase(m, 4) === 'u′ = 4, v′ = 2', `line 5: ${phrase(m, 4)}`);
+  ok(/^4\(2x \+ 1\) \+ \(4x − 3\) × 2 = 8x \+ 4 \+ 8x − 6$/.test(phrase(m, 5) ?? ''), `line 6: ${phrase(m, 5)}`);
+  ok(phrase(m, 6) === '8x + 4 + 8x − 6 = 16x − 2', `line 7: ${phrase(m, 6)}`);
+  ok(phrase(m, 8) === 'Substituted x = −1 into 16x − 2', `line 9: ${phrase(m, 8)}`);
+  ok(phrase(m, 9) === '16 × (−1) = −16', `line 10: ${phrase(m, 9)}`);
+  ok(phrase(m, 10) === '−16 − 2 = −18', `line 11 keeps its arithmetic reason: ${phrase(m, 10)}`);
+  ok(phrase(m, 11) === 'Correct answer' && m.rep.answerLine === 11, `line 12 is the one answer line: ${phrase(m, 11)} / ${m.rep.answerLine}`);
+  ok(m.marks.filter(x => x.phrase === 'Correct answer').length === 1, 'the answer line appears once');
+  ok(m.marks.every(x => x.phrase !== 'True as written'), 'no line says "True as written"');
+  ok(m.rep.lines[1].context === true && /question/.test(m.rep.lines[1].note), 'line 2 is the end of the restated question');
+  ok(m.rep.lines[7].context === true && /x = −1, from the question/.test(m.rep.lines[7].note), `line 8: ${m.rep.lines[7].note}`);
+  const off = MARKER_OPS.practice({ q: Q, answer: '-18', working: PAGE.join('\n'), evidenceIfWrong: true, policy }, () => {});
+  ok(off.result.correct === true, 'the answer is marked correct');
+  const plain = mark(PAGE, '-18', { ...Q, contentId: 'qbank:x' });
+  ok(!!plain, 'the same page on a question of another provenance still marks');
+}
+
+// ── the same page with the common variants of each line ─────────────────────────────────────────────────────────────────────────────────────
+{
+  const swap = (i, t) => { const p = PAGE.slice(); p[i] = t; return p; };
+  for (const t of ['When x = −1,', 'Sub x = −1', 'at x = −1', 'At x = -1:', 'Put x = −1']) ok(accepted(mark(swap(7, t)), 7), `condition variant: ${t}`);
+  for (const t of ["y′ = u′v + uv′", "dy/dx = vu′ + uv′", "dy/dx = u'v + uv'", "dy/dx = u′ × v + u × v′"]) ok(state(mark(swap(3, t)), 3) === 'checked', `product rule variant: ${t}`);
+  for (const t of ['Let u = 4x − 3 and v = 2x + 1', 'u = 4x − 3, v = 2x + 1', 'Let v = 2x + 1, u = 4x − 3']) ok(state(mark(swap(2, t)), 2) === 'checked', `definition variant: ${t}`);
+  for (const t of ['= (2x + 1)(4) + (4x − 3)(2)', '= 2(4x − 3) + 4(2x + 1)']) ok(state(mark(swap(4, t)), 4) === 'checked', `expansion variant: ${t}`);
+  for (const t of ['Gradient = −18', 'The gradient = −18', '∴ Gradient = −18', 'So gradient = −18', 'Gradient = −18 (boxed)', '[Gradient = −18]']) ok(state(mark(swap(11, t)), 11) === 'checked', `answer variant: ${t}`);
+  const wrapped = ['Use the product rule to find the gradient of', 'y = (4x−3)(2x+1) at the point where x = −1.', ...PAGE.slice(2)];
+  ok(accepted(mark(wrapped), 0) && accepted(mark(wrapped), 1), 'a restatement wrapped at another place is still the question restated');
+  const three = ['Use the product rule to find', 'the gradient of y = (4x−3)(2x+1)', 'at the point where x = −1.', ...PAGE.slice(2)];
+  ok([0, 1, 2].every(i => accepted(mark(three), i)), 'a restatement over three lines');
+}
+
+// ── near misses: never ticked, never neutralised, never crossed by this pass ───────────────────────────────────────────────────────────────
+{
+  const swap = (i, t) => { const p = PAGE.slice(); p[i] = t; return p; };
+  const refuse = (i, t, why) => { const m = mark(swap(i, t)); ok(!accepted(m, i), `${why}: "${t}" is not ticked or neutral (${state(m, i)})`); };
+  for (const t of ['Let u = 4x − 3, v = 2x + 2', 'Let u = 4x − 3, v = 2x', 'Let u = 4x + 3, v = 2x + 1', 'Let u = 4x − 3, v = 3x + 1']) refuse(2, t, 'wrong definition');
+  for (const t of ['dy/dx = u′v − uv′', 'dy/dx = uv′', 'dy/dx = u′v′', 'dy/dx = u′v + u′v′', 'dy/dx = u′ + v′', 'dy/dx = (u′v − uv′)/v^2', 'dy/dx = dy/du × du/dx', "dy/dx = u′v + uv′ + 1"]) refuse(3, t, 'wrong rule statement');
+  for (const t of ['= 4(2x+1) + (4x−3)(3)', '= 4(2x+1) − (4x−3)(2)', '= 4(2x−1) + (4x−3)(2)', '= 4(2x+1) + (4x+3)(2)', '= 4(2x+1)(4x−3)(2)', '= 4(2x+1)']) refuse(4, t, 'wrong expansion');
+  for (const t of ['At x = −2:', 'At x = 1:', 'At y = −1:', 'At x = 2:', 'At x = −1.5:']) refuse(7, t, 'a condition the question does not state');
+  for (const t of ['dy/dx = 16(−2) − 2', 'dy/dx = 15(−1) − 2', 'dy/dx = 16(−1) + 2', 'dy/dx = 16(1) − 2']) refuse(8, t, 'wrong substitution');
+  for (const t of ['Gradient = −17', 'Gradient = 18', 'Area = −18', 'Slope = −18', 'Volume = −18', 'Rate = −18', 'k = −18']) refuse(11, t, 'wrong or unbound answer');
+  // a label never makes a line true: the right label over a wrong value
+  ok(!accepted(mark(swap(11, 'Gradient = −17'), '-18'), 11), 'the asked name over a wrong value is not an answer line');
+  ok(mark(swap(11, 'Gradient = −17')).rep.answerLine !== 11, 'and it is not named the answer line');
+  // a part derivative of the wrong part
+  const withParts = [...PAGE.slice(0, 3), "u′ = 4, v′ = 2", ...PAGE.slice(3)];
+  ok(state(mark(withParts), 3) === 'checked' && /u′ = 4, v′ = 2/.test(phrase(mark(withParts), 3) ?? ''), 'u′ = 4, v′ = 2 is ticked with its values');
+  for (const t of ["u′ = 3, v′ = 2", "u′ = 4, v′ = 3", "u′ = 4", "v′ = 4", "u′ = 4x, v′ = 2", "u′ = 4, v′ = 2, w′ = 1"]) { const p = [...PAGE.slice(0, 3), t, ...PAGE.slice(3)]; const m = mark(p); ok(state(m, 3) !== 'checked' || t === 'u′ = 4', `part derivative: "${t}" (${state(m, 3)})`); }
+  for (const t of ["u′ = 3, v′ = 2", "u′ = 4, v′ = 3", "v′ = 4", "u′ = 4x, v′ = 2"]) { const p = [...PAGE.slice(0, 3), t, ...PAGE.slice(3)]; ok(state(mark(p), 3) !== 'checked', `wrong part derivative is not ticked: ${t}`); }
+  // a restated question with one number changed is ordinary maths, not a restatement
+  const changed = ['Use the product rule to find the gradient of y = (4x−3)(2x+2)', 'at the point where x = −1.', ...PAGE.slice(2)];
+  // a restated first line whose maths is not the question's (a changed coefficient) is ordinary maths, not neutral; its unchanged second line is the question's own words and may be
+  ok(!accepted(mark(changed), 0), 'a restated question line with a changed coefficient is not neutral (the maths is compared exactly)');
+  const changedX = ['Use the product rule to find the gradient of y = (4x−3)(2x+1)', 'at the point where x = −2.', ...PAGE.slice(2)];
+  ok(!accepted(mark(changedX), 1), 'a restated condition with a changed value is not neutral');
+  // the definitions and rule are judged against the PAGE'S question: the same lines under another function do not tick
+  const other = G.generateQuestion('y12-diff', 2, 9);
+  const o = mark(PAGE, '72', other);
+  ok(![2, 3, 4].some(i => state(o, i) === 'checked' && ['factors-defined', 'rule-statement', 'rule-expansion'].includes(o.page.lines[i].card.tickClass)), 'on a different question the definitions, the rule and its expansion are not ticked');
+  // the rule statement is not ticked when the page has not defined u and v as the factors
+  const noDefs = PAGE.filter((_, i) => i !== 2);
+  ok(state(mark(noDefs), 2) !== 'checked', 'dy/dx = u′v + uv′ with no definitions of u and v on the page is not ticked');
+  // a wrong answer is never an answer line, and nothing here changes the mark
+  const wrong = mark(PAGE.slice(0, 11).concat(['Gradient = −17']), '-17');
+  ok(wrong.r.result.correct === false && !accepted(wrong, 11), 'a wrong final answer is not accepted as the answer line');
+}
+
+// ── provably false lines are crossed, with the computed value; a true line never is ─────────────────────────────────────────────────────────────
+{
+  const swap = (i, t) => { const p = PAGE.slice(); p[i] = t; return p; };
+  const crossed = (i, t, re, ans = '-18') => { const m = mark(swap(i, t), ans); const l = m.rep.lines[i]; ok(l.status === 'break' && re.test(String(l.note)), `crossed with the computed value: "${t}" (${l.status}: ${String(l.note).slice(0, 90)})`); ok(state(m, i) === 'first-error', `"${t}" is the first error on the page`); return m; };
+  crossed(2, 'Let u = 4x − 3, v = 2x + 2', /not the function in the question/);
+  crossed(2, 'Let u = 4x + 3, v = 2x + 1', /not the function in the question/);
+  crossed(3, 'dy/dx = u′v − uv′', /does not give dy\/dx/);
+  crossed(3, 'dy/dx = uv′', /does not give dy\/dx/);
+  crossed(3, 'dy/dx = u′v′', /does not give dy\/dx/);
+  crossed(4, '= 4(2x+1) + (4x−3)(3)', /not dy\/dx of/);
+  crossed(4, '= 4(2x+1) − (4x−3)(2)', /not dy\/dx of/);
+  crossed(4, '= 4(2x−1) + (4x−3)(2)', /not dy\/dx of/);
+  crossed(8, 'dy/dx = 16(−2) − 2', /./);   // the engine's own derivative check crosses a labelled dy/dx line first
+  const withParts = (t) => [...PAGE.slice(0, 3), t, ...PAGE.slice(3)];
+  for (const t of ['u′ = 3, v′ = 2', 'u′ = 4, v′ = 3']) { const m = mark(withParts(t)); ok(m.rep.lines[3].status === 'break' && /is the derivative of/.test(String(m.rep.lines[3].note)), `a wrong part derivative is crossed: ${t}`); }
+  // the corrected line is the computed one
+  const m1 = mark(swap(4, '= 4(2x+1) + (4x−3)(3)'));
+  ok(/16x/.test(String(m1.rep.lines[4].diagnosis?.corrected ?? '')) && /−\s*2/.test(String(m1.rep.lines[4].diagnosis?.corrected ?? '')), `the corrected line is the computed derivative (${m1.rep.lines[4].diagnosis?.corrected})`);
+  // a named answer that contradicts the working above it
+  const wrongBox = mark(PAGE.slice(0, 11).concat(['Gradient = −17']), '-18');
+  ok(wrongBox.rep.lines[11].status === 'break' && /line above comes to −18/.test(String(wrongBox.rep.lines[11].note)) && wrongBox.rep.lines[11].diagnosis.corrected === 'Gradient = -18', `a named answer against the line above: ${wrongBox.rep.lines[11].note}`);
+  // no cross when there is no working to contradict, when the answer was not accepted, or when the line above is not the accepted value
+  ok(mark(PAGE.slice(0, 11).concat(['Gradient = −17']), '-17').rep.lines[11].status !== 'break', 'a wrong final answer: the line is not crossed by the contradiction rule');
+  ok(mark(['Use the product rule', 'Gradient = −17'], '-18').page?.lines?.every(x => x.status !== 'first-error') !== false, 'no working above: nothing to contradict');
+  // true variants and roundings are never crossed
+  for (const t of ['= 4(2x+1) + (4x−3)(2)', '= (2x + 1)(4) + (4x − 3)(2)', '= 8x + 4 + 8x − 6', '= 16x − 2']) ok(mark(swap(4, t)).rep.lines[4].status !== 'break', `a true chain line is not crossed: ${t}`);
+  // (an arithmetic slip between two number lines is left to the engine's own chain check: a line that starts with = may continue a line other than the one above it, so no cross is made from adjacency)
+}
+
+// ── review 1 Dec 2026: a valid decomposition is never crossed; a definition alone is not a claim about y ─────────────────────────────────────
+{
+  const { withSchemePlan } = await import('../../client/src/engine/schemePlans.js');
+  const { stepcheck: _s, ...rest } = G.generateQuestion('y12-diff', 2, 8);
+  const QQ = withSchemePlan({ ...rest, prompt: 'Use the quotient rule to find the gradient of $y = \\dfrac{3x + 1}{x - 2}$ at the point where $x = 1$.', answer: { value: -7 } }, 'y12-diff');
+  const head = 'Use the quotient rule to find the gradient of y = (3x+1)/(x−2) at x = 1';
+  const page = def => [head, def, "dy/dx = u′v + uv′", '= 3(x−2)^(−1) + (3x+1)(−1)(x−2)^(−2)', 'At x = 1:', 'dy/dx = −7', 'Gradient = −7'];
+  for (const d of ['Let u = 3x + 1, v = (x−2)^(−1)', 'Let u = 3x + 1, v = 1/(x−2)', 'Let v = 3x + 1, u = 1/(x − 2)']) {
+    const m = mark(page(d), '-7', QQ);
+    ok(m.rep.lines[1].status !== 'break' && m.page.lines[1].status === 'checked', `a valid decomposition is ticked, never crossed: ${d} (${m.page.lines[1].status})`);
+  }
+  const quot = mark([head, 'Let u = 3x + 1, v = x − 2', "dy/dx = (u′v − uv′)/v^2"], '-7', QQ);
+  ok(quot.page.lines[1].status === 'checked' && /numerator and denominator/.test(quot.marks.find(x => x.n === 2)?.phrase ?? ''), 'u/v with the quotient rule: the truthful reason');
+  const alone = mark([head, 'Let u = 3x + 1, v = x + 2', '= 5'], '-7', QQ);
+  ok(alone.page.lines[1].status !== 'first-error' && alone.page.lines[1].status !== 'checked', `a definition nobody uses is a note, not a cross (${alone.page.lines[1].status})`);
+  const used = mark([head, 'Let u = 3x + 1, v = x + 2', "dy/dx = (u′v − uv′)/v^2"], '-7', QQ);
+  ok(used.rep.lines[1].status === 'break' && /not the function in the question/.test(String(used.rep.lines[1].note)), 'a definition that no combination matches and that later lines use as the parts of y is crossed with the computed values');
+  // the product prompt written the other way round is also a valid decomposition
+  const swapped = mark(['Use the product rule to find the gradient of y = (4x−3)(2x+1) at the point where x = −1.', 'Let u = 2x + 1, v = 4x − 3', "dy/dx = u′v + uv′"], '-18');
+  ok(swapped.page.lines[1].status === 'checked', 'swapped u and v are ticked');
+  const constant = mark(['Use the product rule to find the gradient of y = (4x−3)(2x+1) at the point where x = −1.', 'Let u = 2(2x − 1.5), v = 2x + 1', "dy/dx = u′v + uv′"], '-18');
+  ok(constant.rep.lines[1].status !== 'break', 'a constant factored out is not crossed');
+}
+
+// ── review 1 Dec 2026: a rounded named answer is not a contradiction of the working above it ─────────────────────────────────────────────────
+{
+  const qi = G.generateQuestion('y12-integration', 2, 2);
+  const base = ['∫_0^2 (x^2 − x) dx', '= [x^3/3 − x^2/2]_0^2', '= 8/3 − 2', '= 2/3', '= 0.6667'];
+  ok(/x\^\{?2\}? - x/.test(qi.prompt) && Math.abs(qi.answer.value - 0.667) < 0.01, `the question is the reviewer's (${qi.prompt.slice(0, 60)}, key ${qi.answer.value})`);
+  for (const t of ['Answer = 0.67', 'Answer = 0.7', 'Answer = 0.667', 'Answer = 0.6667', 'Answer = 2/3', 'Answer: 0.67', 'Answer = 0.66', 'Answer = 0.6']) {
+    const m = mark([...base, t], '0.667', qi);
+    ok(m.rep.lines[5].status !== 'break', `a correct rounding, truncation or exact form is never crossed: ${t} (${m.rep.lines[5].status}: ${String(m.rep.lines[5].note).slice(0, 60)})`);
+  }
+  for (const t of ['Answer = 0.68', 'Answer = 0.65', 'Answer = 1.2']) { const m = mark([...base, t], '0.667', qi); ok(m.page?.lines?.[5]?.status !== 'checked', `a wrong value is not ticked: ${t}`); }
+  const { mayBeRoundingOf } = SP;
+  ok(mayBeRoundingOf('0.67', 2 / 3, '0.6667') && mayBeRoundingOf('0.7', 2 / 3, '') && mayBeRoundingOf('2/3', 0.6667, '0.6667') && mayBeRoundingOf('1200', 1234, '1234'), 'roundings to places and to figures, and an exact form');
+  ok(!mayBeRoundingOf('-17', -18, '-18') && !mayBeRoundingOf('0.68', 2 / 3, '0.6667') && !mayBeRoundingOf('4', 2.9, '2.9') && !mayBeRoundingOf('0.65', 0.6667, '0.6667'), 'a different value is not a rounding');
+  // a unit on the line: no cross from the contradiction rule
+  const withUnit = mark([...base, 'Area = 0.7 cm²'], '0.667', qi);
+  ok(withUnit.rep.lines[5].status !== 'break', 'a value with a unit is not crossed by the contradiction rule');
+}
+
+// ── India: display passes never run for an India question ────────────────────────────────────────────────────────────────────────────────────
+{
+  const NEW = new Set(['factors-defined', 'part-derivatives', 'rule-statement', 'rule-expansion', 'substitution-into-derivative']);
+  const k = Object.keys(G.GENERATORS).find(x => /^c12-/.test(x));
+  const base = G.generateQuestion(k, 2, 5);
+  // an India question carrying the owner's prompt and page: nothing of the style pass reaches it (no new class, no neutral restatement from the group rule, no named answer)
+  const india = { ...base, prompt: PROMPT, answerType: 'numeric', answer: { value: -18 }, stepcheck: undefined };
+  const r = MARKER_OPS.practice({ q: india, answer: '-18', working: PAGE.join('\n'), evidenceIfWrong: true, policy }, () => {});
+  const lines = (r.evidence.shownReport || r.evidence.stepReport)?.lines ?? [];
+  ok(india.contentId.startsWith('gen:c12-'), 'the carrier is an India question');
+  ok(lines.every(l => !NEW.has(l.tickClass) && !l.explain && l.tickClass !== 'conclusion-matches'), `no style-pass class on an India question (${lines.map(l => l.tickClass ?? '-').join(',')})`);
+  const idx = await import('../../client/src/engine/displayFields.js');
+  const rep = { lines: PAGE.map(t => ({ text: t, status: 'note', state: 'unverified' })) };
+  ok(idx.displayFields(india, rep, { correct: true, accepts: () => true }) !== null, 'displayFields is a pure function; markerOps gates it to the Australian generated banks');
+}
+
+// ── the mutation scan: every line the pass ticks or neutralises, one character changed ───────────────────────────────────────────────────────
+{
+  const ast = s => { try { return PP.astOf(s); } catch { return null; } };
+  const near = (a, b) => Number.isFinite(a) && Number.isFinite(b) && Math.abs(a - b) <= 1e-6 * Math.max(1, Math.abs(a), Math.abs(b));
+  const f = x => (4 * x - 3) * (2 * x + 1), d = x => 16 * x - 2;
+  const evAt = (s, x) => { const a = ast(s); if (!a || a.t === 'equation') return NaN; try { return EX.evaluate(a, { x }); } catch { return NaN; } };
+  const side = t => PP.clean(t).replace(/^=\s*/, '').split('=').pop().trim();
+  const REF = {
+    2: t => { const m = /^(?:let\s+)?u\s*=\s*(.+?)\s*(?:,|and)\s*v\s*=\s*(.+)$/i.exec(PP.clean(t)); return !!m && [0.4, 1.7, -2.2].every(x => near(evAt(m[1], x) * evAt(m[2], x), f(x))); },
+    4: t => { const s = side(t); return [0.4, 1.7, -2.2].every(x => near(evAt(s, x), d(x))); },
+    8: t => { const m = /^(?:dy\/dx|y′|y')\s*=\s*(.+)$/.exec(PP.clean(t)); return !!m && near(evAt(m[1], -1), -18) && false || (!!m && (() => { const e = ast(m[1]); if (!e || e.t === 'equation') return false; try { return near(EX.evaluate(e, {}), -18); } catch { return false; } })()); },
+    11: t => { const m = /^Gradient\s*=\s*(.+)$/.exec(PP.clean(t)); return !!m && near(evAt(m[1], 0), -18); }
+  };
+  let scanned = 0, accepted_ = 0, falseAccepts = [];
+  const MUT = (t) => {
+    const out = new Set();
+    for (let i = 0; i < t.length; i++) {
+      const c = t[i];
+      out.add(t.slice(0, i) + t.slice(i + 1));
+      if (/\d/.test(c)) for (const d2 of [1, -1, 3]) { const n = (Number(c) + d2 + 10) % 10; out.add(t.slice(0, i) + n + t.slice(i + 1)); }
+      if (c === '+') out.add(t.slice(0, i) + '−' + t.slice(i + 1));
+      if (c === '−' || c === '-') out.add(t.slice(0, i) + '+' + t.slice(i + 1));
+      if (c === 'x') out.add(t.slice(0, i) + 'y' + t.slice(i + 1));
+      if (c === '′') out.add(t.slice(0, i) + t.slice(i + 1));
+    }
+    out.delete(t);
+    return [...out];
+  };
+  for (const i of [2, 4, 8, 11]) {
+    for (const mu of MUT(PAGE[i])) {
+      const p = PAGE.slice(); p[i] = mu;
+      const m = mark(p); scanned++;
+      if (state(m, i) === 'checked') { accepted_++; if (!REF[i](mu)) falseAccepts.push(`${i + 1}: ${mu}`); }
+    }
+  }
+  // the rule statement (line 4) and the condition (line 8) have no numeric reference: the table is exact, so a mutant is accepted only when it is one of the table's own forms
+  for (const i of [3, 7]) for (const mu of MUT(PAGE[i])) {
+    const p = PAGE.slice(); p[i] = mu; const m = mark(p); scanned++;
+    if (accepted(m, i)) { accepted_++; const okForm = i === 3 ? SP.ruleStatementOf(mu)?.kind === 'product' : /^(?:at|when|sub|put)?\s*,?\s*x\s*=\s*[−-]1\s*[:,]?$/i.test(PP.clean(mu).replace(/\s+/g, ' ')); if (!okForm) falseAccepts.push(`${i + 1}: ${mu}`); }
+  }
+  console.log(`style mutation scan: ${scanned} single-character mutants of the 6 lines the pass proves (3, 4, 5, 8-condition 8, 9, 12), ${accepted_} still accepted (each still true by an independent reference), ${falseAccepts.length} accepted that the reference calls false`);
+  ok(falseAccepts.length === 0, `no false mutant is accepted: ${falseAccepts.slice(0, 8).join(' | ')}`);
+  ok(scanned > 150 && accepted_ < scanned / 3, `the scan is not vacuous (${scanned} mutants, ${accepted_} accepted)`);
+}
+
+// ── the named answer: exact binding to the asked quantity ───────────────────────────────────────────────────────────────────────────────────
+{
+  const q = p => ({ prompt: p });
+  const nm = (p, t) => SP.namedAnswerOf(q(p), t);
+  ok(nm('Find the area of the triangle.', 'Area = 12 cm²')?.valueText === '12', 'Area = 12 cm² under "Find the area"');
+  ok(nm('Find the maximum velocity of the particle.', 'Maximum velocity = 12 m/s')?.valueText === '12', 'a named quantity with its modifier');
+  ok(nm('Find $k$.', '∴ k = 7')?.valueText === '7', '∴ k = 7 under "Find k"');
+  ok(nm('Find the value of $k$.', 'So k = 7')?.valueText === '7', 'So k = 7');
+  ok(nm('Find the area.', 'Answer: 84')?.valueText === '84', 'Answer: 84 is the answer label');
+  ok(nm('Find the area of the triangle.', 'So the area is 84 square units.')?.valueText === '84', 'a conclusion sentence with the asked quantity');
+  ok(nm('Find the area and the perimeter.', 'Area = 12') === null, 'two quantities asked: the name binds nothing');
+  ok(nm('Find the area. Hence find the perimeter.', 'Area = 12') === null, 'a second ask: the name binds nothing');
+  ok(nm('(a) Find the area. (b) Find the perimeter.', 'Area = 12') === null, 'parts: the name binds nothing');
+  ok(nm('Find the area of the triangle.', 'Perimeter = 12') === null, 'a quantity the question does not ask');
+  ok(nm('Find the gradient.', 'Gradient of the tangent = 4') === null, 'a label with words that are not the question\'s');
+  ok(nm('Find the area.', 'Area = 12 and Perimeter = 5') === null, 'two values on one line');
+  ok(nm('Show that the area is 12.', 'Area = 12') === null, 'no ask of a quantity: nothing is bound');
+}
+
+console.log(`STUDENT STYLE PAGES: ${fail ? 'FAIL' : 'PASS'} — ${pass}/${pass + fail} checks — the owner's product-rule page, true variants, near misses, a single-character mutation scan, named answers`);
+if (fail) process.exit(1);

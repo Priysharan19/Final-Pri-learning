@@ -375,6 +375,16 @@ clearCache();
       const good = engineCheckLine('3x > 6', { above: ['2x - 3 > 5', '2x > 8', 'x < 4'], prompt: '' });
       ok(!good.proved || good.proved.kind !== 'same-solutions', 'a line is never "same solutions" with a vetoed line above it');
     }
+    // ── Train 9's engine classes: a stated value is the engine's own line; the layer neither asks about it nor comments on it ──
+    {
+      const lines = ['x^2 = 9', '3', 'x = 3'];
+      const report = { lines: [{ text: lines[0], status: 'note', state: 'unverified' }, { text: '3', status: 'note', context: true, tickClass: 'stated-value', state: 'unverified' }, { text: lines[2], status: 'note', state: 'unverified' }] };
+      const f = fakeFetch(() => providerSays([item(0, 'correct', 'This line restates the equation.'), item(1, 'correct', 'Consistent with the line above.'), item(2, 'correct', 'This value is a root.')]));
+      const out = await runAiLineCheck({ question: { id: 'q9', prompt: 'Solve x^2 = 9.', answerType: 'numeric' }, questionId: 'q9-train9', working: lines.join('\n'), report, reference: 'Answer: 3', answer: { key: { kind: 'numeric', value: 3 }, correct: true, submitted: 3 }, env: ENV, fetchImpl: f });
+      const sent = f.calls.length ? sentLines(f.calls[0]) : { check: [], explain: [] };
+      ok(sent.check.length + sent.explain.length > 0 && !sent.check.includes(1) && !sent.explain.includes(1), 'a stated-value line (Train 9) is neither asked about nor explained');
+      ok(!out || !out.lines.some(x => x.index === 1), 'and no AI line is attached to it');
+    }
     // the key and the worked solution
     ok(!allCorrect(['x = 5', 'Therefore 6'], '', { key: { kind: 'numeric', value: 5 }, correct: false, submitted: 6 }).some(x => x.index === 1 && x.kind === 'ai-checked'), 'the last line contradicting the key is not AI-checked');
     const withRef = (lines, reference) => { const parsed = new Map(lines.map((_, i) => [i, { verdict: 'correct', comment: 'Fine.', wrongSpan: '', correctedRhs: '', claim: CLAIM }])); return decide({ question: { prompt: '' }, lines, report: null, parsed, open: lines.map((_, i) => i), reference, answer: null }); };

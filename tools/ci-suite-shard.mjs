@@ -93,6 +93,11 @@ const WEIGHTS = {
   'test:progress:truth': 7,
   'test:diagrams': 7,
   'test:marking:mutation:m': 7,
+  // measured locally (1 Dec 2026): the stored production-reader pages through the marker, about 4 s
+  'test:real:photo:defects': 4,
+  // measured locally (1 Dec 2026): the page-proofs4 mutation scan is about 45 s there (the proofs3 scan is 62 s local and 67 s on CI)
+  'test:page:proofs4:mutation': 50,
+  'test:page:proofs4': 7,
   'test:submission': 5,
   'test:marker:ap': 5,
   'test:security': 5,
@@ -253,7 +258,10 @@ const WEIGHTS = {
   'test:writing-hand': 1,
   'test:working:evidence': 1,
   // measured locally (1 Dec 2026): the AI line check suites, incl. the 2,423-page adversarial suite (about 25 s with start-up)
-  'test:ai:line:check': 40
+  'test:ai:line:check': 40,
+  // new in the student-style PR (1 Dec 2026), estimated on this scale from local runs (35 s and 50 s) at the ratio the neighbouring marking suites show:
+  'test:student:style': 110,
+  'test:restated:mutation': 130
 };
 const DEFAULT_WEIGHT = 3;
 

@@ -636,6 +636,348 @@
     "answerLine": 10
    },
    "correct": true
+  },
+  "productrule": {
+   "prompt": "Use the product rule to find the gradient of $y = (4x - 3)(2x + 1)$ at the point where $x = -1$.",
+   "key": "-18",
+   "lines": [
+    "Use the product rule to find the gradient of y = (4x−3)(2x+1)",
+    "at the point where x = −1.",
+    "Let u = 4x − 3, v = 2x + 1",
+    "dy/dx = u′v + uv′",
+    "= 4(2x+1) + (4x−3)(2)",
+    "= 8x + 4 + 8x − 6",
+    "= 16x − 2",
+    "At x = −1:",
+    "dy/dx = 16(−1) − 2",
+    "= −16 − 2",
+    "= −18",
+    "Gradient = −18"
+   ],
+   "shownReport": {
+    "lines": [
+     {
+      "text": "Use the product rule to find the gradient of y = (4x−3)(2x+1)",
+      "status": "note",
+      "state": "unverified",
+      "unverified": true,
+      "context": true,
+      "note": "This line states the task or names the method; there is no step in it to check."
+     },
+     {
+      "text": "at the point where x = −1.",
+      "status": "note",
+      "state": "unverified",
+      "unverified": true,
+      "context": true,
+      "note": "This line is part of the question, copied over several lines; there is no step in it to check.",
+      "tickClass": "restated"
+     },
+     {
+      "text": "Let u = 4x − 3, v = 2x + 1",
+      "status": "ok",
+      "state": "arithmetic",
+      "note": "U and v are the two factors of y: u = 4x - 3, v = 2x + 1, and u × v is the function in the question, checked at several values.",
+      "valueChain": {
+       "rule": "proved"
+      },
+      "fact": {
+       "kind": "proved",
+       "proof": "factors-defined",
+       "says": "u and v are the two factors of y",
+       "saysSegs": [
+        {
+         "t": "text",
+         "v": "u and v are the two factors of y"
+        }
+       ],
+       "sentence": "U and v are the two factors of y: u = 4x - 3, v = 2x + 1, and u × v is the function in the question, checked at several values."
+      },
+      "tickClass": "factors-defined",
+      "explain": {
+       "kind": "factors-defined",
+       "named": true,
+       "short": "u and v are the two factors of y",
+       "segs": [
+        {
+         "t": "text",
+         "v": "u and v are the two factors of y"
+        }
+       ],
+       "sentence": "U and v are the two factors of y: u = 4x - 3, v = 2x + 1, and u × v is the function in the question, checked at several values."
+      }
+     },
+     {
+      "text": "dy/dx = u′v + uv′",
+      "status": "ok",
+      "state": "arithmetic",
+      "note": "Product rule: for y = uv, dy/dx = u′v + uv′, and u and v are the two factors of y defined above.",
+      "valueChain": {
+       "rule": "proved"
+      },
+      "fact": {
+       "kind": "proved",
+       "proof": "rule-statement",
+       "says": "Product rule",
+       "saysSegs": [
+        {
+         "t": "text",
+         "v": "Product rule"
+        }
+       ],
+       "sentence": "Product rule: for y = uv, dy/dx = u′v + uv′, and u and v are the two factors of y defined above."
+      },
+      "tickClass": "rule-statement",
+      "explain": {
+       "kind": "rule-statement",
+       "named": true,
+       "short": "Product rule",
+       "segs": [
+        {
+         "t": "text",
+         "v": "Product rule"
+        }
+       ],
+       "sentence": "Product rule: for y = uv, dy/dx = u′v + uv′, and u and v are the two factors of y defined above."
+      }
+     },
+     {
+      "text": "= 4(2x+1) + (4x−3)(2)",
+      "status": "ok",
+      "state": "arithmetic",
+      "note": "This is u′v + uv′ with u′ = 4 and v′ = 2, the derivatives of u and v as defined above, and it equals dy/dx of the function in the question.",
+      "valueChain": {
+       "rule": "proved"
+      },
+      "fact": {
+       "kind": "proved",
+       "proof": "rule-expansion",
+       "says": "u′ = 4, v′ = 2",
+       "saysSegs": [
+        {
+         "t": "text",
+         "v": "u′ = 4, v′ = 2"
+        }
+       ],
+       "sentence": "This is u′v + uv′ with u′ = 4 and v′ = 2, the derivatives of u and v as defined above, and it equals dy/dx of the function in the question."
+      },
+      "tickClass": "rule-expansion",
+      "explain": {
+       "kind": "rule-expansion",
+       "named": true,
+       "short": "u′ = 4, v′ = 2",
+       "segs": [
+        {
+         "t": "text",
+         "v": "u′ = 4, v′ = 2"
+        }
+       ],
+       "sentence": "This is u′v + uv′ with u′ = 4 and v′ = 2, the derivatives of u and v as defined above, and it equals dy/dx of the function in the question."
+      }
+     },
+     {
+      "text": "= 8x + 4 + 8x − 6",
+      "status": "ok",
+      "state": "arithmetic",
+      "note": "This is the line above, written another way. It matches expanding brackets.",
+      "valueChain": {
+       "rule": "true-as-written"
+      },
+      "tickClass": "true-as-written",
+      "explain": {
+       "kind": "expand",
+       "named": true,
+       "short": "4(2x + 1) + (4x − 3) × 2 = 8x + 4 + 8x − 6",
+       "sentence": "Expanded the brackets and collected like terms: $4\\left(2x + 1\\right) + \\left(4x - 3\\right) \\times 2 = 8x + 4 + 8x - 6$.",
+       "segs": [
+        {
+         "t": "tex",
+         "v": "4\\left(2x + 1\\right) + \\left(4x - 3\\right) \\times 2 = 8x + 4 + 8x - 6"
+        }
+       ]
+      }
+     },
+     {
+      "text": "= 16x − 2",
+      "status": "ok",
+      "state": "arithmetic",
+      "note": "This is the line above, written another way.",
+      "valueChain": {
+       "rule": "true-as-written"
+      },
+      "how": {
+       "kind": "collected",
+       "groups": [
+        {
+         "fromTex": "8x + 8x",
+         "toTex": "16x"
+        },
+        {
+         "fromTex": "4 - 6",
+         "toTex": "-2"
+        }
+       ]
+      },
+      "tickClass": "true-as-written",
+      "explain": {
+       "kind": "collect",
+       "named": true,
+       "short": "8x + 4 + 8x − 6 = 16x − 2",
+       "sentence": "Collected like terms: $8x + 4 + 8x - 6 = 16x - 2$.",
+       "segs": [
+        {
+         "t": "tex",
+         "v": "8x + 4 + 8x - 6 = 16x - 2"
+        }
+       ]
+      }
+     },
+     {
+      "text": "At x = −1:",
+      "status": "note",
+      "state": "unverified",
+      "unverified": true,
+      "context": true,
+      "note": "x = −1, from the question.",
+      "tickClass": "condition-stated"
+     },
+     {
+      "text": "dy/dx = 16(−1) − 2",
+      "status": "ok",
+      "state": "arithmetic",
+      "note": "Substituted x = −1, the value the question gives, into 16x − 2, the derivative above.",
+      "valueChain": {
+       "rule": "proved"
+      },
+      "fact": {
+       "kind": "proved",
+       "proof": "substitution-into-derivative",
+       "says": "Substituted x = −1 into 16x − 2",
+       "saysSegs": [
+        {
+         "t": "text",
+         "v": "Substituted x = −1 into 16x − 2"
+        }
+       ],
+       "sentence": "Substituted x = −1, the value the question gives, into 16x − 2, the derivative above."
+      },
+      "tickClass": "substitution-into-derivative",
+      "explain": {
+       "kind": "substitution-into-derivative",
+       "named": true,
+       "short": "Substituted x = −1 into 16x − 2",
+       "segs": [
+        {
+         "t": "text",
+         "v": "Substituted x = −1 into 16x − 2"
+        }
+       ],
+       "sentence": "Substituted x = −1, the value the question gives, into 16x − 2, the derivative above."
+      }
+     },
+     {
+      "text": "= −16 − 2",
+      "status": "ok",
+      "state": "arithmetic",
+      "note": "This equals the line above: $-18$.",
+      "valueChain": {
+       "rule": "arithmetic"
+      },
+      "fact": {
+       "kind": "equals-line-above",
+       "tex": "-18"
+      },
+      "tickClass": "true-as-written",
+      "explain": {
+       "kind": "arithmetic",
+       "named": true,
+       "short": "16 × (−1) = −16",
+       "sentence": "Multiplied: $16 \\times \\left(-1\\right) = -16$.",
+       "segs": [
+        {
+         "t": "tex",
+         "v": "16 \\times \\left(-1\\right) = -16"
+        }
+       ]
+      }
+     },
+     {
+      "text": "= −18",
+      "status": "ok",
+      "state": "arithmetic",
+      "note": "This equals the line above: $-18$.",
+      "valueChain": {
+       "rule": "true-as-written"
+      },
+      "fact": {
+       "kind": "equals-line-above",
+       "tex": "-18"
+      },
+      "how": {
+       "kind": "evaluated",
+       "valueTex": "−18"
+      },
+      "tickClass": "true-as-written",
+      "explain": {
+       "kind": "arithmetic",
+       "named": true,
+       "short": "−16 − 2 = −18",
+       "sentence": "Subtracted: $-16 - 2 = -18$.",
+       "segs": [
+        {
+         "t": "tex",
+         "v": "-16 - 2 = -18"
+        }
+       ]
+      }
+     },
+     {
+      "text": "Gradient = −18",
+      "status": "ok",
+      "state": "arithmetic",
+      "note": "This line states the answer the check accepts: Gradient = -18.",
+      "valueChain": {
+       "rule": "proved"
+      },
+      "fact": {
+       "kind": "proved",
+       "proof": "conclusion-matches"
+      },
+      "tickClass": "conclusion-matches"
+     }
+    ],
+    "firstBreak": -1,
+    "diagnosis": null,
+    "source": "value-chain",
+    "summary": {
+     "total": 12,
+     "checked": 8,
+     "given": [],
+     "verified": [],
+     "arithmetic": [
+      3,
+      4,
+      5,
+      6,
+      7,
+      9,
+      10,
+      11
+     ],
+     "conditions": [],
+     "wrong": [],
+     "unverified": [
+      12
+     ],
+     "unread": [],
+     "reason": "Pri checks only the arithmetic on this question. These lines have none it can check on its own.",
+     "context": [
+      1
+     ]
+    },
+    "answerLine": 11
+   },
+   "correct": true
   }
  }
 }

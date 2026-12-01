@@ -733,6 +733,20 @@ function explainUnsafe(aboveRaw, lineRaw) {
   return build(all[0].kind, named, all, shortFinal, sentenceOf(all));
 }
 
+/** `5040/12 = 420`: every side is a number and they all come to one value. The sentence says exactly that. null otherwise. */
+function bothSidesOf(text) {
+  try {
+    const cur = sidesOf(text);
+    if (!cur || cur.cont || cur.sides.length < 2 || cur.seps.some(x => (x || '=') !== '=')) return null;
+    const trees = cur.sides.map(astOf);
+    if (trees.some(t => !t || !closed(t))) return null;
+    const vals = trees.map(valueOf);
+    if (vals.some(v => v === null || !Number.isFinite(v)) || !vals.every(v => close(v, vals[0]))) return null;
+    const shownV = fmtValue(vals[0]);
+    return { kind: 'both-sides', named: true, short: `Both sides come to ${shownV}`, sentence: `Both sides of this line come to $${shownV}$.`, segs: [{ t: 'text', v: `Both sides come to ${shownV}` }] };
+  } catch { return null; }
+}
+const fmtValue = v => { const r = Math.round(v * 1e9) / 1e9; return String(Object.is(r, -0) ? 0 : r).replace(/^-/, '\u2212'); };
 const NO_EXPLAIN = new Set(['heading', 'restated-question', 'restated-function', 'condition-line', 'solution-list', 'rounded-value', 'identity', 'given-data', 'method-stated', 'defines', 'conclusion-sentence', 'sign-claim', 'nature-claim', 'point-claim', 'second-derivative-value',
   // Train 8 (#1135 x #1137): a value of a function, its derivative and a point on its curve are named by their own recogniser (pageProofs2.js), not explained as a rewrite of the line above:
   // read as a rewrite, v(0) = 12(0) - 3(0)^2 was explained as the product v x 0
@@ -752,10 +766,12 @@ export function explainLines(lines, limit, answerLine = -1) {
     if (NO_EXPLAIN.has(l.tickClass) || ['given-data', 'method-claim', 'condition-value', 'model', 'substitution-formula', 'formula-value'].includes(l.tickClass)) return null;
     let j = i - 1;
     while (j >= 0 && lines[j] && lines[j].context === true) j--;
-    const p = j >= 0 ? lines[j] : null;
-    if (!p || p.status === 'break' || p.unreadable || p.unread) return null;
-    const r = explainStep({ above: String(p.text ?? ''), line: String(l.text ?? '') });
-    return r ? { kind: r.kind, named: r.named, short: r.short, sentence: r.sentence, segs: r.segs } : null;
+    let p = j >= 0 ? lines[j] : null;
+    // a line with no usable parent is still a fact about ITSELF when its own sides are numbers that come to one value
+    if (p && (p.status === 'break' || p.unreadable || p.unread)) p = null;
+    const r = p ? explainStep({ above: String(p.text ?? ''), line: String(l.text ?? '') }) : null;
+    if (r) return { kind: r.kind, named: r.named, short: r.short, sentence: r.sentence, segs: r.segs };
+    return bothSidesOf(String(l.text ?? ''));
   });
 }
 

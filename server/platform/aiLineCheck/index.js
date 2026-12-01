@@ -59,6 +59,8 @@ export function aiLineCheckConfig(env = process.env) {
   });
 }
 
+// A context line the engine itself classed (a value stated with no working, `tickClass: 'stated-value'`) keeps exactly the engine's words: the layer neither asks about it nor comments on it.
+const engineClassed = l => !!l && l.context === true && typeof l.tickClass === 'string';
 export const nonBlankLines = working => String(working ?? '').split('\n').map(l => l.trim()).filter(Boolean);
 const ENGINE_DECIDED = new Set(['ok', 'break', 'wrong', 'ecf', 'also']);
 const decided = l => !!l && (ENGINE_DECIDED.has(l.status) || l.state === 'incomplete');
@@ -258,7 +260,7 @@ export async function runAiLineCheck({ question, questionId = null, working, rep
   const breakAt = reportLines.findIndex(l => l?.status === 'break');
   // Every other line gets a comment too (an engine tick or cross, a line after the first cross, a restated question, a stated condition): what the line did, or
   // whether it follows from the earlier slip. The verdict on such a line stays the engine's; the model's words are display only.
-  const explain = lines.flatMap((_, i) => (i < MAX_LINES && !open.includes(i) && reportLines[i]?.state !== 'unread' ? [i] : []));
+  const explain = lines.flatMap((_, i) => (i < MAX_LINES && !open.includes(i) && reportLines[i]?.state !== 'unread' && !engineClassed(reportLines[i]) ? [i] : []));
   if (!open.length && !explain.length) return null;
   // No question id, no cache: a page is never matched to a result by its text alone.
   const key = questionId ? cacheKey(questionId, lines, question?.prompt ?? '') : null;
