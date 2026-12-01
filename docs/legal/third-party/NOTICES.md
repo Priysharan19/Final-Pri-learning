@@ -1286,7 +1286,7 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
-### cross-spawn 7.0.6
+### cross-spawn 7.1.2
 
 Licence: MIT. Author: André Cruz <andre@moxy.studio>. Source: https://github.com/moxystudio/node-cross-spawn.
 
@@ -2805,7 +2805,7 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
-### react-router 7.18.4
+### react-router 7.18.5
 
 Licence: MIT. Author: Remix Software <hello@remix.run>. Source: https://github.com/remix-run/react-router.
 
@@ -2833,7 +2833,7 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
-### react-router-dom 7.18.4
+### react-router-dom 7.18.5
 
 Licence: MIT. Author: Remix Software <hello@remix.run>. Source: https://github.com/remix-run/react-router.
 
@@ -2991,7 +2991,7 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
-### set-cookie-parser 2.7.2
+### set-cookie-parser 2.7.3
 
 Licence: MIT. Author: Nathan Friedly. Source: https://github.com/nfriedly/set-cookie-parser.
 
