@@ -16,11 +16,11 @@
  },
  "total": {
   "total": 5592,
-  "full": 436,
-  "trueOnly": 2439,
+  "full": 433,
+  "trueOnly": 2442,
   "uncovered": 2717,
-  "fullPct": 7.8,
-  "trueOnlyPct": 43.62,
+  "fullPct": 7.74,
+  "trueOnlyPct": 43.67,
   "uncoveredPct": 48.59
  },
  "halves": {
@@ -28,8 +28,8 @@
   "trueHalfPassesWithUnverifiableStatedValues": 125,
   "trueHalfPassesWithoutThem": 2750,
   "trueHalfPassPct": 51.41,
-  "wrongHalfPasses": 715,
-  "wrongHalfPassPct": 12.79,
+  "wrongHalfPasses": 712,
+  "wrongHalfPassPct": 12.73,
   "allLinesTickedAndNoneCrossed": 3581,
   "allLinesPct": 64.04,
   "answerLineRecognisedAndKeyCorrect": 1590,
@@ -59,23 +59,23 @@
   },
   "generated": {
    "total": 1131,
-   "full": 175,
-   "trueOnly": 461,
+   "full": 172,
+   "trueOnly": 464,
    "uncovered": 495,
-   "fullPct": 15.47,
-   "trueOnlyPct": 40.76,
+   "fullPct": 15.21,
+   "trueOnlyPct": 41.03,
    "uncoveredPct": 43.77
   }
  },
  "causes": {
   "wrong step missed": {
-   "count": 2306,
+   "count": 2309,
    "example": {
     "id": "gen:y11-functions:d2:30a64c2",
     "line": "x=-(4/(2*1))=-2"
    },
    "byKind": {
-    "generated": 442,
+    "generated": 445,
     "bank": 734,
     "bank-worked": 1130
    }
@@ -638,7 +638,7 @@
   }
  },
  "wrongHalfFailures": {
-  "wrong step missed": 4261,
+  "wrong step missed": 4264,
   "no provable one-line mutation of any step": 410,
   "no maths lines in the worked solution": 82,
   "wrong step ticked": 23,
@@ -1218,11 +1218,11 @@
   },
   "gen:y12-fin-exact": {
    "total": 13,
-   "full": 9,
-   "trueOnly": 1,
+   "full": 6,
+   "trueOnly": 4,
    "uncovered": 3,
-   "fullPct": 69.23,
-   "trueOnlyPct": 7.69,
+   "fullPct": 46.15,
+   "trueOnlyPct": 30.77,
    "uncoveredPct": 23.08
   },
   "gen:y12-financial": {
@@ -3101,20 +3101,20 @@
   },
   "gen:y12-fin-exact.1": {
    "total": 2,
-   "full": 2,
-   "trueOnly": 0,
+   "full": 0,
+   "trueOnly": 2,
    "uncovered": 0,
-   "fullPct": 100,
-   "trueOnlyPct": 0,
+   "fullPct": 0,
+   "trueOnlyPct": 100,
    "uncoveredPct": 0
   },
   "gen:y12-fin-exact.2": {
    "total": 7,
-   "full": 4,
-   "trueOnly": 0,
+   "full": 3,
+   "trueOnly": 1,
    "uncovered": 3,
-   "fullPct": 57.14,
-   "trueOnlyPct": 0,
+   "fullPct": 42.86,
+   "trueOnlyPct": 14.29,
    "uncoveredPct": 42.86
   },
   "gen:y12-fin-exact.3": {
