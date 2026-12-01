@@ -29,6 +29,7 @@
 // ─────────────────────────────────────────────────────────────────────────────
 
 import { reconcileLostRows } from '../engine/markExplanation.js';
+import { EDITION } from '../platform/edition.js';
 
 const clean = v => String(v ?? '').trim();
 
@@ -68,7 +69,7 @@ export function reportForLines(report, lines) {
  * solution of the question. It is not a claim that each line follows from the
  * one before, and no copy built on this may say so.
  */
-export function workingEvidence({ res, submitted } = {}) {
+export function workingEvidence({ res, submitted, edition = EDITION } = {}) {
   if (!res || res.invalid || res.revealed || !submitted?.hasWorking) return null;
   const lines = Array.isArray(submitted.lines) ? submitted.lines : null;
   if (!lines?.length) return null;
@@ -88,15 +89,32 @@ export function workingEvidence({ res, submitted } = {}) {
   if (ok === total) return { kind: 'all', total };
   // A value-chain report (engine/valueChain.js) judges each line on its own, so
   // the card can say WHICH lines were checked and which could not be read.
-  if (report.source === 'value-chain') {
+  if (report.source === 'value-chain' || (edition === 'prithagoras' && report.lines.some(statedContext))) {
     const at = pred => report.lines.flatMap((l, i) => (pred(l) ? [i + 1] : []));
+    // Prithagoras: a line the engine recognised as a STATEMENT (the question restated, a condition the question gives, a heading) is neither checked nor
+    // "not verified": there is nothing in it to check, and the marked page says so. The other edition's wording is unchanged.
+    const neutral = edition === 'prithagoras' ? at(l => l.status !== 'ok' && statedContext(l)) : [];
     return { kind: 'some', ok, total, which: {
       checked: at(l => l.status === 'ok'),
       unread: at(l => l.status !== 'ok' && l.unreadable === true),
-      rest: at(l => l.status !== 'ok' && l.unreadable !== true)
+      rest: at(l => l.status !== 'ok' && l.unreadable !== true && !(edition === 'prithagoras' && statedContext(l))),
+      ...(neutral.length ? { neutral } : {})
     } };
   }
   return { kind: 'some', ok, total };
+}
+
+/** A line the engine recognised as a stated context (never a step): the question restated, a condition the question gives, a heading. */
+// A value stated with no working (engine/pageProofs4.js) is context-neutral on the marked page, where it is counted on its own ("n values without working"); it is not a restatement or a condition, so the summary below never calls it one.
+const statedContext = l => !!l && l.status === 'note' && l.context === true && l.tickClass !== 'stated-value' && l.unreadable !== true && l.unread !== true;
+
+/**
+ * True when every line of a marked page is a tick or a stated context: nothing is left "not checked" and nothing is wrong. Prithagoras only; the other
+ * edition keeps its caution. The answer card says so instead of the general caution that full marks do not mean every line was verified.
+ */
+export function everyLineAccountedFor(stepReport, edition = EDITION) {
+  if (edition !== 'prithagoras' || !stepReport || !Array.isArray(stepReport.lines) || stepReport.lines.length < 2) return false;
+  return stepReport.lines.every(l => !!l && (l.status === 'ok' || statedContext(l))) && stepReport.lines.some(l => l.status === 'ok');
 }
 
 /** The i18n key and variables for the sentence about the working, or null. */
@@ -108,6 +126,11 @@ export function workingEvidenceCopy(evidence, { correct } = {}) {
   if (evidence.kind === 'some' && evidence.which) {
     const { checked, unread, rest } = evidence.which;
     const vars = { checked: checked.join(', '), unread: unread.join(', '), rest: rest.join(', '), count: evidence.total, n: evidence.total };
+    const { neutral } = evidence.which;
+    if (Array.isArray(neutral) && neutral.length) {
+      const nv = { ...vars, neutral: neutral.join(', ') };
+      return { key: !unread.length && !rest.length ? 'verdict.workingWhichNeutralAll' : unread.length && rest.length ? 'verdict.workingWhichNeutralMixed' : unread.length ? 'verdict.workingWhichNeutralUnread' : 'verdict.workingWhichNeutralRest', vars: nv };
+    }
     if (!unread.length && !rest.length) return Array.isArray(evidence.which.arithmetic) && evidence.which.arithmetic.length && evidence.which.arithmetic.length < checked.length ? { key: 'verdict.workingWhichAllMixed', vars: { ...vars, arithmetic: evidence.which.arithmetic.join(', ') } } : { key: 'verdict.workingWhichAll', vars };
     return { key: unread.length && rest.length ? 'verdict.workingWhichMixed' : unread.length ? 'verdict.workingWhichUnread' : 'verdict.workingWhichRest', vars };
   }

@@ -112,6 +112,9 @@ export function buildAnnotatedWorking({ lines, stepReport, receipt = null, solut
       text: texts[i],
       // the engine's display fields (engine/displayFields.js), as the value-chain cards below carry them: the class of the proof that ticked the line and the answer-bearing line
       tickClass: status === 'checked' && typeof l?.tickClass === 'string' ? l.tickClass : null,
+      // a value stated with no working (engine/pageProofs4.js): neutral, but never counted as a checked line and never hidden from the summary
+      stated: l?.context === true && l?.tickClass === 'stated-value',
+      explain: status === 'checked' && l?.explain && typeof l.explain.short === 'string' ? l.explain : null, fact: status === 'checked' ? (l?.fact || null) : null, notRequired: status === 'checked' && l?.notRequired === true,
       answerLine: status === 'checked' && (l?.answerLine === true || (Number.isInteger(stepReport?.answerLine) && stepReport.answerLine === i && l?.status === 'ok')),
       corrected: status === 'first-error' ? correctedOf(l) : null,
       comment: commentOf(l), facts: status === 'first-error' ? factsOf(l) : null
@@ -167,7 +170,7 @@ function buildValueChainModel({ report: reportIn, stepReport, receipt, source, a
   report = report.map(l => ({ ...l, state: l?.state === 'unverified' && l.status === 'ok' ? 'verified' : l?.state || (l?.status === 'ok' ? 'verified' : l?.status === 'break' ? 'wrong' : 'unverified') }));
   const firstBreak = report.findIndex(l => l?.state === 'wrong');
   const cards = report.map((l, i) => ({
-    n: i + 1, line: i, status: l?.context === true && !['wrong', 'verified', 'given', 'arithmetic', 'unread'].includes(l?.state) ? 'condition' : STATUS[l?.state] || 'not-verified', valueChain: l?.state || 'unverified', vcRule: typeof l?.valueChain?.rule === 'string' ? l.valueChain.rule : null,
+    n: i + 1, line: i, stated: l?.context === true && l?.tickClass === 'stated-value', status: l?.context === true && !['wrong', 'verified', 'given', 'arithmetic', 'unread'].includes(l?.state) ? 'condition' : STATUS[l?.state] || 'not-verified', valueChain: l?.state || 'unverified', vcRule: typeof l?.valueChain?.rule === 'string' ? l.valueChain.rule : null,
     start: false, startSide: null, rules: [], more: false, same: false, unnamed: false, followsFrom: null,
     diagnosis: l?.state === 'wrong' ? (l.diagnosis || null) : null, note: l?.state === 'wrong' || l?.state === 'given' || l?.state === 'incomplete' || l?.state === 'arithmetic' || l?.state === 'verified' ? (l.note || null) : null,
     previousText: null, text: String(l?.text ?? ''), restated: l?.state === 'given' && l?.solutionMatch === true, restates: l?.restates === true, answerLine: l?.answerLine === true || (Number.isInteger(stepReport?.answerLine) && stepReport.answerLine === i && l?.status === 'ok'), tickClass: typeof l?.tickClass === 'string' ? l.tickClass : null, notRequired: l?.notRequired === true, followsFromError: l?.followsFromError === true ? (Number.isInteger(l.followsFrom) ? l.followsFrom : true) : null, fact: l?.fact || null, explain: l?.explain && typeof l.explain.short === 'string' ? l.explain : null, how: l?.how || null,

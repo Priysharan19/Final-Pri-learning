@@ -69,7 +69,12 @@ const noneTicked = (q, ts, why) => { for (const t of ts) ok(only(q, t) === null,
 {
   const q = bank('Solve $y^{\\prime}=0$ for the curve.', 'A12-C2-900');
   const pair = (a, b) => ticks(q, [a, b])[1];
-  for (const [a, b] of [["y'=1-2cos x=0", 'cos x=(1/2)'], ['14-9.8t=0', 't=(10/7)'], ['2x+4=0', 'x=-2'], ['3x-9=0', 'x=3'], ['e^(x)-7=0', 'x=ln(7)']]) ok(pair(a, b) === 'same-equation-as-line-above', `equation: "${a}" then "${b}" is ticked`);
+  for (const [a, b] of [['14-9.8t=0', 't=(10/7)'], ['2x+4=0', 'x=-2'], ['3x-9=0', 'x=3'], ['e^(x)-7=0', 'x=ln(7)']]) ok(pair(a, b) === 'same-equation-as-line-above', `equation: "${a}" then "${b}" is ticked`);
+  // a trigonometric equation of the letter is read under the question's angle mode (pageProofs3.angleModeOf): radians here, a note when the prompt names no unit (angle-mode-check.mjs has the rest)
+  { const qr = bank('Solve $y^{\\prime}=0$ for the curve, with $x$ in radians.', 'A12-C2-901'); const pr = (a, b) => ticks(qr, [a, b])[1];
+    ok(pr("y'=1-2cos x=0", 'cos x=(1/2)') === 'same-equation-as-line-above', 'radians in the prompt: "y\'=1-2cos x=0" then "cos x=(1/2)" is ticked');
+    ok(pr("y'=1-2cos x=0", 'cos x=(1/3)') === null, 'radians in the prompt: cos x=(1/3) is NOT ticked');
+    ok(pair("y'=1-2cos x=0", 'cos x=(1/2)') === null, 'no unit in the prompt: the trigonometric pair is a note, never a tick'); }
   for (const [a, b] of [["y'=1-2cos x=0", 'cos x=(1/3)'], ['6^(x)=393', 'x*ln(6)=ln(392)'], ['14-9.8t=0', 't=(11/7)'], ['2x+4=0', 'x=2'], ['sin x(2sin x-1)=0', 'sin x=1'], ['sin x(2sin x-1)=0', 'sin x=0'], ['x^(2)-4=0', 'x=3'], ['x^(2)-4=0', 'x=2'], ['(u-2)(u-4)=0', '(u-4)(u-4)=0'], ['(e^(x)-1)(e^(x)-2)=0', '(2^(x)-1)(e^(x)-2)=0'], ['sin x((1/(cos x))-2)=0', 'cos x=1'], ['2x+4=0', 'x=-2,5']]) ok(pair(a, b) === null, `equation: "${a}" then "${b}" is NOT ticked`);
 }
 

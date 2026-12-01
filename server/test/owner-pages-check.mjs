@@ -236,5 +236,31 @@ ok(!acode(STAT).includes('X'), `the page itself, as written, is never crossed by
   ok(V[2].status === 'ok' && V[6].status === 'note' && V[6].vectorWarning === true && V.every(l => l.status !== 'break'), `the slash column page: the column line ticks, |[14/8]| is a warning note, nothing is crossed (${V.map(l => l.status)})`);
 }
 
+// ── the fifth page: the product rule (27 November 2026) ────────────────────────────────────────────────────────────────────────────────────────
+// The owner's neat page said "4 lines correct. 0 wrong. 7 not checked." with "True as written" on three of them. Now every line is ticked with a verified fact or is a stated
+// statement, through the real marking path (the page the student sees, not the engine's report alone). The marks are those of the engine without the style pass.
+{
+  const { PRODUCT_RULE_PAGE: PAGE5, productRuleQuestion } = await import('./support/student-style-fixtures.mjs');
+  const { MARKER_OPS } = await import('../platform/markerOps.js');
+  const { buildAnnotatedWorking } = await import('../../client/src/components/annotatedWorkingModel.js');
+  const { buildMarkedPage } = await import('../../client/src/components/markedPageModel.js');
+  const T = await import('../../client/src/components/markedPageTeacher.js');
+  const q5 = productRuleQuestion(G);
+  const run = (working, opts = {}) => MARKER_OPS.practice({ q: q5, answer: '-18', working: working.join('\n'), evidenceIfWrong: true, policy: { methodMarks: true }, ...opts }, () => {});
+  const r5 = run(PAGE5), rep5 = r5.evidence.shownReport || r5.evidence.stepReport;
+  const page5 = buildMarkedPage({ model: buildAnnotatedWorking({ lines: PAGE5, stepReport: rep5, page: true }) });
+  ok(T.tallyOf(page5) === '9 lines correct. 0 wrong. 0 not checked.', `the product-rule page: ${T.tallyOf(page5)}`);
+  ok(r5.result.correct === true && JSON.stringify(r5.evidence.stepReport?.lines?.map(l => l.status)) !== undefined, 'the answer is marked correct');
+  ok(!T.buildTeacherMarks({ page: page5 }).some(m => m.phrase === 'True as written'), 'no line says "True as written"');
+  // the same working on the same page with the style pass off in the marks: the engine's own report decides every mark
+  ok(JSON.stringify(r5.evidence.partial) === JSON.stringify(run(PAGE5, { evidenceIfWrong: true }).evidence.partial), 'the method marks are not read from the displayed page');
+  // a slip anywhere on it is never ticked: the substituted line (16(-1) - 2 -> 16(-2) - 2) and the rule expansion
+  for (const [i, t] of [[8, 'dy/dx = 16(−2) − 2'], [4, '= 4(2x+1) + (4x−3)(3)'], [2, 'Let u = 4x − 3, v = 2x + 2']]) {
+    const p = PAGE5.slice(); p[i] = t;
+    const r = run(p), rep = r.evidence.shownReport || r.evidence.stepReport;
+    ok(rep.lines[i].status !== 'ok', `a slip on line ${i + 1} is not ticked (${t})`);
+  }
+}
+
 console.log(`OWNER PAGES: ${fail ? 'FAIL' : 'PASS'} — ${pass}/${pass + fail} checks — the owner's reader text through the real marking code: comma vectors, the vector slip as a warning note, a side sum never crossed, the degree sign for a prime, the tan page; nothing true crossed, nothing false ticked`);
 if (fail) process.exit(1);

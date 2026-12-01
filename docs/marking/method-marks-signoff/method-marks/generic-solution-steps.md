@@ -68,15 +68,15 @@ Measured on the generated Year 11 and 12 Advanced and Extension 1 written questi
 | Advanced · Financial Maths | 219 | 0 | 82 | 37.4% | 45 |
 | Advanced · Functions | 780 | 0 | 415 | 53.2% | 283 |
 | Advanced · Statistics & Probability | 342 | 0 | 86 | 25.1% | 76 |
-| Advanced · Trigonometry | 362 | 6 | 77 | 21.3% | 53 |
+| Advanced · Trigonometry | 362 | 6 | 82 | 22.7% | 58 |
 | Extension 1 · Algebra | 590 | 0 | 206 | 34.9% | 112 |
 | Extension 1 · Calculus | 518 | 0 | 188 | 36.3% | 116 |
 | Extension 1 · Functions | 109 | 0 | 71 | 65.1% | 29 |
 | Extension 1 · Statistics & Probability | 307 | 0 | 96 | 31.3% | 72 |
 | Extension 1 · Trigonometry | 330 | 0 | 199 | 60.3% | 59 |
-| ALL | 4599 | 169 | 2025 | 44.0% | 1199 |
+| ALL | 4599 | 169 | 2030 | 44.1% | 1204 |
 
-Before this rule only 3.7% of these questions could earn a step mark. With it, 44.0% can. On the 2025 questions it can pay, it can pay 2347 of the 3239 marks below full (72.5%).
+Before this rule only 3.7% of these questions could earn a step mark. With it, 44.1% can. On the 2030 questions it can pay, it can pay 2352 of the 3244 marks below full (72.5%).
 
 ## The sweep: does it pay anything it should not
 

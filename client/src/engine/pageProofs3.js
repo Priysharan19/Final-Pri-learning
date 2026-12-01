@@ -45,7 +45,7 @@ function trigUnitsFixed(node) {
   const walk = n => {
     if (!n || typeof n !== 'object' || !ok) return;
     if (n.t === 'call' && TRIG.has(n.fn) && n.arg) {
-      let v = NaN; try { v = evaluate(n.arg, {}); } catch { v = NaN; }
+      let v; try { v = evaluate(n.arg, {}); } catch { v = NaN; }
       if (!hasPi(n.arg) && v !== 0) { ok = false; return; }
     }
     for (const k of ['l', 'r', 'v', 'arg']) walk(n[k]);
@@ -132,9 +132,41 @@ export function endValue(text) {
 //   same-equation-as-line-above   every real solution of this line is one of the line above and the other way round (and there is at least one)
 //   satisfies-equation-above      a line that states values of the letter (`x = 1/3, 5/3`, `cos x = -1`): every solution it gives, in the window, solves the line above
 // A solution set that is empty, that touches zero without crossing (a repeated root) or that is found in no window is not read at all (a note).
-const WINDOW = 30, GRID = 24000;
+const WINDOW = 30, GRID = 24000, WINDOW_DEG = 720;
+/**
+ * The unit a question's angles are in, from the PROMPT alone: 'deg' (a degree sign or the word "degrees", and no radians), 'rad' (a π or the word "radians", and no degrees),
+ * null when the prompt says neither or both. A bare number as a solution of a trigonometric equation (`x = 30`) is read only under a known mode; with an unknown mode it is a note.
+ */
+export function angleModeOf(prompt) {
+  const t = String(prompt ?? '');
+  const deg = /°|\\circ|\bdegrees?\b/i.test(t), rad = /π|\\pi\b|\bradians?\b/i.test(t);
+  return deg && !rad ? 'deg' : rad && !deg ? 'rad' : null;
+}
+const hasPiNode = n => !!n && typeof n === 'object' && (n.t === 'const' && n.v === 'pi' || ['l', 'r', 'v', 'arg'].some(k => hasPiNode(n[k])) || (Array.isArray(n.args) && n.args.some(hasPiNode)));
+/** Does a trigonometric function in the tree take an argument that holds the letter (so its unit is the question's angle mode)? 'pi' when one of them also holds a π. */
+function trigOfLetter(node, v) {
+  let found = false, withPi = false;
+  const walk = n => {
+    if (!n || typeof n !== 'object') return;
+    if (n.t === 'call' && TRIG.has(n.fn) && n.arg && variablesOf(n.arg).has(v)) { found = true; if (hasPiNode(n.arg)) withPi = true; }
+    for (const k of ['l', 'r', 'v', 'arg']) walk(n[k]);
+    if (Array.isArray(n.args)) n.args.forEach(walk);
+  };
+  walk(node);
+  return found ? (withPi ? 'pi' : 'letter') : null;
+}
+/** The tree with the argument of every trigonometric function of the letter read in degrees (multiplied by π/180). */
+function inDegrees(node, v) {
+  if (!node || typeof node !== 'object') return node;
+  const o = Array.isArray(node) ? node.map(x => inDegrees(x, v)) : { ...node };
+  if (Array.isArray(node)) return o;
+  for (const k of ['l', 'r', 'v', 'arg']) if (o[k] && typeof o[k] === 'object') o[k] = inDegrees(o[k], v);
+  if (Array.isArray(o.args)) o.args = o.args.map(x => inDegrees(x, v));
+  if (o.t === 'call' && TRIG.has(o.fn) && o.arg && variablesOf(node.arg).has(v)) o.arg = { t: 'bin', op: '/', l: { t: 'bin', op: '*', l: o.arg, r: { t: 'const', v: 'pi' } }, r: { t: 'num', v: 180, s: '180' } };
+  return o;
+}
 const unminus = t => clean(t).replace(DEG, '($1*pi/180)');
-function equationOf(text) {
+function equationOf(text, mode = null) {
   const t = unminus(lead(String(text ?? ''))).replace(/[.]+$/, '').trim();
   if (!t || t.length > MAX_CHARS * 2 || /[<>≤≥≠≈≃~;:%±⇒⟹→∫]|=>|->|\]_|\bor\b|\band\b/i.test(t)) return null;
   if (/,/.test(t)) return null;
@@ -147,14 +179,16 @@ function equationOf(text) {
   try { if (ambiguousForms(pair[0]).length || ambiguousForms(pair[1]).length) return null; l = parse(normalize(pair[0])); r = parse(normalize(pair[1])); } catch { return null; }
   if (l.t === 'equation' || r.t === 'equation') return null;
   const vs = [...new Set([...variablesOf(l), ...variablesOf(r)])].filter(x => x !== 'e');
-  if (vs.length !== 1 || /^(?:pi|theta|alpha|beta)$/.test(vs[0]) && false) return null;
-  if (!trigUnitsFixedOrVar(l) || !trigUnitsFixedOrVar(r)) return null;
+  if (vs.length !== 1) return null;
   const v = vs[0];
+  // a trigonometric function of the letter has a unit: the question's angle mode, or nothing is read (a bare number is then a note, never a tick)
+  const tl = trigOfLetter(l, v), tr = trigOfLetter(r, v), trig = tl || tr;
+  if (trig && mode === null) return null;
+  const l0 = l, r0 = r;
+  if (trig && mode === 'deg') { if (tl === 'pi' || tr === 'pi') return null; l = inDegrees(l, v); r = inDegrees(r, v); }
   const f = x => { try { const y = evaluate(l, { [v]: x }) - evaluate(r, { [v]: x }); return Number.isFinite(y) ? y : NaN; } catch { return NaN; } };
-  return { v, f, l, r, text: t };
+  return { v, f, l, r, l0, r0, text: `${mode === 'deg' && trig ? 'deg:' : ''}${t}`, win: mode === 'deg' && trig ? WINDOW_DEG : WINDOW, deg: mode === 'deg' && !!trig };
 }
-// a trigonometric function of the one letter (sin x, cos 2x, tan θ) is read in radians, as every NSW Year 11-12 equation in x is: only a degree sign in the line changes that, and a degree sign was turned into radians above
-const trigUnitsFixedOrVar = () => true;
 function rootsOf(f, lo = -WINDOW, hi = WINDOW, grid = GRID) {
   const out = [];
   let px = lo, pv = f(px);
@@ -175,12 +209,12 @@ function rootsOf(f, lo = -WINDOW, hi = WINDOW, grid = GRID) {
   return out;
 }
 const rootLists = new Map();
-const rootsCached = e => { if (!rootLists.has(e.text)) { if (rootLists.size > 400) rootLists.clear(); rootLists.set(e.text, rootsOf(e.f)); } return rootLists.get(e.text); };
+const rootsCached = e => { if (!rootLists.has(e.text)) { if (rootLists.size > 400) rootLists.clear(); rootLists.set(e.text, rootsOf(e.f, -e.win, e.win, e.win === WINDOW ? GRID : GRID * 4)); } return rootLists.get(e.text); };
 const sameRoots = (a, b) => a.length === b.length && a.every((x, k) => Math.abs(x - b[k]) <= 1e-6 * Math.max(1, Math.abs(x)));
 /** 'same' | 'satisfies' | null: how the line's equation stands to the equation above it. */
-export function equationRelation(above, line) {
-  const A = equationOf(above), B = equationOf(line);
-  if (!A || !B || A.v !== B.v) return null;
+export function equationRelation(above, line, mode = null) {
+  const A = equationOf(above, mode), B = equationOf(line, mode);
+  if (!A || !B || A.v !== B.v || A.win !== B.win) return null;
   const ra = rootsCached(A), rb = rootsCached(B);
   if (!ra || !rb || !ra.length || !rb.length) return null;
   if (A.text.replace(/\s+/g, '') === B.text.replace(/\s+/g, '')) return null;
@@ -188,8 +222,8 @@ export function equationRelation(above, line) {
   // or `(2^x - 1)(e^x - 2) = 0` for `(e^x - 1)(e^x - 2) = 0`) can share its roots by chance and is a claim about that equation. A line that gives only SOME of the solutions
   // (`cos x = 1` under `sin x(1/cos x - 2) = 0`: true of x = 0, and not the case the page is solving) is never ticked either: only the same set of solutions is.
   const isValueSide = n => !!n && ((n.t === 'var') || (n.t === 'call' && n.arg && n.arg.t === 'var'));
-  if (!(isValueSide(B.l) && variablesOf(B.r).size === 0)) return null;
-  if (sameRoots(ra, rb)) return { kind: 'same', count: ra.length, v: A.v };
+  if (!(isValueSide(B.l0) && variablesOf(B.r0).size === 0)) return null;
+  if (sameRoots(ra, rb)) return { kind: 'same', count: ra.length, v: A.v, win: A.win, deg: A.deg };
   return null;
 }
 
@@ -197,7 +231,6 @@ export function equationRelation(above, line) {
 // `Find the coefficient of x^3 in (2 - x)^7` and `(7C3)*2^4*(-1)^3`, `Find the term independent of x in (x^2 - 1/x)^9` and `(9C6)*(-1)^6`: the prompt names ONE
 // expansion (a + b)^n of two terms in x and ONE target power; the coefficient is computed from the prompt alone (never the answer), and a line is ticked only when
 // every side of it is that coefficient, or that coefficient times x^k (the term).
-const PEQ = /([A-Za-z])\^\((-?\d+)\)|(?<![A-Za-z])([A-Za-z])(?![A-Za-z\^(])/;
 function plainPrompt(prompt) {
   const text = String(prompt ?? '').replace(/\\\$/g, '\u0001');
   return text.replace(/\$\$?([^$]+)\$\$?/g, (_, tex) => { let p = null; try { p = texToPlain(tex); } catch { p = null; } return ` ${p || tex} `; }).replace(/\*\*/g, '').replace(/\s+/g, ' ').replace(/\u0001/g, '$');
@@ -274,7 +307,7 @@ const GL = (() => {
   // 12-point Gauss-Legendre nodes and weights on [-1, 1]
   const n = 12, xs = [], ws = [];
   for (let i = 0; i < n; i++) {
-    let x = Math.cos(Math.PI * (i + 0.75) / (n + 0.5)), dp = 1;
+    let x = Math.cos(Math.PI * (i + 0.75) / (n + 0.5)), dp;
     for (let it = 0; it < 100; it++) { let p0 = 1, p1 = x; for (let k = 2; k <= n; k++) { const p2 = ((2 * k - 1) * x * p1 - (k - 1) * p0) / k; p0 = p1; p1 = p2; } dp = (n * (x * p1 - p0)) / (x * x - 1); const dx = p1 / dp; x -= dx; if (Math.abs(dx) < 1e-15) break; }
     let p0 = 1, p1 = x; for (let k = 2; k <= n; k++) { const p2 = ((2 * k - 1) * x * p1 - (k - 1) * p0) / k; p0 = p1; p1 = p2; }
     dp = (n * (x * p1 - p0)) / (x * x - 1);
@@ -539,7 +572,7 @@ function trigUnitsFixedLetters(ast, env) {
     if (!n || typeof n !== 'object' || !ok) return;
     if (n.t === 'call' && TRIG.has(n.fn) && n.arg) {
       const vs = [...variablesOf(n.arg)];
-      let v = NaN; try { v = evaluate(n.arg, env); } catch { v = NaN; }
+      let v; try { v = evaluate(n.arg, env); } catch { v = NaN; }
       const hasPi = x => !!x && typeof x === 'object' && (x.t === 'const' && x.v === 'pi' || ['l', 'r', 'v', 'arg'].some(k => hasPi(x[k])) || (Array.isArray(x.args) && x.args.some(hasPi)));
       const letterAngle = vs.length && vs.every(x => /^[A-Z]$/.test(x));
       if (!hasPi(n.arg) && v !== 0 && !letterAngle) { ok = false; return; }
@@ -554,21 +587,21 @@ function trigUnitsFixedLetters(ast, env) {
 // ── a list of values of an expression, solving the equation above inside the question's interval ──────────────────────────────
 // `2x = π/4, 5π/4` under `sin 2x = √2/2` for `0 ≤ x ≤ 2π`: the interval comes from the prompt (a maths span `0 <= x <= 2π`), the real solutions of the line above inside it are
 // found by computing, and the expression on the left is evaluated at each: the line is ticked only when those values are EXACTLY the ones the line lists (none missing, none extra).
-export function domainOfPrompt(prompt, v) {
+export function domainOfPrompt(prompt, v, deg = false) {
   const spans = [...String(prompt ?? '').replace(/\\\$/g, '\u0001').matchAll(/\$\$?([^$]+)\$\$?/g)].map(m => m[1]);
   for (const sp of spans) {
-    const t = sp.replace(/\\leqslant|\\le(?:q)?(?![A-Za-z])/g, '<=').replace(/\\pi/g, 'pi').replace(/\\tfrac|\\dfrac|\\frac/g, '\\frac').replace(/\s+/g, '');
+    const t = (deg ? sp.replace(/\^\{?\\circ\}?|°/g, '') : sp).replace(/\\leqslant|\\le(?:q)?(?![A-Za-z])/g, '<=').replace(/\\pi/g, 'pi').replace(/\\tfrac|\\dfrac|\\frac/g, '\\frac').replace(/\s+/g, '');
     const m = new RegExp(String.raw`^(.+?)<=${v}<=(.+)$`).exec(t);
     if (!m) continue;
     const conv = z => { const f = /^\\frac\{?([^{}]+)\}?\{?([^{}]+)\}?$/.exec(z); const e = f ? `(${f[1]})/(${f[2]})` : z; const r = valueOfSide(e.replace(/\\/g, '')); return r ? r.v : null; };
     const lo = conv(m[1]), hi = conv(m[2]);
-    if (lo !== null && hi !== null && hi > lo && hi - lo < 100) return { lo, hi };
+    if (lo !== null && hi !== null && hi > lo && hi - lo < (deg ? 1440 : 100)) return { lo, hi };
   }
   return null;
 }
-export function listedSolutions(above, text, domFor) {
-  const A = equationOf(above); if (!A) return null;
-  const dom = typeof domFor === 'function' ? domFor(A.v) : domFor;
+export function listedSolutions(above, text, domFor, mode = null) {
+  const A = equationOf(above, mode); if (!A) return null;
+  const dom = typeof domFor === 'function' ? domFor(A.v, A.deg) : domFor;
   if (!dom) return null;
   const t = lead(String(text ?? '')).replace(/[.]+$/, '').trim();
   if (!t || t.length > MAX_CHARS * 2 || /[<>≤≥≠≈≃~;:%±⇒⟹→]|=>|->|\bor\b|\band\b/i.test(t)) return null;
@@ -576,16 +609,17 @@ export function listedSolutions(above, text, domFor) {
   if (eq < 1 || t.indexOf('=', eq + 1) >= 0) return null;
   const lhs = t.slice(0, eq).trim(), listTxt = t.slice(eq + 1).trim();
   const vals = [];
-  for (const piece of listTxt.split(',')) { const r = valueOfSide(piece.trim()); if (!r) return null; vals.push(r.v); }
+  // in a question of degrees a value is a number of degrees (`30` or `30°`); a value written with π is a radian one, which a degrees question does not allow
+  for (const piece of listTxt.split(',')) { const txt = piece.trim(); if (A.deg && /π|\bpi\b/i.test(txt)) return null; const r = valueOfSide(A.deg ? txt.replace(/°/g, '') : txt); if (!r) return null; vals.push(r.v); }
   if (!vals.length || vals.length > 8) return null;
-  let L; try { if (ambiguousForms(radians(lhs) ?? '').length) return null; L = parse(normalize(radians(lhs))); } catch { return null; }
+  let L; try { const lt = A.deg ? lhs.replace(/°/g, '') : radians(lhs); if (ambiguousForms(lt ?? '').length) return null; L = parse(normalize(lt)); } catch { return null; }
   if (!L || L.t === 'equation') return null;
   const lv = [...variablesOf(L)].filter(x => x !== 'e');
   if (lv.length !== 1 || lv[0] !== A.v) return null;
   const EL = x => { try { return evaluate(L, { [A.v]: x }); } catch { return NaN; } };
   // the left side is the letter, or a straight-line function of it (2x, x - pi/3, x/2): a product or a power would not be "the angle" the list is of
   { const c0 = EL(0), c1 = EL(1), c2 = EL(2.5), c3 = EL(-1.7); if (![c0, c1, c2, c3].every(Number.isFinite) || Math.abs(c1 - c0) < 1e-9 || !same(c2, c0 + 2.5 * (c1 - c0)) || !same(c3, c0 - 1.7 * (c1 - c0))) return null; }
-  const roots = rootsOf(A.f, dom.lo, dom.hi, 16000);
+  const roots = rootsOf(A.f, dom.lo, dom.hi, A.deg ? 64000 : 16000);
   if (!roots || !roots.length) return null;
   const mapped = roots.map(EL);
   if (mapped.some(x => !Number.isFinite(x))) return null;
@@ -614,7 +648,7 @@ function factsOf(prompt) {
     if (FACTS.size > 300) { FACTS.clear(); INTEG.clear(); }
     const safe = fn => { try { return fn(); } catch { return null; } };
     const doms = new Map();
-    f = { ask: safe(() => binomialAsk(key)), integ: safe(() => integralAsk(key)), tri: safe(() => triangleWorld(key)), domFor: v => { if (!doms.has(v)) doms.set(v, safe(() => domainOfPrompt(key, v))); return doms.get(v); } };
+    f = { ask: safe(() => binomialAsk(key)), integ: safe(() => integralAsk(key)), tri: safe(() => triangleWorld(key)), mode: angleModeOf(key), domFor: (v, deg = false) => { const k = deg ? `${v}|deg` : v; if (!doms.has(k)) doms.set(k, safe(() => domainOfPrompt(key, v, deg))); return doms.get(k); } };
     FACTS.set(key, f);
   }
   return f;
@@ -624,7 +658,7 @@ export function pageProofs3(q, lines, limit, open) {
   if (!australianQuestion(q) || !Array.isArray(lines)) return { lines, n: 0 };
   const out = lines.slice();
   let n = 0;
-  const { ask, integ, tri, domFor } = factsOf(q.prompt);
+  const { ask, integ, tri, domFor, mode } = factsOf(q.prompt);
   const integCache = integCacheOf(q.prompt);
   for (let i = 0; i < Math.min(limit, lines.length); i++) {
     const l = lines[i];
@@ -657,13 +691,13 @@ export function pageProofs3(q, lines, limit, open) {
         if (r) res = tickLine(l, 'triangle-value', `Correct: with ${r.labelled ? 'the sides and angles the question gives, and the rest of the triangle worked out from them' : 'the two sides and the angle between them that the question gives'}, every value on this line comes to ${fmt(r.value)}${r.area ? ', the area' : ''}. Only the numbers are checked.`, `Comes to ${fmt(r.value)}, from the triangle in the question`);
       }
       if (!res && prevOk) {
-        const r = listedSolutions(String(prev.text ?? ''), text, domFor);
+        const r = listedSolutions(String(prev.text ?? ''), text, domFor, mode);
         if (r) res = tickLine(l, 'solutions-in-interval', `Correct: the equation above has exactly ${r.count} solution${r.count === 1 ? '' : 's'} in the interval the question gives, and they are the values this line lists.`, 'Every solution in the interval, none missing');
       }
       if (!res && prevOk) {
-        const r = equationRelation(String(prev.text ?? ''), text);
+        const r = equationRelation(String(prev.text ?? ''), text, mode);
         if (r) {
-          res = tickLine(l, 'same-equation-as-line-above', `Correct: this line has the same real solutions as the line above (${r.count} in all between -${WINDOW} and ${WINDOW}), so it is the same equation written another way.`, `The same equation as the line above, rearranged`);
+          res = tickLine(l, 'same-equation-as-line-above', `Correct: this line has the same real solutions as the line above (${r.count} in all between -${r.win} and ${r.win}${r.deg ? ' degrees' : ''}), so it is the same equation written another way.`, `The same equation as the line above, rearranged`);
         }
       }
     } catch { res = null; }
