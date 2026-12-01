@@ -270,7 +270,11 @@ export function synthesise(q, id, topic) {
   const av = Number(answer);
   if (numeric && Number.isFinite(av) && !Number.isInteger(av) && Math.abs(av) < 1e6 && bit(id, 'rounded') && askedDecimals(q.prompt) !== null) {
     const dp = Math.min(4, Math.max(askedDecimals(q.prompt), 1 + pick(id, 'dp', 4)));
-    push(`= ${showNumber(av.toFixed(4), minus)}`, 'chain-rounded', 'construction', { subkind: 'rounded-chain' });
+    // a continuation `= 6.6000` is only a true line when the line above comes to that value (the answer): under an intermediate value (`= 11.47`) it is a false continuation, so it is not written
+    const above = lines[lines.length - 1];
+    const aboveLast = above ? String(above.text).split(/[=≈]/).pop().replace(/[^0-9.\-−]/g, '').replace(/−/g, '-') : '';
+    const aboveIsValue = above && /[=≈]/.test(above.text) && /^-?\d+(?:\.\d+)?$/.test(aboveLast) && !['restated', 'heading', 'given', 'aim', 'method', 'answer-named', 'answer-labelled', 'conclusion'].includes(above.kind);
+    if (!aboveIsValue || Math.abs(Number(aboveLast) - av) <= 0.01 * Math.max(1, Math.abs(av))) push(`= ${showNumber(av.toFixed(4), minus)}`, 'chain-rounded', 'construction', { subkind: 'rounded-chain' });
     push(`Answer = ${showNumber(av.toFixed(dp), minus)}`, 'answer-rounded', 'construction', { value: av.toFixed(dp), dp });
   }
   if (numeric && (noun || letter) && bit(id, 'concl')) push(letter ? `So ${letter} = ${showNumber(answer, minus)}${unit ? ` ${unit}` : ''}.` : `So the ${noun} is ${showNumber(answer, minus)}${unit ? ` ${unit}` : ''}.`, 'conclusion', 'construction', { value: answer });
