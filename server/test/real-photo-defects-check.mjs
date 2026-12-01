@@ -340,7 +340,7 @@ const ids = Object.keys(PAGES);
     'given-data': 'Given in the question', 'method-stated': 'Method stated', 'formula-value': 'Value of the formula', defines: 'Defines a letter', 'method-claim': 'Stated in the question', 'condition-value': 'Condition from the question',
     model: 'Correct model', 'substitution-formula': 'Correct substitution', 'conclusion-sentence': 'Correct conclusion', 'function-value': 'Correct function value', 'equation-solved': 'Correct solution of the equation',
     'condition-stated': 'Condition stated', 'derivative-of-function': 'Correct derivative', 'conclusion-extremum': 'Correct maximum or minimum', 'check-values-list': 'Values to check listed', 'figure-label': 'Label on the sketch', 'point-on-curve': 'Point on the curve',
-    'exact-value': 'Correct exact value', 'binomial-coefficient': 'Correct binomial coefficient', 'triangle-value': 'Correct value for the triangle', 'solutions-in-interval': 'All the solutions in the interval', 'stated-value': 'A value stated without working',
+    'exact-value': 'Correct exact value', 'binomial-coefficient': 'Correct binomial coefficient', 'triangle-value': 'Correct value for the triangle', 'solutions-in-interval': 'All the solutions in the interval', 'stated-value': 'A value stated without working', 'inequality-step': 'Correct step in the inequality', 'inequality-boundary': 'Boundary values of the inequality', 'evaluation-checked': 'Arithmetic checked', 'formula-stated': 'Standard formula stated',
     'factors-defined': 'Good choice of factors', 'part-derivatives': 'Correct differentiation', 'rule-statement': 'Correct statement of the rule', 'rule-expansion': 'Correct differentiation', 'substitution-into-derivative': 'Correct substitution'
   };
   const classes = DF.CLASSES;

@@ -27,6 +27,7 @@ import { pageProofs } from './pageProofs.js';
 import { pageProofs3 } from './pageProofs3.js';
 import { pageProofs2, NEUTRAL as NEUTRAL_CLASSES2 } from './pageProofs2.js';
 import { pageProofs4, NEUTRAL4 } from './pageProofs4.js';
+import { pageProofs5 } from './pageProofs5.js';
 const NEUTRAL_CLASSES = { has: c => NEUTRAL_CLASSES2.has(c) || NEUTRAL4.has(c) };
 import { styleProofs } from './styleProofs.js';
 
@@ -463,6 +464,8 @@ export function provedLines(q, meta, report, ctx = null) {
   try { const p4 = pageProofs4(q, final, limit, (l, i) => openNote(l), ctx); if (p4.n) { final = p4.lines; pageN += p4.n; } } catch { /* the earlier passes stand */ }
   // The style pass (styleProofs.js): the lines around the working (a restated question over several lines, `Let u = ..., v = ...`, a rule statement, its expansion, `At x = a:`, a substitution into the derivative).
   try { const p4 = styleProofs(q, final, limit, (l, i) => openNote(l)); if (p4.n) { final = p4.lines; pageN += p4.n; } } catch { /* the earlier passes stand */ }
+  // The fifth page pass (pageProofs5.js): inequalities, evaluated lines with rounding and degrees, and the standard formulas.
+  try { const p5 = pageProofs5(q, final, limit, (l, i) => openNote(l), { precisionOf, knownNumbers }); if (p5.n) { final = p5.lines; pageN += p5.n; } } catch { /* the earlier passes stand */ }
   if (!n && !pageN) return report;
   return withLines(report, final);
 }
@@ -484,6 +487,7 @@ export function provedLinesBank(q, report, ctx = null) {
   try { const p3 = pageProofs3(q, lines, limit, (l, i) => openNote(l)); if (p3.n) { lines = p3.lines; n += p3.n; } } catch { /* the earlier passes stand */ }
   try { const p4 = pageProofs4(q, lines, limit, (l, i) => openNote(l), ctx); if (p4.n) { lines = p4.lines; n += p4.n; } } catch { /* the earlier passes stand */ }
   try { const p4 = styleProofs(q, lines, limit, (l, i) => openNote(l)); if (p4.n) { lines = p4.lines; n += p4.n; } } catch { /* the earlier passes stand */ }
+  try { const p5 = pageProofs5(q, lines, limit, (l, i) => openNote(l), { cross: false, precisionOf, knownNumbers }); if (p5.n) { lines = p5.lines; n += p5.n; } } catch { /* the earlier passes stand */ }
   return n ? withLines(report, lines) : report;
 }
 

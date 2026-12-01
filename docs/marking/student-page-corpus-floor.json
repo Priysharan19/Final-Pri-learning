@@ -3,20 +3,20 @@
   "measuredAt": "2026-12-01",
   "overall": {
     "pages": 2224,
-    "trueLines": 10955,
-    "trueTickedOrNeutralPct": 73.2,
-    "notCheckedPct": 26.8,
+    "trueLines": 10944,
+    "trueTickedOrNeutralPct": 73.7,
+    "notCheckedPct": 26.3,
     "trueCrossed": 0,
-    "ticksSpecificPct": 37.8,
-    "ticksClassPct": 34.7,
-    "ticksTrueAsWrittenPct": 27.5,
+    "ticksSpecificPct": 38.5,
+    "ticksClassPct": 34.3,
+    "ticksTrueAsWrittenPct": 27.2,
     "trueAsWrittenOfTrueLinesPct": 11.1,
     "planted": 887,
     "plantedCaughtPct": 39.5,
     "plantedMissedPct": 60.5,
     "wrongTicks": 0,
     "wrongNeutrals": 0,
-    "pagesFullyCleanPct": 32.3
+    "pagesFullyCleanPct": 32.6
   },
   "plantedCaughtPctByKind": {
     "arithmetic-slip": 62.4,

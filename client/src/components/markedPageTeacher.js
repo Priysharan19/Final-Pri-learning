@@ -66,6 +66,10 @@ export const PHRASES = Object.freeze({
   triangleValue: 'Correct value for the triangle',
   solutionsInInterval: 'All the solutions in the interval',
   statedValue: 'A value stated without working',
+  inequalityStep: 'Correct step in the inequality',
+  inequalityBoundary: 'Boundary values of the inequality',
+  evaluationChecked: 'Arithmetic checked',
+  formulaStated: 'Standard formula stated',
   conclusion: 'Correct answer',
   heading: 'Heading',
   question: 'Question restated',
@@ -141,6 +145,8 @@ const TICK = {
   'given-data': 'givenData', 'method-stated': 'methodStated', 'formula-value': 'formulaValue', defines: 'defines', 'method-claim': 'methodClaim', 'condition-value': 'conditionValue', model: 'model', 'substitution-formula': 'substitutionFormula', 'conclusion-sentence': 'conclusionSentence',
   'function-value': 'functionValue', 'equation-solved': 'equationSolved', 'condition-stated': 'conditionStated', 'derivative-of-function': 'derivativeOfFunction', 'conclusion-extremum': 'conclusionExtremum',
   'check-values-list': 'checkValuesList', 'figure-label': 'figureLabel', 'point-on-curve': 'pointOnCurve', 'exact-value': 'exactValue', 'binomial-coefficient': 'binomialCoefficient', 'triangle-value': 'triangleValue', 'solutions-in-interval': 'solutionsInInterval', 'stated-value': 'statedValue',
+  // the fifth page pass (engine/pageProofs5.js): inequalities, evaluated lines, standard formulas
+  'inequality-step': 'inequalityStep', 'inequality-boundary': 'inequalityBoundary', 'evaluation-checked': 'evaluationChecked', 'formula-stated': 'formulaStated',
   // the style pass (engine/styleProofs.js): the lines around the working
   'factors-defined': 'factors', 'part-derivatives': 'differentiation', 'rule-statement': 'ruleStatement', 'rule-expansion': 'differentiation', 'substitution-into-derivative': 'substitution'
 };
@@ -467,6 +473,10 @@ export const DETAILS = Object.freeze({
   triangleValue: 'The triangle in the question is fixed by what it gives. Every value on this line comes to the same number for that triangle.',
   solutionsInInterval: 'The equation above has exactly these solutions in the interval the question gives, and this line lists them all.',
   statedValue: 'A value stated without working: Pri cannot check it.',
+  inequalityStep: 'This line has exactly the same solutions as the inequality above it, found by computing where each one changes and testing between.',
+  inequalityBoundary: 'These are the values where the two sides of the inequality above are equal, which is where its solutions begin or end.',
+  evaluationChecked: 'The numbers on this line were computed, rounding respected, and agree with the line above or with each other. Where the question fixes a quantity, that is said on the line.',
+  formulaStated: 'This is a standard formula, checked against its standard form by computing both at several values.',
   exactValue: 'Every value on this line comes to the same number, worked out exactly. Only the numbers are checked.',
   conclusion: 'This is the answer the question asks for, and it is correct.',
   heading: 'A heading: nothing to check.',
