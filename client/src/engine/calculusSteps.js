@@ -31,7 +31,7 @@
 //
 // Pure: no I/O, no globals.
 // ─────────────────────────────────────────────────────────────────────────────
-import { normalize, parse, evaluate, exprEquivalent, variablesOf } from './expr.js';
+import { normalize, parse, evaluate, exprEquivalent, variablesOf, spacedExponent, directTrigInDegrees } from './expr.js';
 import { differentiateAst } from './reason-v2.js';
 
 const SAMPLE_POINTS = Object.freeze([-2.3, -1.1, -0.4, 0.35, 0.9, 1.7, 2.6, 3.2]);
@@ -935,6 +935,418 @@ export function sideLine(line, ctx, previousTexts = []) {
     const a = /^([A-Za-z])\s*(?:\(\s*[A-Za-z]\s*\))?\s*=\s*(.+)$/.exec(text);
     if (a && !dep.has(a[1]) && !/=/.test(a[2].replace(/[<>≤≥!]=/g, ''))) return { status: 'note', note: defNote };
     return null;
+  } catch { return null; }
+}
+
+// ── The student's own definitions (let u = …) and stated point (at x = 1) ──────────────────────────────────────────────
+//
+// A derivative line may be written in a letter the student defined on an earlier line (Let u = 2x + 6, then dy/dx = 5u^4 × 2) or with the
+// variable already replaced by a number the page fixed (At x = 1, then dy/dx = 24(1)(3 + 1)^3). Such a line is a claim about the derivative
+// only under the student's own substitution. It is judged there: true after the page's own definition (or at the page's own point) is true,
+// false under every one of those readings is crossed, and a letter the page never defines is not provable either way. Before this, the letter was
+// left unbound, so a TRUE line (5u^4 × 2) was crossed as "does not follow from the question" and took the first-error slot.
+const CLAUSE_SPLIT = /\s*(?:,|;|\band\b|\bso\b|\bthen\b|\bwith\b|\bwhen\b)\s*/i;
+const BOUND_LETTER = /(?<![A-Za-z'′_])([A-Za-z])(?![A-Za-z0-9_'′])/g;
+// (split before normalising: normalize drops the comma of "At x = 1, y = 256")
+const clausesOf = prior => String(prior).replace(/^\s*∴\s*/, '').split(CLAUSE_SPLIT).map(c => normalize(c).trim().replace(/^let\s+/i, '')).filter(Boolean);
+
+/** The functions of the variable the page defines for single letters (u = 2x + 6), or null for none. A letter defined two different ways is dropped. */
+export function pageDefinitions(previousTexts, ctx, skip = new Set()) {
+  const v = ctx.variable;
+  const dep = new Set(['y', 'F', 'f', 'g', 'd', 'e', v, ctx.dependent, ...skip].filter(Boolean));
+  const defs = new Map(), clash = new Set();
+  for (const prior of previousTexts) {
+    for (const clause of clausesOf(prior)) {
+      const m = /^([A-Za-z])\s*=\s*([^=]+)$/.exec(clause);
+      if (!m || dep.has(m[1])) continue;
+      const ast = tryParse(m[2]);
+      if (!ast) continue;
+      const vars = variablesOf(ast);
+      if (!vars.has(v) || [...vars].some(l => l !== v && l !== 'e')) continue;   // a constant (u = 4) is a value at a point, not the function
+      const old = defs.get(m[1]);
+      if (old && !sameFunction(x => valueAt(old.ast, x, v), x => valueAt(ast, x, v))) clash.add(m[1]);
+      defs.set(m[1], { ast, text: m[2].trim() });
+    }
+  }
+  for (const L of clash) defs.delete(L);
+  defs.clash = clash;   // (the letters defined two different ways: not provable either way)
+  return defs;
+}
+
+const NUM = '(-?\\d+(?:\\.\\d+)?)';
+const pointClause = v => new RegExp('^(?:(?:at|when|for|with|put|substituting|substitute|sub)\\s+)*' + v + '\\s*=\\s*' + NUM + '\\s*[:.]?$', 'i');
+
+
+// ── A number written on a line is compared the way a teacher reads it ───────────────────────────────────────────────────────────────────────────────────
+// A decimal literal is TRUE when it is the exact value correctly rounded OR truncated to the digits written (two or more significant figures); it is FALSE only
+// when it is wrong at the precision written by more than one unit in its last place; in between it is a NOTE. Anything that is not a plain decimal (an integer, an
+// expression, a fraction) is compared exactly. A decimal for a trigonometric value is a note unless the page or the prompt fixes degrees or radians.
+const TRIG = /\b(?:sin|cos|tan|sec|cosec|csc|cot)\b/i;
+export function judgeWritten(text, got, want) {
+  if (!Number.isFinite(got) || !Number.isFinite(want)) return 'note';
+  if (Math.abs(got - want) <= 1e-9 * Math.max(1, Math.abs(want))) return 'true';
+  const m = /^(\d+)\.(\d+)$/.exec(String(text ?? '').trim().replace(/^[-−+]\s*/, ''));
+  if (!m) return 'false';
+  const dec = m[2].length, scale = 10 ** dec, sig = (m[1] + m[2]).replace(/^0+/, '').length;
+  const w = Math.abs(want), g = Math.abs(got);
+  if (want !== 0 && Math.sign(got) !== Math.sign(want)) return 'false';
+  const tol = 1e-9 * Math.max(1, w);
+  if (sig >= 2 && (Math.abs(g - Math.round(w * scale) / scale) <= tol || Math.abs(g - Math.trunc(w * scale + 1e-9) / scale) <= tol)) return 'true';
+  return Math.abs(g - w) <= 1.000001 / scale ? 'note' : 'false';
+}
+/** 'rad', 'deg' or null: what the prompt and the page say about the angle unit. */
+export function angleModeOf(prompt, previousTexts = []) {
+  const text = `${prompt ?? ''} ${previousTexts.join(' ')}`;
+  const rad = /radian|\brad\b/i.test(text), deg = /degree|°|\\circ/i.test(text);
+  return rad && !deg ? 'rad' : deg && !rad ? 'deg' : null;
+}
+/** A written value against an exact one, with the trigonometric-decimal rule: 'true' | 'false' | 'note'. `trig` says the exact value involves a trig function. */
+function verdictOf(text, got, want, trig, mode) {
+  const decimal = /^[-−+]?\s*\d+\.\d+$/.test(String(text ?? '').trim());
+  if (trig && decimal && !mode) return 'note';
+  return judgeWritten(text, got, want);
+}
+
+/** The x at which a definition that is linear in the variable takes the value c, or null (not linear, or no unique x). */
+function solveLinear(ast, c, v) {
+  const f0 = valueAt(ast, 0, v), f1 = valueAt(ast, 1, v), f2 = valueAt(ast, 2, v), f3 = valueAt(ast, -3.5, v);
+  if (![f0, f1, f2, f3].every(Number.isFinite)) return null;
+  const a = f1 - f0;
+  if (Math.abs(a) < 1e-12 || Math.abs(f2 - f0 - 2 * a) > 1e-9 * Math.max(1, Math.abs(a)) || Math.abs(f3 - f0 + 3.5 * a) > 1e-9 * Math.max(1, Math.abs(a))) return null;
+  return (c - f0) / a;
+}
+
+/**
+ * What the page says about WHERE it is working, in the order it says it: the point in force is the most recent one stated before the line
+ * (At x = 1, When x = 2, x = 3:, sub x = 4), or the one a constant given to a letter the page defined fixes (u = 2x + 6 then u = 8 is x = 1: solved only
+ * when the definition is linear, so the answer is unique). A constant for a defined letter with no unique x leaves `unknown` set: the page is working
+ * at some point the engine cannot name. `stated` lists every point the page has used, earlier ones included.
+ */
+export function pageState(previousTexts, ctx, defs = pageDefinitions(previousTexts, ctx)) {
+  const v = ctx.variable, re = pointClause(v);
+  const st = { point: null, unknown: false, stated: [] };
+  for (const prior of previousTexts) for (const clause of clausesOf(prior)) {
+    const m = re.exec(clause);
+    if (m) { st.point = Number(m[1]); st.unknown = false; st.stated.push(st.point); continue; }
+    const k = new RegExp('^([A-Za-z])\\s*=\\s*' + NUM + '\\s*[:.]?$').exec(clause);
+    if (k && defs.has(k[1])) {
+      const x = solveLinear(defs.get(k[1]).ast, Number(k[2]), v);
+      if (x !== null && Number.isFinite(x)) { st.point = x; st.unknown = false; st.stated.push(x); } else { st.point = null; st.unknown = true; }
+    }
+  }
+  return st;
+}
+
+/** A line that names its own point (At x = 1, dy/dx = …; x = 1: dy/dx = …; dy/dx|x=1 = …; dy/dx at x = 1 = …; f′(1) = …): { point, line }, or null. */
+export function ownPoint(line, ctx) {
+  const v = ctx.variable;
+  let t = normalize(String(line)).replace(/^∴\s*/, '').trim();
+  let point = null, m;
+  const lead = new RegExp('^(?:(?:at|when|for|with|put|substituting|substitute|sub)\\s+)*' + v + '\\s*=\\s*' + NUM + '\\s*(?:[:;,]|\\s)\\s*(?=\\S)', 'i');
+  while ((m = lead.exec(t))) { if (point === null) point = Number(m[1]); t = t.slice(m[0].length).replace(/^(?:and|so|then)\s+/i, ''); }
+  if (point !== null) { while ((m = /^[A-Za-z]\s*=\s*-?\d+(?:\.\d+)?\s*[,;]\s*/.exec(t))) t = t.slice(m[0].length); return /^(?:d[a-z]\s*\/\s*d[a-z]|[a-z]\s*['′](?:\s*\(\s*[a-z]\s*\))?)\s*=/i.test(t) ? { point, line: t } : null; }
+  const lab = '(d[a-z]\\s*\\/\\s*d[a-z]|[a-z]\\s*[\'′])';
+  m = new RegExp('^' + lab + '\\s*(?:\\|\\s*_?\\{?\\s*' + v + '\\s*=\\s*' + NUM + '\\s*\\}?|\\s+at\\s+' + v + '\\s*=\\s*' + NUM + '|\\(\\s*' + NUM + '\\s*\\))\\s*=\\s*(.+)$', 'i').exec(t);
+  if (m) return { point: Number(m[2] ?? m[3] ?? m[4]), line: `${m[1]} = ${m[5]}` };
+  m = new RegExp('^\\(\\s*' + lab + '\\s*\\)\\s*(?:_\\s*\\{?\\s*' + v + '\\s*=\\s*' + NUM + '\\s*\\}?|\\|\\s*' + v + '\\s*=\\s*' + NUM + ')\\s*=\\s*(.+)$', 'i').exec(t);
+  if (m) return { point: Number(m[2] ?? m[3]), line: `${m[1]} = ${m[4]}` };
+  return null;
+}
+
+/**
+ * The line with every letter the page defined replaced by its definition, in brackets: { line, defs, free }.
+ * `free` holds the letters of the line that are neither the variable, the question's own, nor defined on the page (not provable).
+ * Null when the line names no such letter, or is a formula in u, v, u′, v′ (formulaProvenFalse judges those).
+ */
+export function substituteDefinitions(line, previousTexts, ctx, skip = new Set()) {
+  try {
+    if (ctx.relation !== 'derivative' || !line || FORMULA_LABEL.test(String(line)) || /∫|\\int/.test(String(line))) return null;
+    const defs = pageDefinitions(previousTexts, ctx, skip);
+    const text = normalize(String(line));
+    const own = new Set(['y', 'F', 'f', 'g', 'e', ctx.variable, ctx.dependent, ...skip].filter(Boolean));
+    const free = new Set(), used = new Map();
+    // labels (dy/dx, y′ =) are not part of the claim: only the right of the first '=' that follows a label is read for letters
+    const out = text.replace(BOUND_LETTER, (m, L, off) => {
+      if (own.has(L) || (L === 'd' && /^\s*\//.test(text.slice(off + 1))) || (L === 'd' && /\/\s*$/.test(text.slice(0, off)))) return m;
+      if (defs.has(L)) { used.set(L, defs.get(L)); return `(${defs.get(L).text})`; }
+      free.add(L); return m;
+    });
+    if (!used.size && !free.size) return null;
+    return { line: out, defs: used, free, twice: new Set([...free].filter(L => defs.clash && defs.clash.has(L))) };
+  } catch { return null; }
+}
+
+/** The claim segments of a line evaluated at a point: { got: number[] } with each defined letter at that point, or null when any part cannot be evaluated there. */
+function valuesAtPoint(line, ctx, defs, a) {
+  const v = ctx.variable;
+  const segs = segmentsOf(line).filter(t => t !== '' && !LABEL.test(t));
+  if (!segs.length || /∫|\\int|d\s*\/\s*d/.test(String(line).replace(/^\s*(?:∴\s*)?d[a-z]\s*\/\s*d[a-z]\s*=/i, ''))) return null;
+  const env = { [v]: a };
+  for (const [L, d] of defs) env[L] = valueAt(d.ast, a, v);
+  const got = [];
+  for (const t of segs) {
+    const ast = tryParse(t);
+    if (!ast) return null;
+    const vars = variablesOf(ast);
+    if (vars.has(v) || [...vars].some(l => l !== 'e' && !(l in env))) return null;   // the variable written out is a claim about the function, not about the point
+    let g = NaN; try { g = evaluate(ast, env); } catch { g = NaN; }
+    if (!Number.isFinite(g)) return null;
+    got.push({ g, text: t });
+  }
+  return got;
+}
+const hasTrigAst = n => !!n && typeof n === 'object' && ((n.t === 'call' && /^(?:sin|cos|tan|sec|cosec|csc|cot)$/.test(String(n.fn))) || Object.values(n).some(x => x && typeof x === 'object' && hasTrigAst(x)));
+/** The claim segments of a line against the question's derivative at the point a: 'true' | 'false' | 'note', or null when the line cannot be read at a point. */
+function verdictAtPoint(line, ctx, defs, a, mode = null) {
+  if (a === null || a === undefined) return null;
+  const want = valueAt(ctx.canonical, a, ctx.variable);
+  if (!Number.isFinite(want)) return null;
+  const got = valuesAtPoint(line, ctx, defs, a);
+  if (!got) return null;
+  const trig = hasTrigAst(ctx.canonical) || [...defs.values()].some(d => hasTrigAst(d.ast));
+  const vs = got.map(x => verdictOf(x.text, x.g, want, trig, mode));
+  return vs.includes('false') ? 'false' : vs.includes('note') ? 'note' : 'true';
+}
+/** Does every claim segment of the line equal the question's derivative at the point a (each defined letter at that point too)? */
+function holdsAtPoint(line, ctx, defs, a, mode = null) { return verdictAtPoint(line, ctx, defs, a, mode) === 'true'; }
+
+/**
+ * assessCalculusLine for a derivative line read under the student's own page: the letters it defined are replaced by their definitions, and a line
+ * written with the number the page fixed (At x = 1) is also read at that number. Null: the page adds nothing, so the plain assessment applies.
+ * Otherwise { …assessed, proofLine }: proofLine is the text lineProvenFalse must judge (the substituted line). A letter the page never defines makes
+ * the line unprovable: a note, never a cross.
+ */
+export function assessOnPage(line, ctx, meta, stage, previousTexts = [], skip = new Set()) {
+  try {
+    if (!ctx || ctx.relation !== 'derivative' || !ctx.canonical || !line || String(line).length > MAX_LINE_CHARS) return null;
+    const v = ctx.variable;
+    const say = (a, defs = new Map()) => { const used = [...defs].map(([L, d]) => `${L} = ${d.text}`); return `At ${v} = ${fmtNum(a).replace(/^-/, '−')}${used.length ? `, with ${used.join(' and ')},` : ''} this line equals dy/d${v}`; };
+    const claim = /^\s*(?:∴\s*)?(?:so|hence|then|therefore)?\s*(?:d[a-z]\s*\/\s*d[a-z]|[a-z]\s*['′](?:\s*\(\s*[a-z]\s*\))?)?\s*=/i.test(String(line)) || /^\s*(?:∴\s*)?(?:so|hence|then|therefore)?\s*(?:d[a-z]\s*\/\s*d[a-z]|[a-z]\s*['′](?:\s*\(\s*[a-z]\s*\))?)\s*=/i.test(String(line));
+    // a number written after an exponent (u^4 2) is u^42 or u^4 times 2: no one reading is the student's, so the line is neither crossed nor ticked
+    if (spacedExponent(line)) return { status: 'note', note: 'Not checked: a number follows an exponent after a space (u^4 2 may be u^42 or u^4 times 2), so this line can be read two ways. Write the times sign.', proofLine: null };
+    const defs0 = pageDefinitions(previousTexts, ctx, skip);
+    const mode = angleModeOf(ctx.prompt, previousTexts);
+    // a line that names its own point is judged at that point and nowhere else
+    const own = ownPoint(line, ctx);
+    if (own) {
+      // f′(1) = 2 is about f: a function the page defines (read by pageClaims) or one that is neither the question's nor the page's (not provable), never about the question's derivative
+      const nm = /^d([a-z])\s*\/|^([a-z])\s*['′]/i.exec(own.line.trim());
+      const letter = nm ? (nm[1] || nm[2]) : null;
+      if (letter && letter !== 'y' && letter !== ctx.dependent) return { status: 'note', note: `Not checked: ${letter} is not the function in the question and is not defined on this page, so Pri cannot tell whether this line is true.`, proofLine: null };
+      const defs = new Map(defs0);
+      const verdict = verdictAtPoint(own.line, ctx, defs, own.point, mode);
+      if (verdict === null || verdict === 'note') return { status: 'note', note: verdict === 'note' ? `Not checked: this number is close to the value at ${v} = ${fmtNum(own.point)} but is not written to the precision it claims, or the angle unit is not fixed, so it is not marked right or wrong.` : `Not checked: Pri cannot work this line out at ${v} = ${fmtNum(own.point)}, so it is not marked right or wrong.`, proofLine: null };
+      if (verdict === 'true') {
+        const usedOwn = new Map([...defs].filter(([L]) => new RegExp('(?<![A-Za-z])' + L + '(?![A-Za-z])').test(own.line.replace(/^[^=]*=/, ''))));
+        return { status: 'ok', note: undefined, says: say(own.point, usedOwn), proofLine: null };
+      }
+      const want = valueAt(ctx.canonical, own.point, v);
+      const bad = valuesAtPoint(own.line, ctx, defs, own.point).find(x => judgeWritten(x.text, x.g, want) === 'false').g;
+      const message = `At ${v} = ${fmtNum(own.point)} this line gives ${fmtNum(Number(bad.toPrecision(8)))}, but the derivative is ${fmtNum(Number(want.toPrecision(8)))} there.`;
+      const diagnosis = D('derivative-check', 'This line does not check out', message, `Recheck the value at ${v} = ${fmtNum(own.point)}.`, 'medium', { x: own.point });
+      return { status: 'break', note: message, diagnosis, proofLine: null, atOwnPoint: true };
+    }
+    if (!claim) return null;
+    const sub = substituteDefinitions(line, previousTexts, ctx, skip);
+    // a letter the page never defines (a free letter, 6v in an x question) is judged as it always was (the every-reading rule crosses it: it cannot hold identically)
+    if (sub && sub.twice.size) return { status: 'note', note: `Not checked: ${[...sub.twice].sort().join(', ')} is defined two different ways on this page, so Pri cannot tell which one this line is about.`, proofLine: null };
+    if (sub && sub.free.size) return null;
+    const judged = sub ? assessCalculusLine(sub.line, ctx, meta, stage) : assessCalculusLine(line, ctx, meta, stage);
+    const defs = sub ? sub.defs : new Map();
+    if (judged && judged.status === 'break') {
+      // A line with no variable in it (a constant) may be a value at the point the page is working at. Only the point IN FORCE counts: the most
+      // recent one stated before the line. A value that fits an earlier point only is a stale value, not a proved one: a note.
+      const st = pageState(previousTexts, ctx, defs0);
+      const constant = !!valuesAtPoint(line, ctx, defs0, 0);
+      const here = constant && st.point !== null ? verdictAtPoint(line, ctx, defs0, st.point, mode) : null;
+      if (here === 'true') return { status: 'ok', note: undefined, atPoint: st.point, says: say(st.point, sub ? sub.defs : new Map()), proofLine: line };
+      if (here === 'note') return { status: 'note', note: `Not checked: this number is close to the value at ${v} = ${fmtNum(st.point)} but is not written to the precision it claims, or the angle unit is not fixed, so it is not marked right or wrong.`, proofLine: null };
+      if (constant && st.point !== null && st.stated.some(a => a !== st.point && verdictAtPoint(line, ctx, defs0, a, mode) !== 'false' && verdictAtPoint(line, ctx, defs0, a, mode) !== null)) {
+        return { status: 'note', note: `Not checked: this value fits an earlier point on the page, not ${v} = ${fmtNum(st.point)} where the page is working now.`, proofLine: null };
+      }
+      if (constant && st.unknown) return { status: 'note', note: 'Not checked: the page gives a value to a letter it defined, so it is working at a point Pri cannot name, and this line may be true there.', proofLine: null };
+    }
+    if (!sub) return null;
+    if (!judged) return null;
+    const substituted = [...sub.defs].map(([L, d]) => `${L} = ${d.text}`);
+    if (judged.status !== 'break') return { ...judged, substituted, ...(judged.status === 'ok' ? { says: `With ${substituted.join(' and ')}, this line equals dy/d${v}` } : {}), proofLine: sub.line };
+    // The slip catalogue names slips of the question's own function; this line is judged after the student's substitution, so it is told what is
+    // true of it: a counterexample at a number, truthful and specific.
+    let message = `Putting ${substituted.join(' and ')} into this line does not give the derivative.`;
+    try {
+      const segs = segmentsOf(sub.line).filter(t => t !== '' && !LABEL.test(t));
+      const seg = readSegment(segs[segs.length - 1], ctx);
+      if (seg && seg.kind === 'plain' && !seg.approx.used) {
+        for (const x of [2, 3, 1, -1, 0.5, 4]) {
+          const g = seg.asFunction(x), want = valueAt(ctx.canonical, x, v);
+          if (!Number.isFinite(g) || !Number.isFinite(want) || Math.abs(g - want) <= 1e-7 * Math.max(1, Math.abs(want))) continue;
+          message = `Putting ${substituted.join(' and ')} into this line, at ${v} = ${x} it gives ${fmtNum(Number(g.toPrecision(8)))}, but the derivative is ${fmtNum(Number(want.toPrecision(8)))} there.`;
+          break;
+        }
+      }
+    } catch { /* the generic sentence stands */ }
+    const diagnosis = D('derivative-check', 'This line does not check out', message, 'Recheck the rule used on this line, then put your definition back in to test it.', 'medium');
+    return { status: 'break', note: message, diagnosis, substituted, proofLine: sub.line };
+  } catch { return null; }
+}
+
+// ── Lines about the page's OWN functions and letters: f′(x) = 2 after Let f(x) = 2x + 6, and At x = 1: u = 1, v = 6, u′ = 3, v′ = 1 ───────────────────────
+//
+// Such a line is not a claim about the question's derivative. Each clause `name = value` is compared with the page's own definition: the value of a
+// defined function at the point the page is working at, or its derivative as a function (or at the point when the claim is a number). Every clause
+// true: ticked, and the tick says so. One clause provably false (an exact derivative, a value that differs): crossed, naming that clause. A name defined
+// twice, a name not defined, a derivative the engine cannot take exactly, a number claimed for a changing derivative with no point on the page: a note.
+const FN_NAME = /^[a-hp-wA-H]$/;
+/** The functions of the variable the page defines by name (Let f(x) = 2x + 6, u = x^3): Map letter -> { ast, text }, and the names defined two ways. */
+export function pageFunctions(previousTexts, ctx) {
+  const v = ctx.variable;
+  const skip = new Set(['y', 'e', 'd', v, ctx.dependent].filter(Boolean));
+  const defs = new Map(), clash = new Set();
+  for (const prior of previousTexts) for (const clause of clausesOf(prior)) {
+    const m = /^([A-Za-z])\s*(?:\(\s*[A-Za-z]\s*\))?\s*=\s*([^=]+)$/.exec(clause);
+    if (!m || skip.has(m[1]) || !FN_NAME.test(m[1])) continue;
+    const ast = tryParse(m[2]);
+    if (!ast) continue;
+    const vars = variablesOf(ast);
+    if (!vars.has(v) || [...vars].some(l => l !== v && l !== 'e')) continue;
+    const old = defs.get(m[1]);
+    if (old && !sameFunction(x => valueAt(old.ast, x, v), x => valueAt(ast, x, v))) clash.add(m[1]);
+    defs.set(m[1], { ast, text: m[2].trim() });
+  }
+  return { defs, clash };
+}
+/** `At x = 1: …` at the head of a line: { point, rest }, or null. */
+function headPoint(line, v) {
+  const t = String(line).replace(/^\s*∴\s*/, '').trim();
+  const m = new RegExp('^(?:(?:at|when|for|with|put|substituting|substitute|sub)\\s+)*' + v + '\\s*=\\s*' + NUM + '\\s*[:;,]\\s*(\\S.*)$', 'i').exec(t);
+  return m ? { point: Number(m[1]), rest: m[2] } : null;
+}
+/** The left side of a clause as { name, order, deriv, arg }: f′(x), f′, df/dx, d/dx(f), f″(2), f(2), f. `arg` is a number (a point), 'var' (the function), or null. */
+const lhsOf = (lhs, v) => {
+  const t = lhs.replace(/\s+/g, '');
+  const argOf = a => (a === undefined || a === '' ? null : a === v ? 'var' : /^-?\d+(?:\.\d+)?$/.test(a) ? Number(a) : 'other');
+  let m = /^([A-Za-z])(['′]{1,2})(?:\(([^()]*)\))?$/.exec(t);
+  if (m) return { name: m[1], order: m[2].length, deriv: true, arg: argOf(m[3]) };
+  m = /^d([A-Za-z])\/d[A-Za-z]$/.exec(t) || /^d\/d[A-Za-z]\(([A-Za-z])(?:\([A-Za-z]\))?\)$/.exec(t) || /^d\/d[A-Za-z]([A-Za-z])$/.exec(t);
+  if (m) return { name: m[1], order: 1, deriv: true, arg: null };
+  m = /^d2([A-Za-z])\/d[A-Za-z]2$/.exec(t) || /^d\^2([A-Za-z])\/d[A-Za-z]\^2$/.exec(t);
+  if (m) return { name: m[1], order: 2, deriv: true, arg: null };
+  m = /^([A-Za-z])(?:\(([^()]*)\))?$/.exec(t);
+  if (m) return { name: m[1], order: 0, deriv: false, arg: argOf(m[2]) };
+  return null;
+};
+/** The derivative of a definition of the given order as an exact tree, or null. */
+function derivTree(ast, v, order) {
+  let t = ast;
+  for (let i = 0; i < order; i++) { try { t = differentiateAst(t, v); } catch { return null; } if (!t) return null; }
+  return t;
+}
+export function pageClaims(line, ctx, previousTexts = [], known = new Set()) {
+  try {
+    if (!ctx || ctx.relation !== 'derivative' || !line || String(line).length > MAX_LINE_CHARS || spacedExponent(line)) return null;
+    const v = ctx.variable;
+    const head = headPoint(line, v);
+    const body = head ? head.rest : String(line);
+    const clauses = body.split(CLAUSE_SPLIT).map(c => normalize(c).trim().replace(/^(?:then|so|hence|thus)\s+/i, '')).filter(Boolean);
+    if (!clauses.length) return null;
+    const { defs, clash } = pageFunctions(previousTexts, ctx);
+    const own = new Set(['y', ctx.dependent].filter(Boolean));
+    const read = [];
+    for (const c of clauses) {
+      const m = /^([^=]+?)\s*=\s*([^=]+)$/.exec(c);
+      if (!m) return null;
+      const l = lhsOf(m[1].trim(), v);
+      if (!l || l.name === 'F' || l.name === v || l.name === 'e' || l.name === 'd' || l.arg === 'other') return null;
+      if (known.has(l.name) && !own.has(l.name)) return null;               // a letter the question itself uses: not the page's own function
+      if (own.has(l.name) && l.name !== 'y' && l.name !== ctx.dependent) return null;
+      read.push({ ...l, text: c, rhs: m[2].trim(), question: own.has(l.name) });
+    }
+    // the question's own y, dy/dx, f′(1): read against the question when the line has a clause about a page letter too; alone they are the checker's
+    if (read.every(r => r.question)) return null;
+    // a function-level restatement (f(x) = …, u = …) is a definition, never read here
+    if (read.some(r => !r.deriv && !r.question && (r.arg === 'var' || r.arg === null && /[A-Za-z]/.test(r.rhs.replace(/\be\b/g, '').replace(/(?<![A-Za-z])pi(?![A-Za-z])/gi, ''))))) return null;
+    const st = pageState(previousTexts, ctx, pageDefinitions(previousTexts, ctx));
+    const point = head ? head.point : st.point;
+    const mode = angleModeOf(ctx.prompt, previousTexts);
+    const rhsVar = r => { const a = tryParse(r.rhs); return !a || variablesOf(a).has(v); };
+    const allConst = read.every(r => !rhsVar(r));
+    const clausePoint = r => (typeof r.arg === 'number' ? r.arg : point);
+    // handled here: a line that heads its own point, a derivative of a function named f, g, h … (not the u, v the product and quotient passes read at function level),
+    // a clause that names its own point (f′(1)), or numbers only
+    if (!head && !read.some(r => r.deriv && (!'uvw'.includes(r.name) || typeof r.arg === 'number')) && !allConst && !read.some(r => typeof r.arg === 'number')) return null;
+    let undecided = null, abstain = false;
+    const facts = [];
+    const num = x => fmtNum(Number(Number(x).toPrecision(8)));
+    for (const r of read) {
+      const pt = clausePoint(r);
+      const label = r.deriv ? `${r.name}${"′".repeat(r.order)}` : r.name;
+      if (r.question) {
+        // the question's own y or dy/dx at the point
+        const fn = r.deriv ? ctx.canonical : ctx.given;
+        const rhsA = tryParse(r.rhs);
+        if (!fn || pt === null || pt === undefined || !rhsA || variablesOf(rhsA).has(v)) { undecided = undecided || 'Pri cannot work this line out.'; continue; }
+        if (r.order > 1) { undecided = undecided || 'Pri cannot work this line out.'; continue; }
+        const want = valueAt(fn, pt, v), got = valueAt(rhsA, pt, v);
+        const vd = verdictOf(r.rhs, got, want, hasTrigAst(fn), mode);
+        if (vd === 'true') { facts.push(`${r.name} at ${v} = ${fmtNum(pt)}`); continue; }
+        if (vd === 'note') { undecided = undecided || 'this number is close but is not written to the precision it claims, or the angle unit is not fixed.'; continue; }
+        return { status: 'break', note: `At ${v} = ${fmtNum(pt)} ${r.deriv ? 'dy/dx' : 'y'} is ${num(want)}, not ${num(got)}.`, proven: true };
+      }
+      if (clash.has(r.name)) { undecided = undecided || `${r.name} is defined two different ways on this page, so Pri cannot tell which one this line is about.`; continue; }
+      const def = defs.get(r.name);
+      if (!def) { undecided = undecided || `${r.name} is not defined on this page and is not the function in the question, so Pri cannot tell whether this line is true.`; continue; }
+      const rhs = tryParse(r.rhs);
+      if (!rhs) { undecided = undecided || 'Pri cannot read this line.'; continue; }
+      const rvars = variablesOf(rhs), rhsHasVar = rvars.has(v), foreign = [...rvars].some(l => l !== v && l !== 'e');
+      if (foreign) { undecided = undecided || 'Pri cannot read this line.'; continue; }
+      const trig = hasTrigAst(def.ast);
+      let fnAst = def.ast, degrees = false;
+      if (trig && mode === 'deg') { fnAst = directTrigInDegrees(def.ast); degrees = true; }
+      if (!r.deriv) {
+        if (rhsHasVar || pt === null || pt === undefined) { undecided = undecided || 'Pri cannot read this line.'; continue; }
+        const want = valueAt(fnAst, pt, v), got = valueAt(rhs, pt, v);
+        const vd = verdictOf(r.rhs, got, want, trig, mode);
+        if (vd === 'true') { facts.push(`${label} = ${r.rhs}`); continue; }
+        if (vd === 'note') { undecided = undecided || 'this number is close to the value but is not written to the precision it claims, or the angle unit is not fixed.'; continue; }
+        return { status: 'break', note: `At ${v} = ${fmtNum(pt)}, ${r.name} = ${def.text} is ${num(want)}, not ${num(got)}.`, proven: true };
+      }
+      if (degrees) { undecided = undecided || 'the angle unit is degrees, and Pri does not differentiate in degrees.'; continue; }
+      const tree = derivTree(def.ast, v, r.order);
+      if (!tree) { undecided = undecided || `Pri cannot differentiate ${r.name} = ${def.text} exactly.`; continue; }
+      const dAt = x => valueAt(tree, x, v);
+      const constantD = SAMPLE_POINTS.every(x => near(dAt(x), dAt(SAMPLE_POINTS[0])));
+      const fnLevel = r.arg === 'var' || r.arg === null;
+      if (fnLevel && (rhsHasVar || constantD)) {
+        // function against function (a constant claim for a constant derivative is a function too); the u, v of a product or quotient page are read at function level elsewhere
+        if ('uvw'.includes(r.name) && !rhsHasVar && (pt === null || pt === undefined)) { abstain = true; continue; }
+        if ('uvw'.includes(r.name) && rhsHasVar) return null;
+        if (!('uvw'.includes(r.name) && !rhsHasVar)) {
+          let comparable = 0, differ = null;
+          for (const x of SAMPLE_POINTS) { const a = valueAt(rhs, x, v), b = dAt(x); if (!Number.isFinite(a) || !Number.isFinite(b)) continue; comparable++; if (!near(a, b) && !differ) differ = { x, a, b }; }
+          if (comparable < 4) { undecided = undecided || 'Pri cannot work this line out.'; continue; }
+          if (!differ) { facts.push(`${label}${r.arg === 'var' ? '(x)' : ''} = ${r.rhs}`); continue; }
+          if (!rhsHasVar && pt !== null && pt !== undefined && near(valueAt(rhs, pt, v), dAt(pt))) { facts.push(`${label} = ${r.rhs}`); continue; }
+          return { status: 'break', note: `${r.order > 1 ? 'The second derivative' : 'The derivative'} of ${r.name}(x) = ${def.text} is not ${r.rhs}: at ${v} = ${differ.x} it is ${num(differ.b)}, but this line gives ${num(differ.a)}.`, proven: true };
+        }
+      }
+      if (pt === null || pt === undefined) { undecided = undecided || 'This number may be the derivative at a point the page does not state, so Pri does not mark it.'; continue; }
+      if (rhsHasVar) { undecided = undecided || 'Pri cannot read this line.'; continue; }
+      const want = dAt(pt), got = valueAt(rhs, pt, v);
+      const vd = verdictOf(r.rhs, got, want, trig || hasTrigAst(tree), mode);
+      if (vd === 'true') { facts.push(`${label}(${fmtNum(pt)}) = ${r.rhs}`); continue; }
+      if (vd === 'note') { undecided = undecided || 'this number is close to the value but is not written to the precision it claims, or the angle unit is not fixed.'; continue; }
+      return { status: 'break', note: `At ${v} = ${fmtNum(pt)}, the ${r.order > 1 ? 'second derivative' : 'derivative'} of ${r.name} = ${def.text} is ${num(want)}, not ${num(got)}.`, proven: true };
+    }
+    if (undecided) return { status: 'note', note: `Not checked: ${undecided}`, proven: false };
+    if (abstain) return null;
+    const pageRead = read.filter(r => !r.question);
+    const fn = [...new Set(pageRead.map(r => r.name))].map(n => `${n}${pageRead.some(r => r.name === n && !r.deriv) ? '' : '(x)'} = ${defs.get(n).text}`);
+    const atPoint = point !== null && (head || pageRead.some(r => !r.deriv || r.arg !== 'var' && r.arg !== null || !/[a-z]/i.test(r.rhs.replace(/\be\b/g, ''))));
+    const says = pageRead.some(r => typeof r.arg === 'number') && !head
+      ? `Each value checks against your own ${fn.join(' and ')}`
+      : atPoint ? `At ${v} = ${fmtNum(point).replace(/^-/, '−')}, each value checks against your own ${fn.join(' and ')}`
+      : `The derivative of your ${fn.join(' and ')}`;
+    return { status: 'ok', note: undefined, says, proven: true };
   } catch { return null; }
 }
 
