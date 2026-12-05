@@ -31,6 +31,7 @@ import { mathSpan, assignSpan } from './commentTex.js';
 import { justifyStep } from './stepJustify.js';
 import { cleanLatex } from './texSafe.js';
 import { texToPlain, EXTENDED_TEX } from './texToPlain.js';
+import { tangentInterceptContradiction } from './tangentIntercept.js';
 
 // Everything this module evaluates for one page of working is charged to ONE budget (expr.js, "What an evaluation may
 // cost"): what a page costs to check must not depend on what is written on it. When the budget is spent the rest
@@ -775,7 +776,7 @@ function prepareFacts(facts) {
     const limitsAreRoots = (Array.isArray(facts.area.limits) ? facts.area.limits : []).every(l => { const v = typeof l.value === 'string' ? numberOf(l.value) : null; return v !== null && f && f(v) !== null && Math.abs(f(v)) <= 1e-9; });
     if (f && limitsAreRoots) area = { entry: e, f, variable: e.vars[0] };
   }
-  return byName.size ? { byName, seeds, area } : null;
+  return byName.size ? { byName, seeds, area, tangentIntercept: facts.tangentIntercept ?? null } : null;
 }
 
 /** `Area = ∫_a^b f dx` for the question's quadratic curve between its two roots, opening downward: true, so ticked. */
@@ -2155,8 +2156,17 @@ function stepCheckArithmeticWithinBudget(workingText, prep = null, tickOnly = fa
   {
     let broke = null;
     try { broke = pageDefinitions(raw, out, firstBreak, prep, degreePrimed, tickOnly); } catch { broke = null; }
+    // Preserve the existing witness pipeline and its precedence. The new
+    // tangent witness competes by line index, never by recognizer order.
     if (!broke && !tickOnly && REWRITE_OK && firstBreak === -1) { try { broke = equationRewrite(raw, out); } catch { broke = null; } }
     if (!broke && !tickOnly && PAGE_WITNESS && firstBreak === -1) { try { broke = PAGE_WITNESS(raw, i => out[i].status !== 'note' || out[i].unreadable === true || out[i].note === 'Follows from the earlier slip.'); } catch { broke = null; } }
+    // The given x at a tangent point can be restated while finding the
+    // gradient. At the end of a solved intercept equation it is a different
+    // claim. Only replace an existing witness when strictly earlier.
+    if (!tickOnly && REWRITE_OK && firstBreak === -1 && prep?.tangentIntercept) {
+      const hit = tangentInterceptContradiction(prep.tangentIntercept, original);
+      if (hit && (!broke || hit.index < broke.index)) broke = { index: hit.index, rule: 'equation-rewrite', message: 'The equation above gives ' + assignSpan('x',hit.expected) + ', not ' + assignSpan('x',hit.got) + '. The tangent point is not the x-intercept.' };
+    }
     if (broke) {
       const message = broke.message;
       diagnosis = broke.rule === 'equation-rewrite'
