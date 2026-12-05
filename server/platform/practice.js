@@ -1678,7 +1678,11 @@ export function createPracticeRouter(db, { transcribe = transcribeHandwriting, e
       // One round trip: the answer, and the working only when the reply could
       // use it (the answer is right, or a wrong answer resolves the question).
       const marked = await timePhase('marker', () => markerPool().run('practice', {
-        q: forecast.q, answer: markAnswer, working, ...(workingLatex?.length ? { workingLatex } : {}), ...(workingGaps?.length ? { workingGaps } : {}),
+        q: forecast.q, answer: markAnswer, working,
+        // An author-approved stamp can exist while its pay switch is OFF.
+        // Internal display eligibility only; nothing here sets or grants a mark.
+        displayFinalOnly: String(env?.PRI_EDITION ?? '').trim() === 'prithagoras' && String(env?.PRI_METHOD_MARKS ?? '').trim().toLowerCase() !== 'on',
+        ...(workingLatex?.length ? { workingLatex } : {}), ...(workingGaps?.length ? { workingGaps } : {}),
         evidenceIfWrong: evidenceForced || writtenWorking || forecast.spent || ONE_TRY_MODES.includes(forecast.q._practiceMode)
       }, { key: accountId }));
       // Refused before it ran: nothing marked, nothing spent, same key retries.

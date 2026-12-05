@@ -36,6 +36,7 @@ import { annotateMilestones } from '../../client/src/engine/milestones.js';
 import { solutionMatch, _internals as SOLUTION_INTERNALS } from '../../client/src/engine/solutionMatch.js';
 import { lineChains } from '../../client/src/engine/lineChains.js';
 import { provedLines, provedLinesBank, openNote, withLines } from '../../client/src/engine/provedLines.js';
+import { exactPageFeedback } from '../../client/src/engine/exactPageFeedback.js';
 import { integrationLines } from '../../client/src/engine/integrationLines.js';
 import { pageClaimLines } from '../../client/src/engine/pageClaimLines.js';
 import { witnessOf } from '../../client/src/engine/pageProofs2.js';
@@ -627,6 +628,15 @@ export function stepEvidence(q, answer, steps, result, opts = null) {
   // step's value is. Applied here, to the report every pay reads; the lines the topic check verified are filtered the same way.
   if (q._methodScheme && report) report = holdIdentityLines(report);
   const topicTicks = q._methodScheme ? (decided ? decided.lines.flatMap((l, i) => (l?.status === 'ok' && !isIdentityLine(l.text) ? [i] : [])) : null) : undefined;
+  // Final-answer-only display guard. The deciding report, partial and
+  // all scheme payments above are intentionally left byte-identical.
+  if (!(opts && (opts.proved === false || opts.solutionMatch === false || opts.exactPageFeedback === false))) {
+    try {
+      const base = shownReport || report;
+      const safe = exactPageFeedback(q, base, steps, { latex: opts?.latex, displayFinalOnly: opts?.displayFinalOnly === true });
+      if (safe && safe !== base) shownReport = withLines(safe, safe.lines);
+    } catch { /* keep the existing report */ }
+  }
   // A question of the author's bank whose own worked step disagrees with its own answer (bankFaults.js) is never crossed on the page: a cross is shown as a note. After every mark.
   return { stepReport: holdFaultCrosses(q, report), ...(shownReport ? { shownReport: holdFaultCrosses(q, shownReport) } : {}), ...(noLineReport ? { noLineReport } : {}), partial, ...(board ? { board } : {}), ...(markingReport ? { markingReport } : {}), ...(topicTicks !== undefined ? { topicTicks } : {}) };
 }
@@ -885,12 +895,12 @@ const RAW_MARKER_OPS = Object.freeze({
    * under its transaction and asks again if it turns out to need evidence that
    * was not computed. Blank working costs nothing, so it is always "computed".
    */
-  practice({ q, answer, working, workingLatex, workingGaps, evidenceIfWrong, policy }, emit) {
+  practice({ q, answer, working, workingLatex, workingGaps, evidenceIfWrong, policy, displayFinalOnly }, emit) {
     const result = sketchReport(q, answer, checkBankAnswer(q, answer));   // an author-bank question is read as qbankMarking.js says; every other question is checkAnswer
     emit({ result });
     const wanted = result.correct || evidenceIfWrong || !String(working || '').trim();
     if (!wanted) return { result, evidence: null };
-    const evidence = stepEvidence(q, answer, working, result, { slipWarnings: true, ...(Array.isArray(workingGaps) ? { gaps: workingGaps } : {}), ...(Array.isArray(workingLatex) ? { latex: workingLatex } : {}) });
+    const evidence = stepEvidence(q, answer, working, result, { slipWarnings: true, displayFinalOnly: displayFinalOnly === true, ...(Array.isArray(workingGaps) ? { gaps: workingGaps } : {}), ...(Array.isArray(workingLatex) ? { latex: workingLatex } : {}) });
     // Final answer only: the step report stays, the method mark does not.
     return { result, evidence: policyOf({ policy }).methodMarks ? evidence : { stepReport: evidence.stepReport, ...(evidence.shownReport ? { shownReport: evidence.shownReport } : {}), ...(evidence.noLineReport ? { noLineReport: evidence.noLineReport } : {}), partial: null, ...(evidence.board ? { board: evidence.board } : {}), ...(evidence.topicTicks !== undefined ? { topicTicks: evidence.topicTicks } : {}) } };
   },
