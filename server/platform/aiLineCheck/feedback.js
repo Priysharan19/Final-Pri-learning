@@ -2,20 +2,17 @@
 // Pri Learning · AI line check · the written feedback: line explanations, the page note, the mark justification, how to fix it
 //
 // OWNER INSTRUCTION, 1 December 2026: "build the whole structure where open ai gives the feedback too and detailed feedback".
-// Every text field the model returns passes the sanitiser and the anti-hallucination guard (sanitise.js) SENTENCE BY SENTENCE: a sentence that
-// carries a number or relation that is not in the page, the question, the worked solution or an engine-computed value is dropped, and so is
-// one that contradicts what the engine decided. The engine's verdicts, marks and corrected values are never replaced by the model's.
-//
-//   explainEngineLines   the model words WHY the engine ticked or crossed a line; the verdict stays the engine's; a contradiction is discarded
-//   cleanNote            3 to 6 sentences for the Examiner's note slot; sentences that fail are dropped; nothing left, no note
-//   cleanMarkJustification  one sentence per criterion, validated against the engine's award data (a different mark: discarded)
-//   verifiedFixSteps     a connected prompt-grounded path or no path; no skipping invalid steps.
-//                        Unsupported contracts point to the question's own worked solution.
+// Student-facing prose uses server-owned evidence and explicit uncertainty templates.
+// Model comments and free-form advice are not released as mathematical facts.
+//   explainEngineLines   retain engine reasons without altering their verdicts
+//   cleanNote            evidence-bound rule and confirmed-error templates
+//   markJustificationOf  engine-owned award rows only
+//   verifiedFixSteps     connected prompt-grounded exact path or worked-solution fallback
 // Nothing here sets or reads a mark except to COMPARE a sentence with the engine's own award.
 // ─────────────────────────────────────────────────────────────────────────────
-import { sanitiseComment, hasPositiveWording } from './sanitise.js';
-import { connectedCorrection, promptDefinitions, statementCheck } from './veto.js';
-import { makeChecker, statementsIn } from './statements.js';
+import { sanitiseComment } from './sanitise.js';
+import { connectedCorrection } from './veto.js';
+import { makeChecker } from './statements.js';
 import { MAX_SENTENCE_CHARS } from './schema.js';
 import { ruleStatementOf } from '../../../client/src/engine/styleProofs.js';
 
@@ -53,9 +50,12 @@ export function explainEngineLines({ parsed, indices, lines, report, prompt, ref
     if (e.status === 'ok' && p.verdict !== 'correct') continue;          // the engine's tick is never contradicted
     if (e.status === 'break' && p.verdict !== 'incorrect') continue;     // nor its cross
     // any other line (after the first cross, a restated question, a stated condition): the model's comment on what it does or whether it follows; no verdict is shown
-    const clean = sanitiseComment(p.comment, { line: lines[i], above: lines[i - 1] ?? '', prompt, solution: reference, extra: engineTextOf(e), lineCount: lines.length, verify: t => checker.check(t, { upTo: i }) });
-    // positive wording only on a line the engine ticked: any other line (a cross, a line after it, a restated question) gets none
-    if (clean && (e.status === 'ok' || e.status === 'also' || !hasPositiveWording(clean))) out.push({ index: i, kind: 'engine-explain', comment: clean });
+    // The model may request an explanation, but its prose is not evidence.
+    // Only existing authoritative engine text may be rendered here.
+    if(e.status!=='ok'&&e.status!=='break'&&e.status!=='also'&&e.status!=='ecf')continue;
+    const fact=engineFact(e);
+    if(fact)out.push({index:i,kind:'engine-explain',comment:fact});
+
   }
   return out;
 }
@@ -114,7 +114,7 @@ function ruleEvidenceSentence(sentence,{prompt,lines,report}) {
   const ids=RULE_IDS.filter(id=>new RegExp('\\b'+id+'\\s+rule\\b','i').test(sentence));
   if (ids.length!==1) return null;
   const id=ids[0], name=id+' rule';
-  const asked=new RegExp('\\b(?:use|apply|using)\\s+(?:the\\s+)?'+id+'\\s+rule\\b','i').test(String(prompt??''));
+  const asked=new RegExp('(?:^|[.!?]\\s+)(?:use|apply)\\s+(?:the\\s+)?'+id+'\\s+rule\\b','i').test(String(prompt??''));
   const at=lines.findIndex((t,i)=>{
     try {
       if (ruleStatementOf(t)?.kind!==id) return false;
@@ -128,43 +128,26 @@ function ruleEvidenceSentence(sentence,{prompt,lines,report}) {
 
 /** The Examiner's note: the sentences that pass, at most six, or null. `firstBreakLine` is 1-based or null (the engine's first cross). */
 export function cleanNote({ note, lines, report, prompt, reference, marks, firstBreakLine, doubtLines = [], checker = checkerFor({ lines, report, prompt, reference }) }) {
-  const ctx = pageContext({ lines, report, prompt, reference, marks, checker });
-  const defs = promptDefinitions(prompt);
-  const kept = [];
-  for (const s of sentencesOf(note)) {
-    if (NOTE_BANNED.test(s)) continue;
-    // maths the sentence states is checked by the engine against the question's own definition: refuted drops the sentence, proved lets its numbers stand
-    let refuted = false, proved = '';
-    for (const st of statementsIn(s)) {
-      const verdict = statementCheck(st, defs);
-      if (verdict === 'refuted') refuted = true; else if (verdict === 'proved') proved += ` ${st}`;
-    }
-    if (refuted) continue;
-    const clean = sanitiseComment(s, proved ? { ...ctx, extra: `${ctx.extra}${proved}` } : ctx, { allowAdvice: true, maxChars: MAX_SENTENCE_CHARS });
-    if (!clean || WHOLE_PAGE_CLAIM.test(clean)) continue;
-    const ruleSentence=ruleEvidenceSentence(clean,{prompt,lines,report});
-    if (ruleSentence!==undefined) {
-      if (ruleSentence && !kept.includes(ruleSentence)) kept.push(ruleSentence);
-      if (kept.length===6) break;
-      continue;
-    }
-    // line numbers it names must be real lines; the one it calls an error must be the engine's first cross
-    const named = [...clean.matchAll(/\bline\s+(\d+)/gi)].map(m => Number(m[1]));
-    if (named.some(n => n < 1 || n > lines.length)) continue;
-    if (ERRORISH.test(clean)) {
-      if (!firstBreakLine && !doubtLines.length) continue;                                    // the engine found nothing wrong: no sentence may say there is
-      if (firstBreakLine && named.length && !named.includes(firstBreakLine) && !named.every(n => n > firstBreakLine)) continue;
-    }
-    let said = clean;
-    if (firstBreakLine && (named.includes(firstBreakLine) || NAMES_FIRST_ERROR.test(clean))) {
-      const trimmed = trimToEngine(clean, { engineText: engineTextOf(report?.lines?.[firstBreakLine - 1]), lineText: lines[firstBreakLine - 1] ?? '' });
-      if (!trimmed) continue;
-      said = trimmed;
-    }
-    kept.push(said);
-    if (kept.length === 6) break;
+  // A model note is only a selector for a finite vocabulary of facts.
+  // Never repeat unverified advice, diagnoses, mathematical prose or a
+  // purported first error. Render the known instruction/formula, plus a
+  // server-owned confirmed-error sentence when the report actually has one.
+  const kept=[];
+  for(const s of sentencesOf(note)){
+    if(NOTE_BANNED.test(s)||WHOLE_PAGE_CLAIM.test(s))continue;
+    const rule=ruleEvidenceSentence(s,{prompt,lines,report});
+    if(rule&&!kept.includes(rule))kept.push(rule);
   }
-  return kept.length ? kept.join(' ') : null;
+  const at=report?.lines?.findIndex(l=>l?.status==='break')??-1;
+  if(at>=0&&firstBreakLine===at+1){
+    const prior=report.lines.slice(0,at);
+    const uncertain=prior.some(l=>l?.status!=='ok'&&l?.context!==true&&l?.state!=='given'&&l?.state!=='condition');
+    const prefix=uncertain?'A confirmed error is on line ':'The first confirmed error is on line ';
+    kept.push(prefix+String(at+1)+'.');
+    const reason=engineFact(report.lines[at]);
+    if(reason)kept.push(reason);
+  }
+  return kept.length?kept.slice(0,6).join(' '):null;
 }
 
 /**

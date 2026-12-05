@@ -10,11 +10,11 @@
 //     about the lines the engine left open, and only for display.
 //   · ENGINE VETO (veto.js): before an AI opinion is shown, the engine runs every check it can on the line. If it
 //     can REFUTE an AI "correct", the tick is dropped. If it can PROVE the line, the line becomes an ordinary
-//     engine tick with the engine's own reason. A model's restated claim (schema.js, claims.js guard) is proved by
-//     the existing verifier (lineInterpreter/verifier.js); nothing from the model's free text is trusted for that.
+//     engine tick with the engine's own reason. The existing verifier may veto a restated claim, but cannot
+//     promote a sampled or approximate result to a proof.
 //   · An AI "correct" that survives is labelled "AI-checked", never engine-verified. An AI "incorrect" is
 //     advisory ("AI-doubt"), never a cross, never a mark, and never shown when the engine can show the line true.
-//   · Comments pass the sanitiser (sanitise.js) or are replaced by a fixed generic sentence.
+//   · Displayed comments are server-owned evidence or explicit advisory/uncertainty templates.
 //   · Stable: the result is cached per (question id, normalised page, layer version); a re-opened page never changes.
 //   · Any failure or refusal returns null: the page is exactly what it is today.
 // ─────────────────────────────────────────────────────────────────────────────
@@ -28,8 +28,8 @@ import { verifyLines } from '../lineInterpreter/verifier.js';
 import { parseFull, MAX_LINES } from './schema.js';
 import { cleanNote, markJustificationOf, explainEngineLines, verifiedFixSteps, engineFact, checkerFor, LABEL } from './feedback.js';
 import { buildRequest, LAYER_VERSION } from './request.js';
-import { commentFor, sanitiseComment, hasPositiveWording, NOT_CHECKED, GENERIC } from './sanitise.js';
-import { engineCheckLine, endValueOf, correctionHolds, lineIsComputable } from './veto.js';
+import { NOT_CHECKED } from './sanitise.js';
+import { engineCheckLine, endValueOf, lineIsComputable } from './veto.js';
 
 export { LAYER_VERSION };
 // The whole structure (comments on every line, the note, mark sentences, fix steps) takes the model 5 to 25 s; the follow-up request is off the submit's path, so it may wait.
@@ -155,21 +155,6 @@ async function callProvider({ config, body, fetchImpl, signal }) {
   }
 }
 
-const BASIS = Object.freeze({
-  'restates-the-question': ['Given in the question', 'This line restates what the question gives.'],
-  'condition-called-for': ['Condition stated', 'A condition the question calls for is stated.'],
-  'same-solutions': ['Same solutions', 'This equation has the same solutions as the line above.'],
-  continuation: ['Equal to the line above', 'This line is equal to the line above.'],
-  identity: ['True identity', 'Both sides are equal at every value tried.'],
-  'solution-set': ['Correct solutions', 'These values are exactly the solutions of the equation.'],
-  root: ['Correct solution', 'This value satisfies the equation.'],
-  'root-by-arithmetic': ['Correct solution', 'This value satisfies the equation.'],
-  'final-value-equals-answer': ['Correct answer', 'This is the answer the question asks for.'],
-  'asked-quantity-equals-answer': ['Correct answer', 'This is the answer the question asks for.'],
-  derivative: ['Correct derivative', 'This derivative agrees with the real derivative of the function.'],
-  arithmetic: ['Correct arithmetic', 'The arithmetic on this line is correct.']
-});
-
 /** Verdicts the existing verifier gives each line when it reads the model's claim as a rule reading would. Probe only: nothing here crosses a line. */
 function verifierProbe(question, lines, parsed, answer) {
   try {
@@ -204,30 +189,23 @@ export function decide({ question, lines, report, parsed, open, reference, answe
     const refuted = !!veto.refuted || v?.verdict === 'first-break' || keyRefutes;
     let proved = null;
     if (veto.proved) proved = { short: veto.proved.short, sentence: veto.proved.sentence, rule: `ai-veto-${veto.proved.kind}` };
-    else if (v && (v.verdict === 'valid' || v.verdict === 'given') && !keyRefutes) {
-      const [short, sentence] = BASIS[v.basis] || ['Verified by the engine', 'The engine verified what this line claims.'];
-      proved = { short, sentence, rule: `ai-claim-${String(v.basis || 'verified').replace(/[^a-z-]/g, '').slice(0, 40)}` };
-    }
     if (proved && refuted) continue;          // the engine contradicts itself: say nothing
     if (proved) { out.push({ index: i, kind: 'engine-proved', ...proved }); continue; }
-    const ctx = { line: lines[i], above: lines[i - 1] ?? '', prompt, solution: reference, lineCount: lines.length, verify: checker ? t => checker.check(t, { upTo: i }) : undefined };
     if (p.verdict === 'correct') {
       if (refuted) continue;                  // the engine refutes the model's "correct": the line stays as the engine sees it
       // a line with an equation the engine can read but could not decide is not ticked on the model's word alone: its restated claim must cover it and must not be refuted
       if (/=/.test(lines[i]) && lineIsComputable(lines[i]) && (!p.claim || p.claim.kind === 'unparseable' || p.claim.kind === 'prose' || v?.verdict === 'first-break')) {
         // no tick, but the line still gets its sentence (display only, no verdict) when the model's words pass every guard
-        const said = sanitiseComment(p.comment, { line: lines[i], above: lines[i - 1] ?? '', prompt, solution: reference, lineCount: lines.length, verify: checker ? t => checker.check(t, { upTo: i }) : undefined });
         // positive wording ("consistent with the line above") belongs only to a line that ends ticked: this one is not, so it gets neutral words or a neutral reading
         if (v?.verdict !== 'first-break') out.push({ index: i, kind: 'engine-explain', comment: NOT_CHECKED });
         continue;
       }
-      const c = commentFor('correct', p.comment, ctx);
-      out.push({ index: i, kind: 'ai-checked', comment: c.text, generic: c.generic });
+      out.push({ index: i, kind: 'ai-checked', comment: 'AI suggests this line may be correct; the engine has not verified it.', generic: true });
     } else if (p.verdict === 'incorrect') {
-      const c0 = commentFor('incorrect', p.comment, ctx);
-      const c = !c0.generic && hasPositiveWording(c0.text) ? { text: GENERIC.incorrect, generic: true } : c0;
-      const corrected = p.correctedRhs ? correctionHolds(lines[i], p.correctedRhs, { above, prompt }) : null;
-      out.push({ index: i, kind: 'ai-doubt', comment: c.text, generic: c.generic, ...(corrected ? { corrected } : {}), ...(p.wrongSpan ? { span: p.wrongSpan } : {}) });
+      // Advisory only. A local RHS replacement is not a connected
+      // correction to the issued question, so don't display model corrections.
+      out.push({ index: i, kind: 'ai-doubt', comment: 'AI suggests reviewing this line; the engine has not confirmed an error.', generic: true });
+
     }
   }
   return out;
@@ -328,7 +306,7 @@ export function applyAiLineCheck({ report, result, working, marksFinal = null })
     const own = base ? base[i] : null;
     const x = byIndex.get(i);
     // the model's words for a line the engine decided: the engine's own line, unchanged, plus the comment
-    if (x && x.kind === 'engine-explain' && own) return { ...own, aiComment: { comment: x.comment, v: 1 } };
+    if (x && x.kind === 'engine-explain') return { ...(own || { text, status: 'note', unverified: true, state: 'unverified', note: NOTE_FALLBACK }), aiComment: { comment: x.comment, v: 1 } };
     if (!x || decided(own)) return own || { text, status: 'note', unverified: true, state: 'unverified', note: NOTE_FALLBACK };
     if (x.kind === 'engine-proved') {
       return { ...(own || {}), text, status: 'ok', state: 'verified', unverified: undefined, note: x.sentence, valueChain: { rule: x.rule }, explain: { short: x.short, sentence: x.sentence }, fromAiLayer: true };

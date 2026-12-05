@@ -52,7 +52,11 @@ globalThis.fetch = (url, init) => {
   const items = data.check.map((index, k) => ({ index, verdict: ['correct', 'incorrect', 'cannot_tell'][(index + k) % 3], comment: 'Consistent with the line above.', wrong_span: '', corrected_rhs: '', claim }));
   for (const index of data.explain) items.push({ index, verdict: data.lines[index].engine === 'crossed' ? 'incorrect' : 'correct', comment: 'Works the line out from the one above it.', wrong_span: '', corrected_rhs: '', claim });
   items.push({ index: 0, verdict: 'correct', comment: 'extra', wrong_span: '', corrected_rhs: '', claim });
-  const note = 'You set the working out step by step. Next, check each substitution against the original function.';
+  if (provider.mode === 'hostile') for (const item of items) {
+    item.verdict = 'correct';
+    item.comment = 'Addition requires multiplying the operands.';
+  }
+  const note = provider.mode === 'hostile' ? 'Subtract the numbers instead of adding them.' : 'You set the working out step by step. Next, check each substitution against the original function.';
   const respond = () => ({ ok: true, status: 200, json: async () => ({ output_text: JSON.stringify({ lines: items, note, mark_justification: [], fix_steps: [] }), usage: { input_tokens: 800, output_tokens: 120 } }), text: async () => '' });
   return provider.delayMs ? new Promise(r => setTimeout(() => r(respond()), provider.delayMs)) : Promise.resolve(respond());
 };
@@ -135,13 +139,42 @@ try {
   }
   c.ok(readyPages >= 3, `feedback was produced for at least three pages (${readyPages})`);
 
+  // Issued-question reproduction: an exact derivative is close enough for
+  // the legacy engine's numerical matcher, but the styled line remains open.
+  // The hostile provider may not upgrade it or insert unsafe advice.
+  {
+    provider.mode = 'hostile';
+    for (const [label, page, target, expected] of [
+      ['styled near derivative', ['h(t)=-3t^2+36t+39','Step 2: h\'(t)=-6t+36.00000000001','t=6','h(6)=147'], 1, 'note'],
+      ['styled exact derivative', ['h(t)=-3t^2+36t+39','Step 2: h\'(t)=-6t+36','t=6','h(6)=147'], 1, 'ok'],
+    ]) {
+      const r = await issue(a.jar, { generator: 'y12-appdiff', difficulty: 3, seed: 1 });
+      c.eq(r.status, 201, label + ': actual question issued');
+      const qid = r.data.question.id;
+      const calls0 = provider.calls;
+      const reply = await submit(a.jar, qid, 'ailine-hostile-' + (++tag), '147', page.join('\n'));
+      c.ok(reply.data.resolved && reply.data.correct, label + ': correct answer resolved');
+      c.eq(provider.calls, calls0, label + ': no provider before grading');
+      c.ok(reply.data.aiFeedbackPending, label + ': feedback enabled');
+      if (expected === 'note') c.eq(reply.data.stepReport.lines[target].status, 'note', label + ': target actually open');
+      const f = await feedback(a.jar, qid);
+      c.eq(f.data.status, 'ready', label + ': hostile fake provider handled');
+      const line = f.data.stepReport.lines[target];
+      c.eq(line.status, expected, label + ': exact outcome');
+      c.ok(line.ai?.verdict !== 'checked', label + ': no advisory positive promotion');
+      c.ok(!/subtract the numbers instead|addition requires multiplying/i.test(JSON.stringify(f.data.stepReport)), label + ': unsafe prose omitted');
+      c.ok(reply.data.stepReport.lines.every((l,i)=>!['ok','break'].includes(l.status)||JSON.stringify({...f.data.stepReport.lines[i],aiComment:undefined})===JSON.stringify(l)), label + ': preexisting verdicts unchanged');
+    }
+    provider.mode = 'mixed';
+  }
+
   // A previously cached result from the unsafe verifier is not replayed or re-billed.
   {
     const row = await h.db.get("SELECT key,response_json FROM idempotency_keys WHERE account_id=? AND scope='practice-ai-feedback' AND response_json LIKE '%ready%' LIMIT 1", [a.account.id]);
     c.ok(!!row, 'a ready feedback receipt exists for the stale-version regression');
-    if (row) {
+    if (row) for (const version of ['ai-line-check-v2','ai-line-check-v3']) {
       const old = JSON.parse(row.response_json);
-      old.version = 'ai-line-check-v2';
+      old.version = version;
       await h.db.run("UPDATE idempotency_keys SET response_json=? WHERE account_id=? AND scope='practice-ai-feedback' AND key=?", [JSON.stringify(old), a.account.id, row.key]);
       const calls0 = provider.calls;
       const reply = await feedback(a.jar, row.key);
