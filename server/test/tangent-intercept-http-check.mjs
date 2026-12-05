@@ -57,6 +57,22 @@ for (const answer of [chosen.answer,chosen.given]) {
   c.eq(report(r).lines.at(-1).status,'break','auditor exact styled false line');
   c.eq(report(r).firstBreak,styled.length-1,'auditor styled first break');
 }
+// MA02-014: a later contradiction must not hide a previously proved earlier
+// error. Exercise both recovered and wrong final boxes, and ordinary arithmetic.
+const multiError=[
+  [['dy/dx=2x-4','x-2=-1','x=2'],0],
+  [['y(2)=3','x-2=-1','x=2'],0],
+  [['x-2=-1','x=4','x-2=-1','x=2'],1],
+  [['2x=4','x=3','x-2=-1','x=2'],1],
+  [['2+2=5','x-2=-1','x=2'],0],
+];
+for (const [lines,first] of multiError) for (const answer of [chosen.answer,chosen.given]) {
+  const r=mark(chosen.q,lines,answer);
+  c.eq(report(r).firstBreak,first,'earliest independently proved error '+lines.join(' | ')+' answer '+answer);
+  c.eq(report(r).lines[first].status,'break','earlier error remains crossed');
+  c.eq(r.result.correct,answer===chosen.answer,'final-answer correctness unchanged');
+  c.eq(practiceMarksEarned(chosen.q,r.result,r.evidence,marksPossibleFor(chosen.q)),answer===chosen.answer?marksPossibleFor(chosen.q):0,'final-only mark authority unchanged');
+}
 const styledTrue=styled.slice(0,-1).concat('x=1');
 c.eq(report(mark(chosen.q,styledTrue,chosen.answer)).lines.at(-1).status,'ok','styled correct control');
 const facts=questionFacts(chosen.q);
@@ -105,6 +121,20 @@ try {
       if(mode!=='true')c.eq(r.data.stepReport?.firstBreak,lines.length-1,'first-break localisation '+t.seed+' '+mode);
       console.log('ISSUED',t.q.contentId,q.id,mode,r.data.stepReport?.lines?.at(-1)?.status);
     }
+  }
+  for (const [lines,first] of multiError) for (const answer of [chosen.answer,chosen.given]) {
+    const issued=await h.request('/v1/practice/issue',{method:'POST',jar:a.jar,body:{generator:'y12-appdiff',difficulty:3,seed:26,curriculum:'nsw'}});
+    c.eq(issued.status,201,'multi-error actual issue');
+    const q=issued.data.question;
+    c.eq(q.prompt,chosen.q.prompt,'same audited tangent prompt');
+    const send=async()=>{const id='tangent-intercept-test-'+(++count);return h.request('/v1/practice/'+q.id+'/submit',{method:'POST',jar:a.jar,headers:{'Idempotency-Key':id},body:{submissionId:id,answer,mode:'typed',steps:lines.join('\n')}});};
+    let r=await send();if(!r.data.resolved)r=await send();
+    c.eq(r.status,200,'multi-error submission');
+    c.eq(r.data.resolved,true,'multi-error resolved');
+    c.eq(r.data.correct,answer===chosen.answer,'multi-error correct answer authority');
+    c.eq(r.data.marksEarned,answer===chosen.answer?r.data.marksPossible:0,'multi-error final-only mark authority');
+    c.eq(r.data.stepReport.firstBreak,first,'multi-error earliest witness');
+    c.eq(r.data.stepReport.lines[first].status,'break','multi-error earliest cross');
   }
 }finally{await h.close();rmSync(scratch,{recursive:true,force:true});}
 console.log('TANGENT INTERCEPT: PASS — '+c.count()+'/'+c.count()+' checks; '+eligible+' eligible issued-generator seeds, real HTTP, no provider');

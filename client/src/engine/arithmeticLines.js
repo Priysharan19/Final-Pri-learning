@@ -2156,15 +2156,17 @@ function stepCheckArithmeticWithinBudget(workingText, prep = null, tickOnly = fa
   {
     let broke = null;
     try { broke = pageDefinitions(raw, out, firstBreak, prep, degreePrimed, tickOnly); } catch { broke = null; }
-    // The given x at a tangent point can be restated while finding the
-    // gradient. At the end of a solved intercept equation it is a different
-    // claim. Do not let the given-fact tick override that exact contradiction.
-    if (!broke && !tickOnly && REWRITE_OK && firstBreak === -1 && prep?.tangentIntercept) {
-      const hit = tangentInterceptContradiction(prep.tangentIntercept, original);
-      if (hit) broke = { index: hit.index, rule: 'equation-rewrite', message: 'The equation above gives ' + assignSpan('x',hit.expected) + ', not ' + assignSpan('x',hit.got) + '. The tangent point is not the x-intercept.' };
-    }
+    // Preserve the existing witness pipeline and its precedence. The new
+    // tangent witness competes by line index, never by recognizer order.
     if (!broke && !tickOnly && REWRITE_OK && firstBreak === -1) { try { broke = equationRewrite(raw, out); } catch { broke = null; } }
     if (!broke && !tickOnly && PAGE_WITNESS && firstBreak === -1) { try { broke = PAGE_WITNESS(raw, i => out[i].status !== 'note' || out[i].unreadable === true || out[i].note === 'Follows from the earlier slip.'); } catch { broke = null; } }
+    // The given x at a tangent point can be restated while finding the
+    // gradient. At the end of a solved intercept equation it is a different
+    // claim. Only replace an existing witness when strictly earlier.
+    if (!tickOnly && REWRITE_OK && firstBreak === -1 && prep?.tangentIntercept) {
+      const hit = tangentInterceptContradiction(prep.tangentIntercept, original);
+      if (hit && (!broke || hit.index < broke.index)) broke = { index: hit.index, rule: 'equation-rewrite', message: 'The equation above gives ' + assignSpan('x',hit.expected) + ', not ' + assignSpan('x',hit.got) + '. The tangent point is not the x-intercept.' };
+    }
     if (broke) {
       const message = broke.message;
       diagnosis = broke.rule === 'equation-rewrite'
