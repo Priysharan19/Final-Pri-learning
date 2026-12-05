@@ -34,6 +34,27 @@ const cases=[
  ['stale substitution','y12-integration',1,8,'3(5x-4)^5',['u=5x-4','du=5dx','Now u=3x-4','∫ 15u^4 du = 3u^5+C'],3,'note'],
  ['function rebind','y12-integration',1,8,'3(5x-4)^5',['u=5x-4','du=5dx','u(x)=3x-4','∫ 15u^4 du = 3u^5+C'],3,'note'],
  ['stale differential','y12-integration',1,8,'3(5x-4)^5',['u=5x-4','du=5dx','Now du=3dx','∫ 15u^4 du = 3u^5+C'],3,'note'],
+ // MA02-019: omission of C is an explicit prompt permission, not
+ // permission to round the derivative or change an equality's constant.
+ ['near integral without C','y12-integration',1,7,'6x^2',['∫ 12x dx = 6.00000000001x^2'],0,'break'],
+ ['correct integral without C','y12-integration',1,7,'6x^2',['∫ 12x dx = 6x^2'],0,'ok'],
+ ['near integral continuation without C','y12-integration',1,7,'6x^2',['∫ 12x dx','= 6.00000000001x^2'],1,'break'],
+ ['correct shifted primitive','y12-integration',1,7,'6x^2',['∫ 12x dx = 6x^2+7+C'],0,'ok'],
+ ['same C changes','y12-integration',1,7,'6x^2',['∫ 12x dx = 6x^2+C = 6x^2+7+C'],0,'break'],
+ ['same C across lines changes','y12-integration',1,7,'6x^2',['∫ 12x dx = 6x^2+C','= 6x^2+7+C'],1,'break'],
+ ['same C exact chain','y12-integration',1,7,'6x^2',['∫ 12x dx = 3x^2+3x^2+C = 6x^2+C'],0,'ok'],
+ ['different constant chain','y12-integration',1,7,'6x^2',['∫ 12x dx = 6x^2+C = 6x^2+K'],0,'note'],
+ ['same bare primitive chain changes','y12-integration',1,7,'6x^2',['∫ 12x dx = 6x^2 = 6x^2+7'],0,'break'],
+ ['mixed integral and primitive chain','y12-integration',1,7,'6x^2',['∫ 12x dx = 6x^2+C = ∫ 12x dx = 6x^2+7+C'],0,'note'],
+ ['same bare primitive exact chain','y12-integration',1,7,'6x^2',['∫ 12x dx = 3x^2+3x^2 = 6x^2'],0,'ok'],
+ // MA02-020: all lexical invalidations are detected, including the
+ // OCR/TeX alternatives. The proof does not need to interpret the write.
+ ...['u:=3x-4','u ← 3x-4','u≔3x-4','u≜3x-4','u is 3x-4','u defined as 3x-4','u \\gets 3x-4','u\\left(x\\right)=3x-4','du:=3dx','du ← 3dx','du/dx:=3','Case b','Alternatively'].map(rebind=>
+   ['stale scope '+rebind,'y12-integration',1,8,'3(5x-4)^5',['u=5x-4','du=5dx',rebind,'∫ 15u^4 du = 3u^5+C'],3,'note']),
+ ['equivalent substitution repeat','y12-integration',1,8,'3(5x-4)^5',['u=5x-4','du=5dx','u=5x-4','∫ 15u^4 du = 3u^5+C'],3,'ok'],
+ ['valid derivative ratio','y12-integration',1,8,'3(5x-4)^5',['u=5x-4','du/dx=5','∫ 15u^4 du = 3u^5+C'],2,'ok'],
+ ['near substituted primitive','y12-integration',1,8,'3(5x-4)^5',['u=5x-4','du=5dx','∫ 15u^4 du = 3.00000000001u^5+C'],2,'break'],
+ ['same C substituted chain','y12-integration',1,8,'3(5x-4)^5',['u=5x-4','du=5dx','∫ 15u^4 du = 3u^5+C = 3u^5+1+C'],2,'break'],
  ['near derivative','y12-appdiff',3,1,'147',["h(t)=-3t^2+36t+39","h'(t)=-6t+36.00000000001","t=6","h(6)=147"],1,'break'],
  ['decimal lexeme','y12-appdiff',3,1,'147',["h(t)=-3t^2+36t+39","h'(t)=-6t+36.00000000000000000001","t=6","h(6)=147"],1,'break'],
  ['correct derivative','y12-appdiff',3,1,'147',["h(t)=-3t^2+36t+39","h'(t)=36-6t","t=6","h(6)=147"],1,'ok'],
@@ -51,6 +72,10 @@ const cases=[
  ["correct complete square", "y11-quadfunc", 2, 8, "-32", ["p=8/2=4", "x^2+8x-16=(x+4)^2-16-16", "q=-32"], 1, "ok"],
  ["axis substitution", "y11-quadfunc", 2, 9, "-9", ["x=-((b)/(2a))", "x=(90/(2(5)))", "h=-9"], 1, "break"],
  ["correct axis substitution", "y11-quadfunc", 2, 9, "-9", ["x=-((b)/(2a))", "x=-(90/(2(5)))", "h=-9"], 1, "ok"],
+ // The old margin-number heuristic ignored a genuine operand in this
+ // issued logarithm question. This is a typed equality, not a margin.
+ ['logarithm explicit false equality','y11-explog-more',1,6,'2/3',['8 = 2^(3)','4 = 2^(3)','t = log_8 4','(2^(3))^t = 2^(2)','3t=2','t=(2/3)'],1,'break'],
+ ['logarithm explicit correct equality','y11-explog-more',1,6,'2/3',['8 = 2^(3)','4 = 2^(2)','t = log_8 4','(2^(3))^t = 2^(2)','3t=2','t=(2/3)'],1,'ok'],
  ['earlier contradiction','y12-appdiff',3,1,'147',['2+2=5',"h'(t)=-6t+36.00000000001","t=6","h(6)=147"],0,'break'],
 ];
 const report=r=>r.evidence.shownReport||r.evidence.stepReport;

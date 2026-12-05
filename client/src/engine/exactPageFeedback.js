@@ -6,11 +6,11 @@ import { questionFacts } from './questionFacts.js';
 import { texToPlain } from './texToPlain.js';
 import { variablesOf } from './expr.js';
 import { fraction, sameFraction } from './exact.js';
+import { scopedAssignmentText, scopeBoundary, writesName, writesDifferential } from './proofScope.js';
 import { exactAst, rationalText, polynomialText, polyAtExact, polyDerivative, polyEqual, polyCompose, polyMul, polyScale, ratText, ratAdd, ratNeg, ratDiv, ratMul, boundedProof } from './exactPolynomial.js';
 
 const norm=s=>String(s??'').replace(/[−–—]/g,'-').replace(/[×·⋅]/g,'*').replace(/÷/g,'/').replace(/[′’]/g,"'").replace(/²/g,'^2').replace(/³/g,'^3').replace(/^\s*(?:step\s+\d+\s*[:.)]\s*|(?:hence|so|therefore|then)\s+)/i,'').replace(/\s*\.\s*$/,'').trim();
 const parts=s=>norm(s).split('=').map(x=>x.trim());
-const partCue=/^\s*(?:\([a-h]\)|(?:part|question)\s+[a-h0-9])/i;
 const approximate=/\b(?:round(?:ed|ing)?|approximate(?:ly)?|estimate|decimal places?|significant figures?|nearest)\b/i;
 const isLiteral=s=>/^[-+]?\d+(?:\.\d+)?$/.test(s);
 const fail=(message,corrected)=>({kind:'false',message,...(corrected?{corrected}:{})});
@@ -41,7 +41,7 @@ function directIntegralPrompt(prompt){
   const a=/^\\int\s*(?![_^])(.+?)\s*(?:\\[,;!]\s*)?d\s*([a-z])$/.exec(raw);
   if(!a||/\\int|\\sum|\\begin/.test(a[1])||a[2]==='e')return null;
   const p=texToPlain(a[1]);if(!p)return null;
-  const target=polynomialText(p,a[2]);return target?{target,v:a[2]}:null;
+  const target=polynomialText(p,a[2]);return target?{target,v:a[2],omitC:/You may omit the/i.test(prompt)}:null;
 }
 function integralSide(s){
   const m=/^(?:(-?(?:\d+(?:\.\d+)?|\(\s*-?\d+\s*\/\s*\d+\s*\)))\s*\*?\s*)?∫\s*(?![_^])(.+?)\s*d([a-z])$/.exec(s);
@@ -52,36 +52,43 @@ function integralSide(s){
 }
 function substitutionOf(above,u,v){
   let found=null,rate=null;
-  const binding=new RegExp('(?<![A-Za-z])'+u+'\\s*(?:\\(\\s*[a-z]\\s*\\))?\\s*=');
-  const differential=new RegExp('(?<![A-Za-z])d'+u+'\\s*(?:\\/\\s*d[a-z])?\\s*=');
   for(const text of above){
     // Do not use a stale definition after a rebind in prose, function
     // notation, a compound line, or another question part. A repeated
     // identical explicit definition/differential is harmless.
-    if(partCue.test(text))return null;
-    const line=norm(text).replace(/^(?:(?:now|then|let|set|put|take|choose|use)\s+)+/i,'');
+    if(scopeBoundary(text))return null;
+    const line=scopedAssignmentText(norm(text));
     const m=new RegExp('^'+u+'\\s*=\\s*([^=]+)$').exec(line);
     if(m){
       const p=polynomialText(m[1],v);
       if(!p||found&&!polyEqual(p,found))return null;
       found=p;
-    }else if(binding.test(line))return null;
+    }else if(writesName(line,u))return null;
     const r=new RegExp('^d'+u+'\\s*\\/\\s*d'+v+'\\s*=\\s*([^=]+)$').exec(line)||new RegExp('^d'+u+'\\s*=\\s*(.+?)\\s*d'+v+'$').exec(line);
     if(r){
       if(!found)return null;
       const p=polynomialText(r[1],v);
       if(!p||!polyEqual(p,polyDerivative(found))||rate&&!polyEqual(p,rate))return null;
       rate=p;
-    }else if(differential.test(line))return null;
+    }else if(writesDifferential(line,u))return null;
   }
   return found&&rate?{found,rate}:null;
+}
+// Parse a primitive as its exact polynomial and its single written
+// integration constant. Never silently erase the constant from an
+// equality chain. A single shifted polynomial is still a valid primitive.
+function primitiveSide(side,v){
+  const parsed=/^(.+?)\s*([+-])\s*([CcKk])$/.exec(side);
+  const m=parsed&&parsed[3]!==v?parsed:null;
+  const p=polynomialText(m?m[1]:side,v);
+  return p?{p,constant:m?m[3]:null,sign:m?m[2]:null}:null;
 }
 function integralConnection(goal,text,above){
   const sides=parts(text);
   if(!sides.some(s=>/∫/.test(s)))return null;
-  // Only explicit whole indefinite integral claims in a single polynomial
-  // problem. A split term or an auxiliary example can be useful work, but
-  // is not yet a proved transition to the goal. Hold rather than cross.
+  // A locally true auxiliary integral is not yet a proved transition
+  // towards the assigned integral. Do not cross a valid alternate method.
+  let start=null;
   for(const s of sides.filter(s=>/∫/.test(s))){
     const i=integralSide(s);
     if(!i)return null;
@@ -93,17 +100,32 @@ function integralConnection(goal,text,above){
       p=c&&polyMul(c,sub.rate);
     }
     if(!p||!polyEqual(p,goal.target))return hold('This is not the whole integrand of the question. Show how this integral follows from it, or identify the term you are integrating.');
+    start=i;
   }
-  const start=integralSide(sides[0]);
-  if(start&&start.v===goal.v&&sides.length>1&&sides.slice(1).every(s=>!s.includes('∫'))){
-    for(const side of sides.slice(1)){
-      const m=/^(.+)\s*[-+]\s*[CcKk]$/.exec(side);
-      if(!m)return null;
-      const p=polynomialText(m[1],goal.v);
-      if(!p)return null;
-      if(!polyEqual(polyDerivative(p),goal.target))return fail('Differentiating this expression does not give the integrand in the question. Recheck the power and coefficient exactly.');
+  // The last contiguous integral is the local integration variable.
+  // Each primitive must differentiate back EXACTLY, even without +C.
+  // Adjacent primitive equalities must also agree as expressions.
+  const at=sides.findLastIndex(s=>s.includes('∫'));
+  if(!start||at<0)return null;
+  // A primitive sandwiched between two integrals would otherwise bypass
+  // the last-integral check. Its equality to the next integral is not a
+  // certificate. Hold the mixed chain rather than claim an identity.
+  if(sides.slice(0,at+1).some(s=>!s.includes('∫')))return hold('This chain mixes integral and antiderivative expressions. Show the intermediate equalities separately.');
+  if(at===sides.length-1)return null;
+  let prev=null;
+  for(const side of sides.slice(at+1)){
+    const current=primitiveSide(side,start.v);
+    if(!current)return hold('This antiderivative cannot be verified exactly from the written expression.');
+    if(!polyEqual(polyDerivative(current.p),start.p))return fail('Differentiating this expression does not give the integrand on this line. Recheck the power and coefficient exactly.');
+    if(prev){
+      if(prev.constant!==current.constant||prev.sign!==current.sign)return hold('These equalities use different integration constants. State the relationship between the constants before treating the expressions as equal.');
+      if(!polyEqual(prev.p,current.p))return fail('These two antiderivatives differ as written. The same integration constant cannot absorb a nonzero difference in an equality chain.');
     }
+    prev=current;
   }
+  // Missing C in a task that requires it is an incomplete family rather
+  // than a false derivative. This guard changes display only.
+  if(!goal.omitC&&!prev.constant)return hold('This differentiates back, but the arbitrary integration constant is not written.');
   return null;
 }
 function functionDefs(q){
@@ -120,10 +142,10 @@ function functionDefs(q){
 }
 function stillGiven(d,name,above){
   for(const text of above){
-    if(partCue.test(text))return false;
-    const s=norm(text).replace(/^let\s+/i,'');
+    if(scopeBoundary(text))return false;
+    const s=scopedAssignmentText(norm(text));
     const m=new RegExp('^'+name+'\\s*(?:\\(\\s*'+d.v+'\\s*\\))?\\s*=\\s*(.*)$').exec(s);
-    if(!m&&new RegExp('(?<![A-Za-z])'+name+'\\s*(?:\\(\\s*[a-z]\\s*\\))?\\s*=').test(s))return false;
+    if(!m&&writesName(s,name))return false;
     if(m){
       const p=polynomialText(m[1],d.v);
       if(!p||!polyEqual(p,d.p))return false;
@@ -175,7 +197,7 @@ function derivativeWitness(defs,text,above,prompt){
   return fail('The derivative written here does not equal the derivative of the function given in the question. The exact derivative is '+corrected+'.',corrected);
 }
 function goalTransform(prompt,defs,text,above){
-  if(approximate.test(prompt)||above.some(t=>partCue.test(t)))return null;
+  if(approximate.test(prompt)||above.some(t=>scopeBoundary(t)))return null;
   const sides=parts(text);
   if(sides.length!==2||sides.some(s=>!s))return null;
   const complete=/^\s*Write\s+\$([^$]+)\$\s+in the form\s+\$([^$]+)\$\.\s+Find the value of\s+\$[pq]\$\.\s*$/i.exec(prompt);
@@ -205,7 +227,7 @@ function equalityWitness(defs,text,above,prompt){
     sides=[closed.at(-1),...sides.slice(1)];
   }
   if(sides.length<2||sides.some(s=>!s)||/[<>≤≥≈≠:%°;,\[\]|]/.test(norm(text))||/⇒|→|=>|->/.test(text)||approximate.test(text))return null;
-  if(above.some(t=>partCue.test(t)))return null;
+  if(above.some(t=>scopeBoundary(t)))return null;
   // A first label does not certify the calculation after it. A function
   // evaluated at an exact point is grounded in the prompt's definition;
   // its written point is part of the assertion, not the answer key.
@@ -264,7 +286,7 @@ function checkPage(q,report,originals,prompt){
   const limit=report.lines.findIndex(l=>l?.status==='break');
   const out=report.lines.slice();let changed=false;
   for(let i=0;i<out.length&&(limit<0||i<limit);i++){
-    const l=out[i];if(!l||l.unreadable||l.unread||l.ambiguous||l.read==='conventional'||l.candidate||l.slipFollow||l.context||l.note==='Follows from the earlier slip.'||partCue.test(l.text))continue;
+    const l=out[i];if(!l||l.unreadable||l.unread||l.ambiguous||l.read==='conventional'||l.candidate||l.slipFollow||l.context||l.note==='Follows from the earlier slip.'||scopeBoundary(l.text))continue;
     const raw=originals[i];
     const hit=boundedProof(()=> {
       if(goal){
@@ -275,9 +297,12 @@ function checkPage(q,report,originals,prompt){
           // note, so do not require the preceding line to carry our hold.
           // Check the explicit continuation against the original goal.
           if(out[i-1]?.fact?.proof==='exact-display-hold')return hold('This continuation is not verified against the original integral.');
-          const previous=parts(originals[i-1]);
-          if(previous.length===1&&integralSide(previous[0])){
-            return integralConnection(goal,previous[0]+raw,originals.slice(0,i-1));
+          let anchor=i-1;
+          while(anchor>0&&/^\s*=/.test(originals[anchor]))anchor--;
+          const previous=parts(originals[anchor]);
+          if(previous.some(s=>integralSide(s))){
+            const chain=originals.slice(anchor,i+1).map(norm).join(' ');
+            return integralConnection(goal,chain,originals.slice(0,anchor));
           }
         }
       }
