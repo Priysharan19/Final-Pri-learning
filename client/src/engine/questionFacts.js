@@ -106,5 +106,10 @@ export function questionFacts(q) {
     area = { name: defs[0].name };
   }
   if (!defs.length || new Set(found.map(d => d.name)).size !== found.length) return null;
-  return { defs, area };
+  // Exact whole-prompt contract for the issued quadratic tangent x-intercept
+  // form. The given point is not the requested intercept. Only these two
+  // public math spans are forwarded, never a key or solution.
+  const t = /^The tangent to \$y\s*=\s*([^$]+)\$ at the point where \$x\s*=\s*(-?\d+)\$ crosses the \$x\$-axis at \$A\$\. Find the \$x\$-coordinate of \$A\$\.$/.exec(prompt);
+  const curve = t ? texToPlain(t[1]) : null;
+  return { defs, area, ...(curve ? { tangentIntercept: { curve, point: t[2] } } : {}) };
 }
