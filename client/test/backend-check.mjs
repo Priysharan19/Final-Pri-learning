@@ -1018,6 +1018,9 @@ async function run() {
     ok('the right answer earns XP', right.xp > 0, `xp ${right.xp}`);
     eq('the profile XP total moves by that much', (await GET('/me')).user.xp, xpBefore + right.xp);
     ok('mastery comes back as a percentage', right.mastery >= 0 && right.mastery <= 100, `mastery ${right.mastery}`);
+    // The AI feedback follow-up: offline or signed out the device has no server copy of the question, so it says there is none and the engine's page stands.
+    eq('the AI feedback follow-up has nothing to add on this device', (await POST(`/practice/${hit.question.id}/feedback`, {})).status, 'none');
+    eq('the AI feedback follow-up for an unknown question has nothing either', (await POST('/practice/not-a-question/feedback', {})).status, 'none');
     ok('a predicted mark comes back', typeof right.predicted?.mark === 'number', show(right.predicted));
     ok('the rating moved', typeof right.ratingDelta === 'number' && right.ratingDelta !== 0, `ratingDelta ${right.ratingDelta}`);
     const ratingRow = await idb.get('ratings', `${ada.id}:${topicId}`);

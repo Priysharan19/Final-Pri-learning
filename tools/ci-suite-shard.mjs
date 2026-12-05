@@ -257,6 +257,8 @@ const WEIGHTS = {
   'test:ink:strip-blind': 1,
   'test:writing-hand': 1,
   'test:working:evidence': 1,
+  // measured locally (1 Dec 2026): the AI line check suites, incl. the 2,423-page adversarial suite (about 25 s with start-up)
+  'test:ai:line:check': 40,
   // new in the student-style PR (1 Dec 2026), estimated on this scale from local runs (35 s and 50 s) at the ratio the neighbouring marking suites show:
   'test:student:style': 110,
   'test:restated:mutation': 130

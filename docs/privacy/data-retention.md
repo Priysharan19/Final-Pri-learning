@@ -227,6 +227,25 @@ requires one), `settings.accountsValue`, `settings.cloudOffFor`, `settings.handw
 
 ---
 
+## 4a. AI feedback on a marked answer (the AI line check; off unless the server switch is on, Australian edition only)
+
+Owner decisions 26 and 27 November and 1 December 2026 (ADR-0001 amendment 2026-12-01). When it is on, after a practice or task answer is submitted and marked, the app asks
+`POST /v1/practice/:id/feedback` and the server sends the AI provider (OpenAI, the same provider and key as handwriting reading):
+
+- **What leaves the server:** the question's text; the lines of the student's working (typed, or the text the reader read; never an image or a photo); the engine's verdict on
+  each line (ticked, crossed, open) and its short reason; the question's worked solution and its answer (as a reference for checking); the engine's mark-allocation rows
+  and totals. **Never:** a name, an email, an account, device or session identifier, a timestamp, an image, the student's history.
+- **How:** `store: false` (not zero retention: the provider's own API terms apply, section 4), a strict JSON-schema answer, a timeout, the deployment's paid-call ceiling plus a
+  per-account and a deployment daily limit for this feature (no default: unset means the feature does not run). No student content is written to logs or metrics
+  (counts and latencies only).
+- **When never:** Rush, Match, the placement check or review (sealed contexts); a question not yet marked; the India edition; with the switch off. Those requests are 404.
+- **What is stored:** the guarded result (the AI's short comments, the page note, the mark sentences, the verified fix steps), with the attempt, in `idempotency_keys` under the
+  scope `practice-ai-feedback`, owned by the account (`account_id ... ON DELETE CASCADE`). It is therefore **deleted with the account** (deletion is the cascade of section 2),
+  **listed and its body exported** by `GET /v1/account/export` (`receipts`; `EXPORT_BODY_SCOPES` in `accounts.js`), and removed by housekeeping when it expires (the same age as
+  the attempt's own reply). A failed attempt stores `{ "status": "none" }` for ten minutes so a failing provider is not re-asked on every page open.
+- **Tests:** `server/test/ai-line-check-http-check.mjs` (stored with the attempt, in the export, gone after `deleteAccountRows`, owner only, 404 when sealed or off).
+- **Marks:** never set or read by it. The reply to the submit is the engine's, identical with the feature on and off, and carries one flag.
+
 ## 5. Under-18 accounts
 
 **Unconfirmed or withdrawn child accounts are erased (decision D18, provisional; counsel sets the
