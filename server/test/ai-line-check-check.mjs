@@ -857,6 +857,55 @@ clearCache();
   const advisory=verify('Explain your reasoning.',['The student writes a prose explanation.'],0,'correct').l;
   ok(!advisory.ai||advisory.ai.comment.includes('engine has not verified'),'advisory prose uses fixed non-proof text');
 }
+
+// Round 06: MA02-015/016 active-scope, goal and angle contracts. A hostile
+// provider may neither certify nor give an advisory positive tick to a held
+// line. True controls must be proved, not merely allowed to abstain.
+{
+  const check=(prompt,above,line,want)=>{
+    const lines=[...above,line],i=lines.length-1;
+    const report={lines:lines.map(text=>({text,status:'note',state:'unverified'}))};
+    const parsed=new Map([[i,{verdict:'correct',comment:'This is definitely correct.',claim:{kind:'equation',quantity:'none',subject:'',label:'',at:'',parts:[line]}}]]);
+    const v=engineCheckLine(line,{prompt,above});
+    const items=decide({question:{prompt},lines,report,parsed,open:[i],reference:'',answer:{correct:true}});
+    const out=applyAiLineCheck({report,result:{lines:items,version:'ai-line-check-v5',counts:{}},working:lines.join('\n')}).lines[i];
+    ok(want==='proof'?!!v.proved&&out.status==='ok':want==='refuted'?!!v.refuted&&out.status!=='ok'&&out.ai?.verdict!=='checked':!v.proved&&out.status!=='ok'&&out.ai?.verdict!=='checked','Round06 '+want+': '+prompt+' | '+above.join(' / ')+' | '+line);
+  };
+  const I='Integrate 2(2x+1)^2 dx.', base=['u=2x+1','du=2dx'], integral='∫ u^2 du=(u^3)/3+C';
+  for(const extra of ['Now u=3x+1','u(x)=3x+1','Now du=3dx','We set u=3x+1','u≈3x+1','u=3x+1, v=5','Part b','u=3x+1=u','du/dt=3','u=3x+1; du=3dx','u\\left(x\\right)=3x+1','u \\approx 3x+1'])check(I,[...base,extra],integral,'hold');
+  check(I,base,integral,'proof');
+  check(I,['Let u=2x+1','Let du=2dx'],integral,'proof');
+  check(I,['u=2x+1','du/dx=2'],integral,'proof');
+  const P='Given x=2, evaluate x+1.';
+  for(const extra of ['Now x=3','x(t)=3','x=1+2','We get x=3','Now x=3, y=2','x≈3','Case b','Now x=2 and x=3'])check(P,['x=2',extra],'x+1=3','hold');
+  check(P,['x=2'],'x+1=3','proof');
+  const D='Differentiate f(x)=x^2.';
+  for(const extra of ['f(x)=x^3','Now f(x)=x^3','We get f(x)=x^3','f(t)=t^3','f=3','Part b'])check(D,['f(x)=x^2',extra],"f'(x)=3x^2",'hold');
+  check(D,['f(x)=x^2'],"f'(x)=2x",'proof');
+  check('Find the derivative of $f(x)=x^2$.',['f(x)=x^2'],"f'(x)=2x",'proof');
+  check('Evaluate sin(π/6) in degrees.',['sin(π/6)'],'=1/2','hold');
+  check('Evaluate sin(30) in degrees.',['sin(30)'],'=1/2','proof');
+  check('Evaluate sin(π/6) in radians.',['sin(π/6)'],'=1/2','proof');
+  check('Evaluate sin(30) in radians.',[],'sin(30)=1/2','refuted');
+  check('Evaluate sin(30).',[],'sin(30)=1/2','hold');
+  check('Evaluate sin 60°.',[],'sin 60°=√3/2','proof');
+  check('Evaluate sin 60°.',[],'cos(0)=1','hold');
+  check('Evaluate sin(π/6) in radians.',['Use degrees'],'sin(π/6)=1/2','hold');
+  check('Evaluate sin(30) in degrees.',[],'sin(30/2)=1/2','hold');
+  check('Evaluate sin(30) in degrees.',[],'sin(30)+sin(30)=1','hold');
+  check('Evaluate 2sin(π/6) in degrees.',[],'2sin(π/6)=1','hold');
+  check('Evaluate sin(30) in degrees.',['sin(π/6)'],'=1/2','hold');
+  check('Evaluate sin(30) in degrees.',['Gradient = sin(π/6)'],'Gradient = 1/2','hold');
+  check('Solve 2x+3=7.',['2x+3=9'],'2x=6','hold');
+  check('Solve 2x+3=7.',['2x+3=7'],'2x=4','proof');
+  check('Solve 2x+3>7.',['2x+3>9'],'2x>6','hold');
+  check('Solve 2x+3>7.',['2x+3>7'],'2x>4','proof');
+  check('Evaluate 2+2.',[],'3+3=6','hold');
+  check('Evaluate 2+2.',[],'2+2=4','proof');
+  check('Evaluate 2+3+4.',[],'2+3=5','proof');
+  check('Evaluate 2+2.',[],'2+2=5','refuted');
+  check('Evaluate 2+3.', ['2+3=5'],'5=5','proof');
+}
 // ── the request ──────────────────────────────────────────────────────────────
 {
   const body = buildRequest({ prompt: PROMPT, lines: PAGE, engine: engineVerdicts(rep0, PAGE.length), check: open0, reference: 'Answer: -18', model: 'm', reasoningEffort: 'low' });

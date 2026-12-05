@@ -30,7 +30,7 @@
 import './support/hermetic.mjs';
 import {
   MIN_WEEK_ATTEMPTS, attemptFromEvent, buildWeeklyReport, istWeekStart, lastCompleteWeek,
-  parentReportEmailMessage, parentReportEnabled, parentReportLines, runParentReportJob, startParentReportWorker
+  parentReportEmailMessage, parentReportEnabled, parentReportLines, runParentReportJob, startParentReportWorker, parentReportActionUrl, parentReportOneClickUrl
 } from '../platform/parentReport.js';
 import { createPlatformRouter } from '../platform/router.js';
 import { createPlatformDb } from '../platform/db.js';
@@ -39,6 +39,7 @@ import { CONSENT_NOTICE_VERSION } from '../platform/guardianConsent.js';
 import { checks, registerAccount, startApp, verifyEmail } from './support/app-harness.mjs';
 import { requestedEngine } from './support/engine.mjs';
 import { asStore } from '../platform/store.js';
+import { sha256 } from '../platform/security.js';
 
 const c = checks();
 const MIN = 60 * 1000;
@@ -147,6 +148,57 @@ const transport = async (message) => {
 };
 const ORIGIN = 'https://pri.example.test';
 
+// A random 32-byte base64url credential can contain a forbidden substring
+// without carrying any learner data. Validate the precise two unsubscribe
+// destinations against the actual stored credential hash first; exempt
+// ONLY that exact credential occurrence, never arbitrary links/parameters.
+// The rest of the subject, text, HTML and header surfaces remain checked.
+function weeklyPrivacy(mail, expectedHash, origin=ORIGIN) {
+  try {
+    const header=mail.headers?.['List-Unsubscribe'];
+    if(typeof header!=='string'||!/^<[^<>]+>$/.test(header))return false;
+    if(mail.headers['List-Unsubscribe-Post']!=='List-Unsubscribe=One-Click'||Object.keys(mail.headers).length!==2)return false;
+    const one=new URL(header.slice(1,-1));
+    const token=one.searchParams.get('token');
+    if(!token||!/^[A-Za-z0-9_-]{43}$/.test(token)||Buffer.from(token,'base64url').toString('base64url')!==token||sha256(token)!==expectedHash)return false;
+    const expectedOne=new URL('/v1/parent-report/unsubscribe/one-click',origin);
+    expectedOne.searchParams.set('token',token);
+    const page=new URL('/parent/report-email',origin);
+    page.hash=new URLSearchParams({action:'unsubscribe',token}).toString();
+    const expectedPage=page.toString();
+    if(header!=='<'+expectedOne.toString()+'>')return false;
+    const {subject,text,html}=mail.message??{};
+    if([subject,text,html].some(x=>typeof x!=='string'))return false;
+    const stop='Stop these reports: '+expectedPage;
+    const anchor='<p><a href="'+expectedPage.replaceAll('&','&amp;')+'">Stop these reports</a></p>';
+    if(!text.endsWith('\n'+stop)||!html.endsWith(anchor))return false;
+    // Remove only the exact expected terminal link in each representation.
+    // All unexpected links, hrefs, srcs, parameters and visible prose stay
+    // in the residual privacy check (no general URL/token redaction).
+    const body=text.slice(0,-stop.length);
+    const markup=html.slice(0,-anchor.length);
+    const other=subject+'\n'+body+'\n'+markup;
+    if(/https?:\/\/|mailto:|(?:href|src|action)\s*=|\/\/[A-Za-z0-9.-]+\//i.test(other))return false;
+    return !/Asha|Verma|kid@example|q-[0-5]|c-[0-5]/i.test(other);
+  }catch{return false;}
+}
+const collision='q-0c-0Asha'+'A'.repeat(33);
+const syntheticPrivacyMail={
+  message:parentReportEmailMessage(report,{unsubscribeUrl:parentReportActionUrl(ORIGIN,'unsubscribe',collision)}),
+  headers:{'List-Unsubscribe':'<'+parentReportOneClickUrl(ORIGIN,collision)+'>','List-Unsubscribe-Post':'List-Unsubscribe=One-Click'}
+};
+const syntheticHash=sha256(collision);
+c.ok(/q-0|c-0|Asha/.test(syntheticPrivacyMail.message.text+syntheticPrivacyMail.message.html),'synthetic opaque token reproduces the old substring failure');
+c.ok(weeklyPrivacy(syntheticPrivacyMail,syntheticHash),'only the exact expected opaque credential may contain the incidental substring');
+const mutate=(field,change)=>({...syntheticPrivacyMail,message:{...syntheticPrivacyMail.message,[field]:change(syntheticPrivacyMail.message[field])}});
+for(const [field,value] of [['subject','Asha'],['text','Verma'],['text','kid@example.test'],['html','q-0'],['html','c-5'],['html','<a href="https://other.example.test/?q=q-0">Extra</a>'],['html','<img src="https://other.example.test/pixel">'],['text','https://other.example.test/?x=public']]){
+  c.ok(!weeklyPrivacy(mutate(field,s=>value+'\n'+s),syntheticHash),'privacy rejects unexpected '+field+' content even with a collision token');
+}
+c.ok(!weeklyPrivacy(mutate('text',s=>s.replace('#action=unsubscribe&token=','#action=confirm&token=')),syntheticHash),'wrong body action rejected');
+c.ok(!weeklyPrivacy(mutate('html',s=>s.replace('&amp;token=','&amp;extra=q-0&amp;token=')),syntheticHash),'unexpected URL parameter rejected');
+c.ok(!weeklyPrivacy({...syntheticPrivacyMail,headers:{...syntheticPrivacyMail.headers,'List-Unsubscribe':'<'+parentReportOneClickUrl(ORIGIN,'B'.repeat(42)+'A')+'>'}},syntheticHash),'different one-click credential rejected');
+c.ok(!weeklyPrivacy(syntheticPrivacyMail,sha256('not-this-token')),'stored credential hash must match');
+
 // 0 · Off by default.
 delete process.env.PRI_PARENT_REPORT;
 c.deq([parentReportEnabled({}), parentReportEnabled({ PRI_PARENT_REPORT: 'yes' }), parentReportEnabled({ PRI_PARENT_REPORT: 'ON' }), parentReportEnabled({ PRI_PARENT_REPORT: ' on ' })],
@@ -239,7 +291,8 @@ try {
   c.match(weekly.headers['List-Unsubscribe'], /^<https:\/\/pri\.example\.test\/v1\/parent-report\/unsubscribe\/one-click\?token=[A-Za-z0-9_-]+>$/, 'with a one-click List-Unsubscribe URL');
   c.eq(weekly.headers['List-Unsubscribe-Post'], 'List-Unsubscribe=One-Click', 'and the RFC 8058 marker');
   c.ok(weekly.message.text.includes('6 answers marked'), 'the email carries the recorded counts');
-  c.ok(!/Asha|Verma|kid@example|q-0|c-0/.test(weekly.message.text + weekly.message.html), 'and not the child\'s name, address or any question id');
+  const storedStop = await db.get('SELECT unsubscribe_token_hash, recipient_email FROM parent_report_links WHERE account_id=?', [kid.id]);
+  c.ok(storedStop?.recipient_email===weekly.to && weeklyPrivacy(weekly, storedStop.unsubscribe_token_hash), 'verified recipient and exact stored unsubscribe credential; no child name, address, question ids or unexpected links');
   const again = await runParentReportJob(db, { send: transport, publicOrigin: ORIGIN, now: NEXT + 2 * 60 * MIN });
   c.deq([again.queued, again.sent, sent.filter(m => m.category === 'parent_report').length], [0, 0, 1], 'running again sends nothing more: idempotent');
 

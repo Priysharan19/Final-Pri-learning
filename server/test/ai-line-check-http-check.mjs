@@ -165,6 +165,28 @@ try {
       c.ok(!/subtract the numbers instead|addition requires multiplying/i.test(JSON.stringify(f.data.stepReport)), label + ': unsafe prose omitted');
       c.ok(reply.data.stepReport.lines.every((l,i)=>!['ok','break'].includes(l.status)||JSON.stringify({...f.data.stepReport.lines[i],aiComment:undefined})===JSON.stringify(l)), label + ': preexisting verdicts unchanged');
     }
+    // Real issued substitution problem: the legacy checker deliberately
+    // leaves textual "int" notation open. Exercise the actual AI boundary,
+    // not the already-decided integral ticks handled by #1156.
+    for(const [label,page,expected] of [
+      ['active substitution',['u=5x-4','du=5dx','int 15u^4 du = 3u^5+C'],'ok'],
+      ['stale substitution',['u=5x-4','du=5dx','Now u=3x-4','int 15u^4 du = 3u^5+C'],'note'],
+      ['stale function binding',['u=5x-4','du=5dx','u(x)=3x-4','int 15u^4 du = 3u^5+C'],'note']
+    ]){
+      const issued=await issue(a.jar,{generator:'y12-integration',difficulty:1,seed:8});
+      c.eq(issued.status,201,label+' issued');
+      c.eq(issued.data.question.prompt,G.generateQuestion('y12-integration',1,8).prompt,label+' exact goal');
+      const calls0=provider.calls,qid=issued.data.question.id;
+      const r=await submit(a.jar,qid,'ailine-scope-'+(++tag),'3(5x-4)^5',page.join('\n'));
+      c.ok(r.data.resolved&&r.data.correct,label+' correct box resolved');
+      c.eq(provider.calls,calls0,label+' no pre-grade call');
+      c.eq(r.data.stepReport.lines.at(-1).status,'note',label+' actual open line');
+      const f=await feedback(a.jar,qid);
+      c.eq(f.data.status,'ready',label+' feedback ready');
+      c.eq(f.data.stepReport.lines.at(-1).status,expected,label+' scope verdict');
+      c.ok(f.data.stepReport.lines.at(-1).ai?.verdict!=='checked',label+' no unverified positive advisory');
+      c.ok(r.data.stepReport.lines.every((l,i)=>!['ok','break'].includes(l.status)||JSON.stringify({...f.data.stepReport.lines[i],aiComment:undefined})===JSON.stringify(l)),label+' existing verdicts unchanged');
+    }
     provider.mode = 'mixed';
   }
 
@@ -172,7 +194,7 @@ try {
   {
     const row = await h.db.get("SELECT key,response_json FROM idempotency_keys WHERE account_id=? AND scope='practice-ai-feedback' AND response_json LIKE '%ready%' LIMIT 1", [a.account.id]);
     c.ok(!!row, 'a ready feedback receipt exists for the stale-version regression');
-    if (row) for (const version of ['ai-line-check-v2','ai-line-check-v3']) {
+    if (row) for (const version of ['ai-line-check-v2','ai-line-check-v3','ai-line-check-v4']) {
       const old = JSON.parse(row.response_json);
       old.version = version;
       await h.db.run("UPDATE idempotency_keys SET response_json=? WHERE account_id=? AND scope='practice-ai-feedback' AND key=?", [JSON.stringify(old), a.account.id, row.key]);

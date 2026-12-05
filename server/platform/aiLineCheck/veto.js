@@ -22,6 +22,7 @@
 import { normalize, parse, evaluate, variablesOf, exprEquivalent, withEvaluationBudget } from '../../../client/src/engine/expr.js';
 import { exactOf, fraction, sameFraction, wholeFraction } from '../../../client/src/engine/exact.js';
 import { scalar, closedCompare } from './exactProof.js';
+import { scopedText, scopeBoundary, writesName, writesDifferential, hasTrig, angleMode } from './scope.js';
 import { texToPlain } from '../../../client/src/engine/texToPlain.js';
 import { readingIsAmbiguous } from '../../../client/src/engine/falseStep.js';
 
@@ -170,7 +171,10 @@ function exactPair(p, q, {prompt='', above=[]}={}) {
  * No sampling or symbolic cancellation of denominators.
  */
 function polynomial(ast, variable, depth = 0) {
-  if (!ast || depth > 24) return null;
+  if (!ast || depth > 24 || variable==='e') return null;
+  if(ast.t==='call'&&hasTrig(ast.fn))return null;
+  const nonPolynomialConstant = a => a && (a.t==='call'&&hasTrig(a.fn)||a.t==='var'&&a.v==='e'||(a.t==='bin'&&(nonPolynomialConstant(a.l)||nonPolynomialConstant(a.r)))||(['group','neg'].includes(a.t)&&nonPolynomialConstant(a.v))||(a.t==='call'&&nonPolynomialConstant(a.arg)));
+  if(nonPolynomialConstant(ast))return null;
   const c = scalar(ast);
   if (c) return [c];
   if (ast.t === 'group') return polynomial(ast.v, variable, depth + 1);
@@ -260,11 +264,12 @@ function exactBindings(text){
     if(!m)return {};
     let r=null;try{const e=exprOf(m[2]);r=e&&scalar(e.ast);}catch{return {};}
     if(!r)return {};
+    if(Object.hasOwn(out,m[1])&&!sameFraction(out[m[1]],r))return {};
     out[m[1]]=r;
   }
   return out;
 }
-function exactEnvironment(prompt,above){
+function activeBindings(prompt,above){
   const env={}, conflict=new Set();
   const set=(k,r)=>{if(env[k]&&!sameFraction(env[k],r))conflict.add(k);env[k]=r;};
   const plain=String(prompt??'').replace(/\\\(|\\\)|\$/g,' ').replace(/[−–—]/g,'-');
@@ -272,13 +277,19 @@ function exactEnvironment(prompt,above){
     const r=exactBindings(m[1]+'='+m[2])[m[1]];
     if(r)set(m[1],r);
   }
+  const names=new Set(Object.keys(env));
+  for(const l of above)for(const k of Object.keys(exactBindings(scopedText(tidy(l)))))names.add(k);
   for(const l of above){
-    const bindings=exactBindings(l);
+    if(scopeBoundary(l)){names.forEach(k=>conflict.add(k));continue;}
+    const t=scopedText(tidy(l));
+    const bindings=exactBindings(t);
+    for(const k of names)if(writesName(t,k)&&!Object.hasOwn(bindings,k))conflict.add(k);
     for(const [k,r] of Object.entries(bindings))set(k,r);
   }
   for(const k of conflict)delete env[k];
-  return env;
+  return {env,conflict};
 }
+function exactEnvironment(prompt,above){return activeBindings(prompt,above).env;}
 
 /** The sides of a line of "=" joined expressions, or null when the line is anything else (a relation, a list, words). */
 function sidesOf(text) {
@@ -307,6 +318,7 @@ const labelKey = side => tidy(side).toLowerCase().replace(/\s+/g, '');
 function lastSideAbove(above, label = null) {
   let nearest = null;
   for (let i = above.length - 1; i >= 0; i--) {
+    if(scopeBoundary(above[i]))return label===null?nearest:null;
     let s = sidesOf(above[i]);
     if (!s) {
       // a line that is a bare expression "(x + 3)(x - 2)" is the head of a chain a following "= ..." continues
@@ -390,7 +402,8 @@ function promptEquation(prompt) {
 
 const TRANSCENDENTAL = /\b(?:sin|cos|tan|sec|csc|cot|ln|log|exp|arcsin|arccos|arctan|sqrt)\b|\be\^/i;
 const satisfies = (eq, x, decimal, source) => {
-  try { const e=exprOf(source),r=e&&scalar(e.ast); if(r){const c=closedCompare(eq.l.ast,eq.r.ast,{[eq.v]:r});if(c===0)return true;if(c!==null&&!decimal)return false;} } catch { /* no proof */ }
+  try { if(hasTrig(eq.text))return null;const e=exprOf(source),r=e&&scalar(e.ast); if(r){const c=closedCompare(eq.l.ast,eq.r.ast,{[eq.v]:r});if(c===0)return true;if(c!==null&&!decimal)return false;} } catch { /* no proof */ }
+  if (hasTrig(eq.text))return null;
   if (TRANSCENDENTAL.test(eq.text)) decimal = true;       // the roots are irrational: a value written to fewer places is not judged
   const a = valueAt(eq.l, { [eq.v]: x }), b = valueAt(eq.r, { [eq.v]: x });
   if (a === null || b === null) return null;
@@ -408,6 +421,7 @@ function solutionCheck(text, { above, prompt }) {
   const eqs = [];
   const bareOnly = sol.values.every(x => x.bare);
   for (let i = above.length - 1; i >= 0; i--) {
+    if(scopeBoundary(above[i]))break;
     if (bareOnly && i !== above.length - 1) break;     // a bare value is judged only against the equation on the line directly above
     if (!/=/.test(above[i])) continue;
     const e = equationOf(above[i]);
@@ -481,12 +495,15 @@ function exactAffineSubstitution(above,goal,src,target,anchor){
   if(src.v===goal.v||src.v==='e'||goal.v==='e')return false;
   let def=null,diff=null;
   for(const text of above){
-    const t=tidy(text).replace(/^let\s+/i,'');
+    if(scopeBoundary(text))return false;
+    const t=scopedText(tidy(text));
     const m=new RegExp('^'+src.v+'\\s*=\\s*([^=]+)$').exec(t);
     if(m){ if(def)return false;const e=exprOf(m[1]);def=e&&polynomial(e.ast,goal.v);if(!def||def.length!==2||!def[1].n)return false; }
+    else if(writesName(t,src.v))return false;
     const d=new RegExp('^d'+src.v+'\\s*\\/\\s*d'+goal.v+'\\s*=\\s*(.+)$').exec(t);
     const dd=new RegExp('^d'+src.v+'\\s*=\\s*(.+?)\\s*d'+goal.v+'$').exec(t);
     if(d||dd){if(diff||!def)return false;const e=exprOf((d||dd)[1]);diff=e&&scalar(e.ast);if(!diff||!sameFraction(diff,def[1]))return false;}
+    else if(writesDifferential(t,src.v))return false;
   }
   if(!def||!diff)return false;
   // Compose the polynomial in u with the exact affine change u=a*x+b.
@@ -625,15 +642,6 @@ function closedOperand(text, mode = 'rad') {
   let exact = null; try { exact = scalar(e.ast); } catch { return { limited: true }; }
   return v === null && !exact ? null : { v, exact, ast:e.ast, text: e.text, decimal: /\d\.\d/.test(String(text)) };
 }
-const bareTrig = new RegExp(`\\b${TRIG}\\s*\\(?\\s*-?\\d+(?:\\.\\d+)?\\s*\\)?(?![\\d.]|\\s*[°]|\\s*\\*\\s*pi)`);
-/** The angle modes a prompt leaves open: degrees fixed by "°"/"degrees", radians fixed by "radians"/π; else both are possible. */
-const modesFor = (text, prompt) => {
-  if (!bareTrig.test(tidy(String(text)))) return ['rad'];
-  const p = String(prompt ?? '');
-  if (/°|degree/i.test(p)) return ['deg'];
-  if (/radian|π|\bpi\b/i.test(p)) return ['rad'];
-  return ['rad', 'deg'];
-};
 const RELS = /(<=|>=|!=|≠|≤|≥|=|<|>)/;
 const holds = (rel, a, b, decimal) => {
   const scale = Math.max(1, Math.abs(a), Math.abs(b));
@@ -665,10 +673,11 @@ function boundNames(above) {
   for (let i = above.length - 1; i >= 0; i--) {
     const raw = proofText(above[i]);
     if(!raw)continue;
+    if(scopeBoundary(above[i]))break;
     const m = new RegExp(`^(${NAME_TEXT})\\s*=`).exec(raw);
     if (!m) continue;
     m[1] = nameKey(m[1]);
-    if (decided.has(m[1])) continue;
+    if (decided.has(m[1])||above.slice(i+1).some(t=>writesName(t,m[1]))) continue;
     decided.add(m[1]);
     if (/[<>≤≥≠]|\b(?:or|and)\b|[,;:]/i.test(raw) || REDEFINING.test(String(above[i]))) continue;
     const sides = raw.split('=').map(x => x.trim());
@@ -684,7 +693,7 @@ function boundNames(above) {
 }
 
 /** Every link of "a rel b rel c" between two closed numeric operands: false vetoes, an all-true closed chain is the engine's tick. */
-function relationCheck(text, { prompt, above = [] }) {
+function relationCheck(text, { prompt, above = [], angleContract = null }) {
   const raw = proofText(text);
   if(!raw)return null;
   if (/\|\s*_|_\s*[{(]?\s*[a-z]\s*=/i.test(raw)) return null;        // an evaluation bar or a subscripted condition holds an "=" of its own
@@ -699,7 +708,7 @@ function relationCheck(text, { prompt, above = [] }) {
   let anyClosed = false, allClosed = true, allTrue = true, viaBinding = false;
   const bound = boundNames(above);
   const operandValue = (text, mode) => {
-    const c = closedOperand(text, mode);
+    const c = closedOperand(text, /°/.test(text)?'rad':mode);
     if (c) return c;
     const name = tidy(text);
     if (NAME.test(name) && bound.has(nameKey(name)) && !REDEFINING.test(raw)) { viaBinding = true; return { ...bound.get(nameKey(name)), decimal: false, bound: true }; }
@@ -715,7 +724,18 @@ function relationCheck(text, { prompt, above = [] }) {
     return k < placesOf(nameSide.v) && Math.abs(lit.v - roundHalfUp(nameSide.v, k)) < 1e-9;
   };
   for (let i = 0; i < rels.length; i++) {
-    const modes = [...new Set([...modesFor(operands[i], prompt), ...modesFor(operands[i + 1], prompt)])];
+    const trigLink=hasTrig(operands[i]+' '+operands[i+1]);
+    const angle=angleContract??angleMode(prompt,above,raw);
+    if(trigLink&&(['deg','open','explicit-degree'].includes(angle)||operands[i].includes('°')||operands[i+1].includes('°'))){
+      // A compound formula with unmarked numeric trig arguments must not
+      // be partially rewritten. This tranche supports only simple calls.
+      const calls=[operands[i],operands[i+1]].filter(hasTrig);
+      const literal=/^\s*(?:sin|cos|tan|sec|csc|cosec|cot)\s*(?:\(\s*-?\d+(?:\.\d+)?\s*°?\s*\)|-?\d+(?:\.\d+)?\s*°?)\s*$/i;
+      if(calls.some(t=>!literal.test(t)))return holdProof;
+      if(angle==='explicit-degree'&&calls.some(t=>!t.includes('°')))return holdProof;
+    }
+    if(trigLink&&(angle==='conflict'||angle==='deg'&&/[π]|\bpi\b|\\pi\b/.test(operands[i]+' '+operands[i+1])))return holdProof;
+    const modes = trigLink ? angle==='deg'?['deg']:angle==='rad'||angle==='explicit-degree'?['rad']:['rad','deg'] : ['rad'];
     const outcomes = [];
     for (const mode of modes) {
       const a = operandValue(operands[i], mode), b = operandValue(operands[i + 1], mode);
@@ -888,6 +908,7 @@ function inequalityStep(text, { above, prompt }) {
   };
   let anchor = null;
   for (const line of above) {
+    if(scopeBoundary(line)){anchor=null;continue;}
     const m = ineqModel(line);
     if (!m) continue;
     const now = { m, lin: inequalityOf(line), line };
@@ -911,6 +932,79 @@ function inequalityStep(text, { above, prompt }) {
  */
 export function engineCheckLine(text, { above = [], prompt = '', reference = '', key = null, isLast = false } = {}) {
   return withEvaluationBudget(BUDGET, () => {
+    const {conflict}=activeBindings(prompt,above);
+    const lineMath=tidy(text);
+    const chain0=sidesOf(text);
+    const previous=chain0?.leading?lastSideAbove(above):chain0&&isLabelSide(chain0.sides[0])?lastSideAbove(above,labelKey(chain0.sides[0])):null;
+    const source=previous?.text??'';
+    if(chain0?.leading&&above.length&&scopeBoundary(above.at(-1)))return holdProof;
+    if([...conflict].some(k=>new RegExp('(?<![A-Za-z0-9_])'+k+'(?![A-Za-z0-9_])').test(lineMath+' '+source)))return holdProof;
+    if(hasTrig(lineMath+' '+source)){
+      if(!chain0?.leading&&hasTrig(source)&&!hasTrig(lineMath))return holdProof;
+      const mode=angleMode(prompt,above,lineMath+' '+source);
+      if(mode==='conflict')return holdProof;
+      // A leading equality has no own LHS. Reconstruct only the immediately
+      // preceding expression, never jump over a case/rebinding heading.
+      let claim=lineMath;
+      if(chain0?.leading){
+        const last=above.at(-1);
+        if(!last||scopeBoundary(last))return holdProof;
+        const prior=lastSideAbove([last]);
+        if(!prior)return holdProof;
+        claim=prior.text+' '+lineMath;
+      }
+      const verdict=relationCheck(claim,{prompt,above,angleContract:mode});
+      if(verdict?.proved){
+        const task=/^\s*(?:evaluate|calculate|find the value of|find)\s+(.+?)\s*[.?]?\s*$/i.exec(String(prompt));
+        const goal=task&&task[1].replace(/\s+(?:in\s+)?(?:degrees?|radians?)$/i,'').replace(/^\$|\$$/g,'');
+        const first=sidesOf(claim)?.sides[0];
+        if(goal&&first&&hasTrig(goal)){
+          const mode0=mode==='deg'?'deg':'rad';
+          const a=closedForm(goal,goal.includes('°')?'rad':mode0), b=closedForm(first,first.includes('°')?'rad':mode0);
+          const canonical=x=>x&&normalize(x).replace(/\s+/g,'');
+          // The same literal target or a direct continuation is enough;
+          // a different function/angle is only local truth.
+          if(a&&b&&canonical(a)!==canonical(b)&&!above.some(t=>{
+            const p=lastSideAbove([t]);return p&&canonical(closedForm(p.text,mode0))===canonical(b)&&!hasTrig(p.text);
+          }))return holdProof;
+        }
+      }
+      return verdict??holdProof;
+    }
+    const publicDefs=promptDefinitions(prompt);
+    for(const [name,def] of Object.entries(publicDefs)){
+      if(!def.variable||!new RegExp('(?<![A-Za-z])'+name+"(?:['′]?\\s*\\(|\\s*=)").test(lineMath+' '+source))continue;
+      const target=polynomial(exprOf(def.rhs)?.ast,def.variable);
+      for(const raw of above){
+        const t=scopedText(tidy(raw));
+        if(scopeBoundary(raw))return holdProof;
+        if(!writesName(t,name))continue;
+        const m=new RegExp('(?<![A-Za-z])'+name+'\\s*(?:\\(\\s*'+def.variable+'\\s*\\))?\\s*=\\s*([^=]+)$').exec(t);
+        const p=m&&polynomial(exprOf(m[1])?.ast,def.variable);
+        if(!target||!p||!equalPoly(target,p))return holdProof;
+      }
+    }
+    // A page-defined function is not an unconditional given. In particular
+    // a derivative correct only for a wrong copied function is not a tick.
+    if(/['′]|d[a-z]?\/d[a-z]/.test(lineMath)){
+      const pd=promptDefinitions(prompt), ad=pageDefinitions(above);
+      const name=/^([A-Za-z])['′]/.exec(lineMath)?.[1]??/^d([a-z])\/d[a-z]/.exec(lineMath)?.[1];
+      if(name&&pd[name]){
+        const expected=pd[name],v=expected.variable||exprOf(expected.rhs)?.vars[0];
+        const target=v&&polynomial(exprOf(expected.rhs)?.ast,v);
+        for(const raw of above){
+          const t=scopedText(tidy(raw));
+          if(scopeBoundary(raw))return holdProof;
+          if(!writesName(t,name))continue;
+          const m=new RegExp('(?<![A-Za-z])'+name+'\\s*(?:\\(\\s*'+v+'\\s*\\))?\\s*=\\s*([^=]+)$').exec(t);
+          const p=m&&v&&polynomial(exprOf(m[1])?.ast,v);
+          if(!target||!p||!equalPoly(target,p))return holdProof;
+        }
+      }else if(name&&ad[name]&&String(prompt).trim()){
+        // Without a public goal anchor this is conditional local truth.
+        return holdProof;
+      }
+    }
     // A closed exact equality cannot be promoted by another recogniser merely
     // because its rounded endpoint happens to match. Inspect each literal link.
     const chain = sidesOf(text);
@@ -926,8 +1020,30 @@ export function engineCheckLine(text, { above = [], prompt = '', reference = '',
         if (pair?.exactMismatch) return holdProof;
       }
     }
+    const task=/^\s*(?:evaluate|calculate|find the value of)\s+(\$[^$]+\$|[^.!?]+?)\s*[.?]?\s*$/i.exec(prompt);
+    if(task&&chain&&!chain.leading&&chain.sides.length>=2&&!hasTrig(task[1])){
+      const goal=exprOf(task[1]),first=exprOf(chain.sides[0]);
+      if(goal&&!goal.vars.length&&first&&!first.vars.length&&scalar(goal.ast)&&scalar(first.ast)&&chain.sides.every(x=>{const e=exprOf(x);return e&&!e.vars.length;})){
+        const sameTree=(a,b)=>{
+          if(!a||!b)return false;
+          if(a.t==='group')return sameTree(a.v,b);
+          if(b.t==='group')return sameTree(a,b.v);
+          if(a.t!==b.t)return false;
+          if(a.t==='num')return sameFraction(exactOf(a),exactOf(b));
+          if(a.t==='bin')return a.op===b.op&&sameTree(a.l,b.l)&&sameTree(a.r,b.r);
+          if(a.t==='neg')return sameTree(a.v,b.v);
+          if(a.t==='call')return a.fn===b.fn&&sameTree(a.arg,b.arg);
+          return a.v===b.v;
+        };
+        const contains=(a,b)=>a&&(sameTree(a,b)||(a.t==='bin'&&(contains(a.l,b)||contains(a.r,b)))||(['group','neg'].includes(a.t)&&contains(a.v,b))||(a.t==='call'&&contains(a.arg,b)));
+        const pairs=chain.sides.map(exprOf);
+        const isTrue=pairs.every((e,i)=>i===0||closedCompare(pairs[i-1].ast,e.ast)===0);
+        if(isTrue&&!contains(goal.ast,first.ast)&&!above.some(t=>{const prev=lastSideAbove([t]);return prev&&sameTree(prev.expr.ast,first.ast);}))return holdProof;
+      }
+    }
     let primary = UNKNOWN;
     try { primary = engineCheckInner(text, { above, prompt }); } catch { primary = UNKNOWN; }
+    if(primary.proved?.kind==='same-equation'&&!matchesEquationGoal(text,prompt))return holdProof;
     // Every other check the engine can run on this line GIVEN the page and the question: any one that refutes it wins.
     let extra = null;
     try { extra = pageRefutation(text, { above, prompt, reference, key, isLast }); } catch { extra = null; }
@@ -942,6 +1058,7 @@ export function engineCheckLine(text, { above = [], prompt = '', reference = '',
     const hit = more.find(r => r.refuted);
     if (hit) return hit;
     if (more.some(r => r.proofBlocked)) return holdProof;
+    if(more.some(r=>r.proved?.kind==='same-solutions')&&!matchesInequalityGoal(text,prompt))return holdProof;
     const closed = more.find(r => r.proved && r.proved.kind === 'closed-relation');
     if (closed && (!chain?.leading || primary.proved)) return closed;                       // both sides closed and true: the engine's own evaluation outranks a reading of the notation ("sin π/6")
     if (primary.refuted) return primary;
@@ -1099,6 +1216,7 @@ function equationStep(text, s, above) {
   const v = letters[0];
   let prev = null;
   for (let i = above.length - 1; i >= 0 && !prev; i--) {
+    if(scopeBoundary(above[i]))return null;
     const t = sidesOf(above[i]);
     if (!t || t.leading || t.sides.length !== 2) continue;
     const a = exprOf(t.sides[0]), b = exprOf(t.sides[1]);
@@ -1115,7 +1233,7 @@ function equationStep(text, s, above) {
     };
     if(r.vars.length===0&&/^[A-Za-z]$/.test(tidy(s.sides[0]))){
       const c=scalar(r.ast);
-      if(c&&closedCompare(prev[0].ast,prev[1].ast,{[v]:c})===0)
+      if(c&&!hasTrig(prev.map(e=>e.text).join(' '))&&closedCompare(prev[0].ast,prev[1].ast,{[v]:c})===0)
         return {proved:{kind:'satisfies-equation',short:'Satisfies the equation above',sentence:v+' = '+tidy(s.sides[1])+' satisfies the equation above.'}};
       return null;
     }
@@ -1132,6 +1250,36 @@ function equationStep(text, s, above) {
     }
     return ratio?{proved:{kind:'same-equation',short:'Same equation as above',sentence:'This is the equation above, rearranged.'}}:null;
   }catch{return null;}
+}
+
+function matchesEquationGoal(text,prompt){
+  const goal=promptEquation(prompt);
+  if(!goal)return true;
+  const current=equationOf(text);
+  if(!current||current.v!==goal.v)return false;
+  const diff=eq=>{
+    const p=polynomial(eq.l.ast,eq.v),q=polynomial(eq.r.ast,eq.v);
+    return p&&q?Array.from({length:Math.max(p.length,q.length)},(_,i)=>rSub(p[i]??fraction(0n),q[i]??fraction(0n))):null;
+  };
+  const a=diff(goal),b=diff(current),zero=fraction(0n);
+  if(!a||!b)return false;
+  let ratio=null;
+  for(let i=0;i<Math.max(a.length,b.length);i++){
+    const x=a[i]??zero,y=b[i]??zero;
+    if(x.n===0n&&y.n===0n)continue;
+    if(x.n===0n||y.n===0n)return false;
+    const r=rDiv(x,y);
+    if(ratio&&!sameFraction(ratio,r))return false;
+    ratio=r;
+  }
+  return ratio!==null;
+}
+function matchesInequalityGoal(text,prompt){
+  const raw=/^\s*solve\s+(\$[^$]+\$|[^.!?]+?)\s*[.?]?\s*$/i.exec(String(prompt));
+  const goal=raw?inequalityOf(raw[1]):promptInequality(prompt);
+  if(!goal)return true;
+  const current=inequalityOf(text);
+  return !!current&&goal.v===current.v&&goal.rel===current.rel&&sameFraction(goal.exact,current.exact);
 }
 
 function engineCheckInner(text, { above, prompt }) {
@@ -1221,7 +1369,7 @@ export function connectedCorrection({steps, lines, wrongIndex, prompt, key}) {
         const e=exprOf(priorSides.sides[1]), q=e && polynomial(e.ast,'x');
         if (!q || !equalPoly(q,d)) return null;
         // Contradictory point statements invalidate the proposed continuation.
-        if (before.some(t=>{const b=exactEnvironment('',[t]);return Object.hasOwn(b,'x')&&!sameFraction(b.x,x);})) return null;
+        if (before.some(t=>{const b=exactEnvironment('',[t]);return writesName(t,'x')&&(!Object.hasOwn(b,'x')||!sameFraction(b.x,x));})) return null;
         label='dy/dx';
         // The first proposed line must perform the substitution into the
         // independently checked derivative, not just repeat the answer.
@@ -1304,7 +1452,7 @@ export function promptDefinitions(prompt) {
   }
   for(const k of duplicates)delete defs[k];
   if(!Object.keys(defs).length){
-    const m=/^\s*(?:find|calculate|determine)\s+the\s+derivative\s+of\s+([A-Za-z])\(([a-z])\)\s*=\s*([^=<>]+?)\.?\s*$/i.exec(String(prompt??''));
+    const m=/^\s*(?:(?:find|calculate|determine)\s+the\s+derivative\s+of|differentiate)\s+([A-Za-z])\(([a-z])\)\s*=\s*([^=<>]+?)\.?\s*$/i.exec(String(prompt??''));
     if(m)defs[m[1]]={rhs:m[3].trim(),variable:m[2]};
   }
   return defs;

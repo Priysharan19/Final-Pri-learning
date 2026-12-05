@@ -49,11 +49,12 @@ function piMultiple(a,depth=0){
 }
 // sin(k*pi/12) at the standard exact angles (multiples of pi/6 or pi/4).
 const SIN=Object.freeze({0:'0',2:'1/2',3:'sqrt(2)/2',4:'sqrt(3)/2',6:'1',8:'sqrt(3)/2',9:'sqrt(2)/2',10:'1/2',12:'0',14:'-1/2',15:'-sqrt(2)/2',16:'-sqrt(3)/2',18:'-1',20:'-sqrt(3)/2',21:'-sqrt(2)/2',22:'-1/2'});
-function trig(a){
+function trig(a,env={},depth=0){
+  if(depth>24)return null;
   const name=a.fn;
   if(!['sin','cos','tan','sec','csc','cot'].includes(name))return null;
-  const r=piMultiple(a.arg);
-  if(!r){const c=scalar(a.arg);if(c&&c.n===0n)return ['cos','sec'].includes(name)?'1':['sin','tan'].includes(name)?'0':null;return null;}
+  const r=piMultiple(a.arg,depth+1);
+  if(!r){const c=scalar(a.arg,env,depth+1);if(c&&c.n===0n)return ['cos','sec'].includes(name)?'1':['sin','tan'].includes(name)?'0':null;return null;}
   const k=mul(r,fraction(12n));
   if(!whole(k))return null;
   const i=Number((k.n%24n+24n)%24n),s=SIN[i],c=SIN[(i+6)%24];
@@ -77,7 +78,7 @@ export function scalar(a,env={},depth=0){
     if(a.fn==='exp'&&x&&x.n===0n)return one();
     if(a.fn==='ln'&&x&&sameFraction(x,one()))return z();
     if(a.fn==='log'&&x&&sameFraction(x,one()))return z();
-    const known=trig(a);
+    const known=trig(a,env,depth+1);
     return known?scalar(parse(normalize(known)),{},depth+1):null;
   }
   if(a.t!=='bin')return null;
@@ -102,7 +103,7 @@ function radicalSource(a,env={},depth=0){
       const q=scalar(a.arg,env,depth+1);
       return q&&q.n>=0n?'sqrt('+repr(q)+')':null;
     }
-    return trig(a);
+    return trig(a,env,depth+1);
   }
   if(a.t!=='bin'||!['+','-','*','/'].includes(a.op))return null;
   const l=radicalSource(a.l,env,depth+1),r=radicalSource(a.r,env,depth+1);

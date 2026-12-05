@@ -13,7 +13,7 @@
 // ─────────────────────────────────────────────────────────────────────────────
 import { responseSchemaFor, MAX_LINES } from './schema.js';
 
-export const LAYER_VERSION = 'ai-line-check-v4';
+export const LAYER_VERSION = 'ai-line-check-v5';
 export const MAX_LINE_CHARS = 300;
 export const MAX_PROMPT_CHARS = 1500;
 export const MAX_REFERENCE_CHARS = 2400;
