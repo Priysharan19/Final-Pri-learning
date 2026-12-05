@@ -11,7 +11,7 @@ process.env.PRI_EDITION = 'prithagoras';
 const { withSchemePlan } = await import('../../client/src/engine/schemePlans.js');
 const { PRODUCT_RULE_PAGE: PAGE, PRODUCT_RULE_PROMPT: PROMPT, productRuleQuestion } = await import('./support/student-style-fixtures.mjs');
 const G = await import('../../client/src/engine/generators/index.js');
-const { MARKER_OPS } = await import('../platform/markerOps.js');
+const { MARKER_OPS, stepEvidence, marksPossibleFor, practiceMarksEarned } = await import('../platform/markerOps.js');
 const { buildAnnotatedWorking } = await import('../../client/src/components/annotatedWorkingModel.js');
 const { buildMarkedPage } = await import('../../client/src/components/markedPageModel.js');
 const T = await import('../../client/src/components/markedPageTeacher.js');
@@ -242,6 +242,24 @@ const phrase = (m, i) => m.marks.find(x => x.n === i + 1)?.phrase ?? null;
 }
 
 
+// The exponential proof is prompt-only, exact and conservative on ambiguous working.
+{
+  const { exponentialPageContext, exponentialPageClaim } = await import('../../client/src/engine/calculusSteps.js');
+  const ctx = exponentialPageContext('Differentiate $y = e^{2x+6}$ using the chain rule.');
+  const prior = ['Let u = 2x + 6, so y = e^u'];
+  ok(!!ctx, 'exponential context is derived from the prompt, not the answer key');
+  ok(exponentialPageClaim('dy/dx = e^u × 2', ctx, prior)?.status === 'ok', 'exponential coefficient exactly matches');
+  ok(exponentialPageClaim('dy/dx = e^u × 3', ctx, prior)?.status === 'break', 'exponential wrong coefficient is disproved');
+  for (const [line, before] of [
+    ['dy/dx = e^u × 2 + 3', prior], ['dy/dx = e^u × 2 3', prior],
+    ['dy/dx = e^u × 2', []], ['dy/dx = e^u × 2', [...prior, 'u = 7']],
+    ['dy/dx = e^u × 2', [...prior, 'u = 3x + 6']],
+    ['dy/dx = e^u × 2', [...prior, 'At x = 1']],
+    ['dy/du = e^u × 2', prior], ['dy/dx = e^u × 2', ['Let u = 3x + 6']],
+    ['= e^u × 2', prior], ['dy/dx = e^u × 2.0', prior],
+  ]) ok(exponentialPageClaim(line, ctx, before) === null, 'exponential proof abstains: ' + line + ' / ' + before.join('; '));
+  ok(exponentialPageContext('Differentiate $y = e^{2x+6}$ at x = 1.') === null, 'exponential point request not treated as a function');
+}
 // ── a line in the student's own letter (Let u = …) or at the student's own point (At x = 1): judged there (live defect, 1 Dec 2026, p07 of the real-photo run) ──────
 // `dy/dx = 5u^4 × 2` is TRUE after `Let u = 2x + 6`, and was crossed ("does not follow from the question") because u was left unbound; the false cross also took the
 // first-error slot, so the planted `= 10u^5` after it was only "Follows from the earlier slip". A line the engine cannot prove false under the page's own
@@ -267,7 +285,7 @@ const phrase = (m, i) => m.marks.find(x => x.n === i + 1)?.phrase ?? null;
   // every composite form, in both ways of writing the definition: a true line is never crossed; the same line with one number changed is never ticked
   const forms = [['(U)^4', 'u^4', '4u^3', U => `4(${U})^3`], ['(U)^5', 'u^5', '5u^4', U => `5(${U})^4`], ['sin(U)', 'sin u', 'cos u', U => `cos(${U})`], ['cos(U)', 'cos u', '-sin u', U => `-sin(${U})`], ['e^(U)', 'e^u', 'e^u', U => `e^(${U})`], ['ln(U)', 'ln u', '1/u', U => `1/(${U})`]];
   const inners = [['2x + 6', '2'], ['3x - 4', '3'], ['x^2 + 1', '2x'], ['3x^2 - 2', '6x'], ['4 - x', '-1']];
-  let trueLines = 0, crossedTrue = 0, wrongLines = 0, wrongTicked = 0, wrongCrossed = 0, wrongExp = 0;
+  let trueLines = 0, crossedTrue = 0, wrongLines = 0, wrongTicked = 0, wrongCrossed = 0;
   for (const [yOf, yu, dydu, dydx] of forms) for (const [U, du] of inners) {
     const y = yOf.replace('U', U), ans = `${dydx(U)} * (${du})`.replace(/(\d)\(/g, '$1*(');
     const q = mkq(y, { expr: ans });
@@ -276,14 +294,25 @@ const phrase = (m, i) => m.marks.find(x => x.n === i + 1)?.phrase ?? null;
     for (const [t, claim] of [[t1, 4], [t2, 6]]) {
       const m = run(q, t, `${dydx(U)} × ${du}`);
       trueLines += t.length; crossedTrue += t.filter((_, i) => crossedAt(m, i)).length;
-      // (y = e^(...) is read with the letter e as the variable by calculusContext, a separate and older limit: its u lines are not crossed, but they are not ticked either)
-      ok(/^e\^/.test(y) ? !crossedAt(m, claim) : tickedAt(m, claim), `${y} with u = ${U}: ${t[claim]} is ticked`);
+      if (/^e\^/.test(y)) {
+        // The display proof must not change the report used for method credit,
+        // awarded marks or rubric evidence, even with the final answer wrong.
+        for (const answer of [ans, '99991']) {
+          const text = t.join('\n');
+          const result = MARKER_OPS.practice({q, answer, working: text, evidenceIfWrong: true, policy}, () => {}).result;
+          const on = stepEvidence(q, answer, text, result, {slipWarnings: true});
+          const off = stepEvidence(q, answer, text, result, {slipWarnings: true, proved: false});
+          const deciding = e => JSON.stringify([e.stepReport, e.partial, e.board, e.topicTicks, practiceMarksEarned(q, result, e, marksPossibleFor(q))]);
+          ok(deciding(on) === deciding(off), 'exponential display preserves authoritative evidence and awarded marks');
+        }
+      }
+      ok(tickedAt(m, claim), `${y} with u = ${U}: ${t[claim]} is ticked`);
       const bump = t[claim].replace(/(×\s*)(-?\d+)(x?)$/, (all, a, n, x) => `${a}${Number(n) + 1}${x}`);
-      if (bump !== t[claim]) { const w = t.slice(); w[claim] = bump; const mw = run(q, w, `${dydx(U)} × ${du}`); wrongLines++; if (/^e\^/.test(y)) wrongExp++; if (tickedAt(mw, claim)) wrongTicked++; if (crossedAt(mw, claim)) wrongCrossed++; }
+      if (bump !== t[claim]) { const w = t.slice(); w[claim] = bump; const mw = run(q, w, `${dydx(U)} × ${du}`); wrongLines++; if (tickedAt(mw, claim)) wrongTicked++; if (crossedAt(mw, claim)) wrongCrossed++; }
     }
   }
   ok(crossedTrue === 0, `${trueLines} true chain-rule lines in u, ${crossedTrue} crossed`);
-  ok(wrongTicked === 0 && wrongCrossed === wrongLines - wrongExp, `${wrongLines} wrong coefficient variants (${wrongExp} of them e^u, which stay notes): ${wrongTicked} ticked, ${wrongCrossed} crossed`);
+  ok(wrongTicked === 0 && wrongCrossed === wrongLines, `${wrongLines} wrong coefficient variants: ${wrongTicked} ticked, ${wrongCrossed} crossed`);
   // a letter the page never defines is not provable: a note, never a cross, never a tick
   const un = run(q7, ['Differentiate y = (2x + 6)^5 using the chain rule.', 'dy/dx = 5w^4 × 2', '= 10(2x + 6)^4'], '10(2x + 6)^4');
   ok(un.rep.lines[1].status !== 'ok', `a letter the page never defines is never ticked (judged as before: ${un.rep.lines[1].status})`);
