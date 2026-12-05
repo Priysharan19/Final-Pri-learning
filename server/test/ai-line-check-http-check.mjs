@@ -135,6 +135,22 @@ try {
   }
   c.ok(readyPages >= 3, `feedback was produced for at least three pages (${readyPages})`);
 
+  // A previously cached result from the unsafe verifier is not replayed or re-billed.
+  {
+    const row = await h.db.get("SELECT key,response_json FROM idempotency_keys WHERE account_id=? AND scope='practice-ai-feedback' AND response_json LIKE '%ready%' LIMIT 1", [a.account.id]);
+    c.ok(!!row, 'a ready feedback receipt exists for the stale-version regression');
+    if (row) {
+      const old = JSON.parse(row.response_json);
+      old.version = 'ai-line-check-v2';
+      await h.db.run("UPDATE idempotency_keys SET response_json=? WHERE account_id=? AND scope='practice-ai-feedback' AND key=?", [JSON.stringify(old), a.account.id, row.key]);
+      const calls0 = provider.calls;
+      const reply = await feedback(a.jar, row.key);
+      c.ok(reply.status === 200 && reply.data.status === 'none', 'a stale verifier receipt is not displayed');
+      c.eq(provider.calls, calls0, 'a stale receipt does not incur a new provider call');
+      await h.db.run("UPDATE idempotency_keys SET response_json=? WHERE account_id=? AND scope='practice-ai-feedback' AND key=?", [row.response_json, a.account.id, row.key]);
+    }
+  }
+
   // two fetches at once: one provider call
   {
     const m = marked[marked.length - 1];

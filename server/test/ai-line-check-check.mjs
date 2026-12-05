@@ -661,7 +661,7 @@ clearCache();
   const mjRows = [{ text: 'Step 2 of the worked solution (Product rule): y\' = 4(2x + 1) + 2(4x - 3)', marks: 1, awarded: true, lines: [], reason: 'The final answer is correct, so this criterion is met.' }, { text: 'Gives the final answer correctly.', marks: 1, awarded: false, lines: [], reason: '' }];
   const tpl = markJustificationOf({ aiKept: [], rows: mjRows, marks: { awarded: 1, possible: 2 } });
   ok(tpl.length === 2 && tpl[0].source === 'engine' && /^1 mark: Step 2 of the worked solution/.test(tpl[0].sentence) && /criterion is met\.$/.test(tpl[0].sentence) && /^0 of 1 mark: Gives the final answer correctly\. Not earned\.$/.test(tpl[1].sentence), 'with the model\'s wording refused, each criterion is said by a fixed template from the engine\'s award data');
-  ok(markJustificationOf({ aiKept: [{ criterion: 0, sentence: 'Line 5 earned this criterion.' }], rows: mjRows, marks: null })[0].source === 'ai', 'the model\'s sentence is used when it passed the guard');
+  ok(markJustificationOf({ aiKept: [{ criterion: 0, sentence: 'Line 5 earned this criterion.' }], rows: mjRows, marks: null })[0].source === 'engine', 'the award sentence is always rendered from immutable engine rows');
   ok(markJustificationOf({ aiKept: [], rows: null, marks: { awarded: 0, possible: 2 } })[0].sentence === '0 of 2 marks: the final answer is not correct.' && markJustificationOf({ aiKept: [], rows: null, marks: { awarded: 2, possible: 2 } })[0].sentence === '2 of 2 marks: the final answer is correct.' && markJustificationOf({ aiKept: [], rows: null, marks: null }).length === 0, 'without criteria the totals are said; without marks nothing is');
   ok(r.feedback.markJustification.every(x => x.source === 'ai' || x.source === 'engine'), 'each mark sentence says whether it is the model\'s or the engine\'s');
 
@@ -723,6 +723,68 @@ clearCache();
   ok(r0 === null && applyAiLineCheck({ report: rep0, result: r0, working: PAGE.join('\n') }) === rep0, 'a failed call: no feedback of any kind, the page as today');
   const sourceHttp = readFileSync(new URL('../platform/aiLineCheck/feedback.js', import.meta.url), 'utf8');
   ok(!/marksEarned|partial|awarded\s*=[^=]/.test(sourceHttp.replace(/\/\/.*$/gm, '').replace(/row\.awarded/g, '')), 'the feedback module assigns no mark');
+}
+
+// MA02-001..005: auditor repros, exact arithmetic at large scales,
+// conservative domain/continuation controls, and mark authority.
+{
+  const fakeCorrect = (prompt, lines, at, key=null) => {
+    const report = {lines:lines.map(text=>({text,status:'note',state:'unverified'}))};
+    const parsed = new Map([[at,{verdict:'correct',comment:'This follows from the previous line.'}]]);
+    const result = decide({question:{prompt},lines,report,parsed,open:[at],reference:'',answer:{key,correct:true}});
+    return applyAiLineCheck({report,result:{lines:result,version:1,counts:{}},working:lines.join('\n')}).lines[at];
+  };
+  const I='Find the indefinite integral of 2x dx.';
+  for (const [lines,at] of [
+    [['∫ 2x dx','∫ 2x dx = x^3 = x^2 + C','∫ 2x dx = x^2 + C'],1],
+    [['∫ 2x dx','= x^3 = x^2 + C'],1],
+    [['∫ 2x dx','= x^3','= x^2 + C'],2],
+    [['∫ 2x dx = x^2 + C','= x^2 + 1 + C'],1],
+    [['∫ 2x dx = x^2 + C = x^2 + 1 + C'],0],
+    [['∫ 2x dx = x^2 + C = x^2 + K'],0],
+  ]) {
+    const got=fakeCorrect(I,lines,at);
+    ok(got.status!=='ok' && got.ai?.verdict!=='checked','MA02-001: no proof of incomplete chain '+lines[at]);
+  }
+  for (const t of ['∫ 2x dx = x^2 + C','∫ 2x dx = (x*x) + C = x^2 + C','∫ 2x dx = x^2']) {
+    ok(engineCheckLine(t,{prompt:I}).proved?.kind==='antiderivative','MA02-001: valid polynomial antiderivative '+t);
+  }
+  ok(engineCheckLine('∫ sin(x) dx = -cos(x) + C',{prompt:'Integrate sin(x) dx.'}).proofBlocked===true,'unsupported integral is not sample-proved');
+  for (const n of [1n,1000n,1000000000n,9007199254740992n,1000000000000000000000n]) {
+    const a=n.toString(), b=(n+1n).toString(), c=(n-1n).toString();
+    ok(engineCheckLine(a+' + 1 = '+b).proved,'MA02-002: exact positive control '+a);
+    ok(engineCheckLine(a+' + 1 = '+a).refuted,'MA02-002: +1 mismatch '+a);
+    ok(engineCheckLine(a+' - 1 = '+a).refuted,'MA02-002: -1 mismatch '+a);
+    ok(engineCheckLine(a+' - 1 = '+c).proved,'MA02-002: exact subtraction '+a);
+    ok(fakeCorrect('Evaluate '+a+' + 1.',[a+' + 1','= '+a,'= '+b],1).status!=='ok','MA02-002: false continuation not folded '+a);
+  }
+  const q={kind:'numeric',value:1000000001};
+  const falseLine=fakeCorrect('Evaluate 1000000000+1.',['1000000000 + 1','= 1000000000','= 1000000001'],1,q);
+  ok(falseLine.status!=='ok' && falseLine.ai?.verdict!=='checked','MA02-002: exact auditor fold repro');
+  ok(engineCheckLine('1000000000.0 = 1000000000.1').refuted,'large decimal mismatch is exact, not relative');
+  ok(engineCheckLine('1000000001/3 = 1000000000/3').refuted,'large rational mismatch');
+  ok(engineCheckLine('1/3 = 0.333').proofBlocked===true,'rounding is uncertain not exact proof');
+  ok(engineCheckLine('2^65 = 2^65').proofBlocked===true,'exact budget exhaustion never falls back to a floating proof');
+  ok(engineCheckLine('1000000001 > 1000000000').proved,'exact ordering large neighbouring integers');
+  const fix=(steps,key={kind:'numeric',value:5},prompt='Evaluate 2+3.',lines=['2 + 3','6'])=>verifiedFixSteps({steps,lines,wrongIndex:1,prompt,key});
+  ok(fix(['1 + 1 = 2','4 + 1 = 5'])===null,'MA02-003: disconnected truths');
+  ok(fix(['1 + 1 = 2','3 + 3 = 6'],{kind:'expression',value:'±2'},'Solve x^2=4.',['x^2 = 4','x = 3'])===null,'MA02-003: unsupported endpoint contract');
+  ok(fix(['2 + 3 = 5','4 + 1 = 5'])===null,'MA02-003: unrelated second equality, same endpoint');
+  ok(fix(['2 + 3 = 5','= 6','= 5'])===null,'MA02-003: no skipped invalid steps');
+  ok(fix(['2 + 3 = 5','= 5'])?.length===2,'MA02-003: connected exact arithmetic');
+  ok(fix(['2 + 3 = 5','= 5'],{kind:'numeric',value:6})===null,'MA02-003: prompt and key must agree');
+  const lines=['2 + 3 = 5','5 + 2 = 7'], report={lines:lines.map(text=>({text,status:'ok',state:'verified'}))};
+  const ctx={lines,report,prompt:'Evaluate 2 + 3 + 2.',reference:'7',marks:{awarded:0,possible:1},firstBreakLine:null};
+  for(const note of ['Use the quotient rule to add these numbers.','For this question, use the quotient rule.','The quotient rule is helpful here.','You applied the quotient rule correctly.','Try the chain rule.','You should use the quadratic formula.'])
+    ok(cleanNote({...ctx,note})===null,'MA02-004: unsupported rule or formula rejected: '+note);
+  ok(cleanNote({ ...ctx, note:'You applied the product rule correctly to add these numbers.', prompt:PROMPT, lines:PAGE, report:rep0 })==='You state the product rule on line 4.','MA02-004: only the evidence-bound rule statement is rendered');
+  ok(engineCheckLine('2500*(((1.04)^(12) - 1)/(0.04)) = 37565',{prompt:'Give your answer to the nearest dollar.'}).proofBlocked===true,'rounded money amount is not a false veto or an exact tick');
+  ok(engineCheckLine('36+225-180*-0.087=276.69',{above:['a^2=b^2+c^2-2bccos A'],prompt:'Find side a, correct to 1 decimal place.'}).proofBlocked===true,'propagated decimal input uncertainty is not an exact tick');
+  ok(engineCheckLine('1000000000+1=1000000000',{prompt:'Give your answer to the nearest dollar.'}).refuted,'explicit rounding still cannot explain an exact integer difference of one');
+  const rows=[{text:'Final answer',marks:1,awarded:false,lines:[]}], items=[{criterion:0,sentence:'1 mark for the final answer.'}];
+  ok(cleanMarkJustification({...ctx,items,rows}).length===0,'MA02-005: ambiguous non-award claim is rejected');
+  const award=markJustificationOf({aiKept:items,rows,marks:ctx.marks});
+  ok(award[0].source==='engine' && /^0 of 1 mark:/.test(award[0].sentence),'MA02-005: authoritative zero-award display even with malicious AI prose');
 }
 
 // ── the request ──────────────────────────────────────────────────────────────

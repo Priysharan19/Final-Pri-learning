@@ -9,14 +9,15 @@
 //   explainEngineLines   the model words WHY the engine ticked or crossed a line; the verdict stays the engine's; a contradiction is discarded
 //   cleanNote            3 to 6 sentences for the Examiner's note slot; sentences that fail are dropped; nothing left, no note
 //   cleanMarkJustification  one sentence per criterion, validated against the engine's award data (a different mark: discarded)
-//   verifiedFixSteps     the shortest correct continuation from the first wrong line; each step is proved by the engine or dropped;
-//                        fewer than two survivors: none (the page then points to the question's own worked solution)
+//   verifiedFixSteps     a connected prompt-grounded path or no path; no skipping invalid steps.
+//                        Unsupported contracts point to the question's own worked solution.
 // Nothing here sets or reads a mark except to COMPARE a sentence with the engine's own award.
 // ─────────────────────────────────────────────────────────────────────────────
 import { sanitiseComment, hasPositiveWording } from './sanitise.js';
-import { engineCheckLine, endValueOf, promptDefinitions, statementCheck } from './veto.js';
+import { connectedCorrection, promptDefinitions, statementCheck } from './veto.js';
 import { makeChecker, statementsIn } from './statements.js';
 import { MAX_SENTENCE_CHARS } from './schema.js';
+import { ruleStatementOf } from '../../../client/src/engine/styleProofs.js';
 
 export const LABEL = 'Feedback written by AI. Marks are set by Pri’s engine.';
 const ERRORISH = /(?<!\bno\s)(?<!\bnot\s)(?<!\bwithout\s)(?<!\bany\s)\b(?:error|errors|mistake|mistakes|slip|slips|incorrect|wrong|incorrectly)\b/i;
@@ -104,6 +105,27 @@ export function trimToEngine(sentence, { engineText = '', lineText = '' } = {}) 
   return out.split(/\s+/).length >= 5 ? `${out.replace(/[\s,;]+$/, '')}.` : null;
 }
 
+// A finite rule vocabulary; model prose is never a certificate that a rule
+// is applicable. For named-rule sentences, render a server-owned factual
+// description of the question's instruction or a recognised written formula.
+const RULE_IDS = Object.freeze(['product','quotient','chain','power']);
+function ruleEvidenceSentence(sentence,{prompt,lines,report}) {
+  if (!/\b(?:rule|theorem|identity|formula)\b/i.test(sentence)) return undefined;
+  const ids=RULE_IDS.filter(id=>new RegExp('\\b'+id+'\\s+rule\\b','i').test(sentence));
+  if (ids.length!==1) return null;
+  const id=ids[0], name=id+' rule';
+  const asked=new RegExp('\\b(?:use|apply|using)\\s+(?:the\\s+)?'+id+'\\s+rule\\b','i').test(String(prompt??''));
+  const at=lines.findIndex((t,i)=>{
+    try {
+      if (ruleStatementOf(t)?.kind!==id) return false;
+      const r=report?.lines?.[i];
+      return asked || (r?.status==='ok' && r?.tickClass==='rule-statement');
+    } catch { return false; }
+  });
+  if(at>=0) return 'You state the '+name+' on line '+(at+1)+'.';
+  return asked?'The question asks you to use the '+name+'.':null;
+}
+
 /** The Examiner's note: the sentences that pass, at most six, or null. `firstBreakLine` is 1-based or null (the engine's first cross). */
 export function cleanNote({ note, lines, report, prompt, reference, marks, firstBreakLine, doubtLines = [], checker = checkerFor({ lines, report, prompt, reference }) }) {
   const ctx = pageContext({ lines, report, prompt, reference, marks, checker });
@@ -120,6 +142,12 @@ export function cleanNote({ note, lines, report, prompt, reference, marks, first
     if (refuted) continue;
     const clean = sanitiseComment(s, proved ? { ...ctx, extra: `${ctx.extra}${proved}` } : ctx, { allowAdvice: true, maxChars: MAX_SENTENCE_CHARS });
     if (!clean || WHOLE_PAGE_CLAIM.test(clean)) continue;
+    const ruleSentence=ruleEvidenceSentence(clean,{prompt,lines,report});
+    if (ruleSentence!==undefined) {
+      if (ruleSentence && !kept.includes(ruleSentence)) kept.push(ruleSentence);
+      if (kept.length===6) break;
+      continue;
+    }
     // line numbers it names must be real lines; the one it calls an error must be the engine's first cross
     const named = [...clean.matchAll(/\bline\s+(\d+)/gi)].map(m => Number(m[1]));
     if (named.some(n => n < 1 || n > lines.length)) continue;
@@ -140,18 +168,14 @@ export function cleanNote({ note, lines, report, prompt, reference, marks, first
 }
 
 /**
- * The mark justification, never empty when marks were awarded or lost. Each criterion gets the model's sentence when it passed the guard, else a
- * sentence built HERE from the engine's award data alone ("1 mark: <the criterion>. <the engine's reason>"). With no criteria (a question marked on its
- * final answer) the totals are said. Returns [{ criterion, sentence, source: 'ai' | 'engine' }].
+ * The mark justification is rendered exclusively from immutable engine award data.
+ * Model wording cannot certify an award or a loss. With no criteria the totals are said.
  */
-export function markJustificationOf({ aiKept, rows, marks }) {
+export function markJustificationOf({ rows, marks }) {
   const plain = t => String(t ?? '').replace(/\$/g, '').replace(/\s+/g, ' ').replace(/[.\s]+$/, '').trim();
   const s = n => (n === 1 ? '' : 's');
   if (Array.isArray(rows) && rows.length) {
-    const byCriterion = new Map(aiKept.map(x => [x.criterion, x.sentence]));
     return rows.map((r, i) => {
-      const ai = byCriterion.get(i);
-      if (ai) return { criterion: i, sentence: ai, source: 'ai' };
       const at = Array.isArray(r.lines) && r.lines.length ? ` (line${r.lines.length > 1 ? 's' : ''} ${r.lines.join(' and ')})` : '';
       const what = plain(r.text);
       const why = r.reason ? ` ${plain(r.reason)}.` : '';
@@ -187,7 +211,7 @@ export function cleanMarkJustification({ items, rows, lines, report, prompt, ref
     }
     for (const m of clean.matchAll(/\b(\d+)\s+of\s+(\d+)\b/g)) if (!(Number(m[1]) === (row.awarded ? row.marks : 0) && Number(m[2]) === row.marks)) bad = true;
     if (row.awarded && /\b(?:lost|not awarded|no mark|missed|was not earned|not earned)\b/i.test(clean)) bad = true;
-    if (!row.awarded && /\b(?:earned|awarded|gained|full marks?|was given)\b/i.test(clean) && !/\bnot\b/i.test(clean)) bad = true;
+    if (!row.awarded && !/\b(?:not earned|not awarded|not given|lost|0\s+of\s+\d+|0\s*\/\s*\d+)\b/i.test(clean)) bad = true;
     const lineRefs = [...clean.matchAll(/\blines?\s+(\d+)/gi)].map(m => Number(m[1]));
     if (lineRefs.some(n => n < 1 || n > lines.length)) bad = true;
     // a sentence about a criterion may name only the lines the engine tied to it (when it tied any)
@@ -198,23 +222,9 @@ export function cleanMarkJustification({ items, rows, lines, report, prompt, ref
 }
 
 /**
- * How to fix it. Steps are taken in order; each must be PROVED by the engine against the line before it (the wrong line's predecessor, then the
- * kept steps). A step the engine cannot prove is dropped. With a numeric key, the last kept step must end on it. Fewer than two kept steps: null.
+ * A complete connected correction, or null. Never skip a failed step or
+ * present an unsupported endpoint contract as a verified derivation.
  */
 export function verifiedFixSteps({ steps, lines, wrongIndex, prompt, key = null }) {
-  if (!Number.isInteger(wrongIndex) || wrongIndex < 0) return null;
-  const above = lines.slice(0, wrongIndex);
-  const kept = [];
-  for (const raw of steps) {
-    const step = String(raw ?? '').replace(/\s+/g, ' ').trim();
-    if (!step || /[<>{}$\\`]|https?:/i.test(step)) continue;
-    const r = engineCheckLine(step, { above: [...above, ...kept], prompt });
-    if (r.proved) kept.push(step);
-  }
-  if (kept.length < 2) return null;
-  if (key && key.kind === 'numeric') {
-    const end = endValueOf(kept[kept.length - 1]);
-    if (end === null || Math.abs(end - key.value) > 1e-9 * Math.max(1, Math.abs(key.value))) return null;
-  }
-  return kept;
+  return connectedCorrection({ steps, lines, wrongIndex, prompt, key });
 }

@@ -10,7 +10,7 @@
 //     and returns it;
 //   · on any failure returns "none" (cached briefly): the student keeps exactly the page they had.
 // ─────────────────────────────────────────────────────────────────────────────
-import { aiLineCheckEnabled, runAiLineCheck, applyAiLineCheck, nonBlankLines } from './index.js';
+import { aiLineCheckEnabled, runAiLineCheck, applyAiLineCheck, nonBlankLines, LAYER_VERSION } from './index.js';
 import { reserveLineCheck } from './budget.js';
 
 export const FEEDBACK_SCOPE = 'practice-ai-feedback';
@@ -47,7 +47,15 @@ export function marksOfReply(reply) {
  */
 export async function feedbackForAttempt({ db, accountId, qid, q, reply, reference, env = process.env, now = Date.now(), maxAge, fetchImpl = globalThis.fetch }) {
   const held = await db.get('SELECT response_json FROM idempotency_keys WHERE account_id=? AND scope=? AND key=? AND expires_at>?', [accountId, FEEDBACK_SCOPE, qid, now]);
-  if (held) { try { return JSON.parse(held.response_json); } catch { /* recompute */ } }
+  if (held) {
+    try {
+      const cached=JSON.parse(held.response_json);
+      // Feedback from a superseded verifier is not safe to replay. Retain
+      // the record for audit/export; no automatic paid recomputation.
+      if (cached.status==='ready' && cached.version!==LAYER_VERSION) return {status:'none'};
+      return cached;
+    } catch { /* recompute */ }
+  }
   const id = `${accountId}:${qid}`;
   if (inflight.has(id)) return inflight.get(id);
   const job = (async () => {

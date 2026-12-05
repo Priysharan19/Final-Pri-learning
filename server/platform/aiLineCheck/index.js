@@ -26,7 +26,7 @@ import { publicDescription } from '../lineInterpreter/givens.js';
 import { ruleInterpretation } from '../lineInterpreter/rules.js';
 import { verifyLines } from '../lineInterpreter/verifier.js';
 import { parseFull, MAX_LINES } from './schema.js';
-import { cleanNote, cleanMarkJustification, markJustificationOf, explainEngineLines, verifiedFixSteps, engineFact, checkerFor, LABEL } from './feedback.js';
+import { cleanNote, markJustificationOf, explainEngineLines, verifiedFixSteps, engineFact, checkerFor, LABEL } from './feedback.js';
 import { buildRequest, LAYER_VERSION } from './request.js';
 import { commentFor, sanitiseComment, hasPositiveWording, NOT_CHECKED, GENERIC } from './sanitise.js';
 import { engineCheckLine, endValueOf, correctionHolds, lineIsComputable } from './veto.js';
@@ -199,6 +199,7 @@ export function decide({ question, lines, report, parsed, open, reference, answe
     const above = lines.slice(0, i);
     const veto = engineCheckLine(lines[i], { above, prompt, reference, key: answer?.key ?? null, isLast: i === lines.length - 1 });
     const v = probe[i];
+    if (veto.proofBlocked) { out.push({ index: i, kind: 'engine-explain', comment: NOT_CHECKED }); continue; }
     const keyRefutes = answer?.correct === false && submitted !== null && (() => { const e = endValueOf(lines[i]); return e !== null && Math.abs(e - submitted) <= 1e-9 * Math.max(1, Math.abs(e)); })();
     const refuted = !!veto.refuted || v?.verdict === 'first-break' || keyRefutes;
     let proved = null;
@@ -295,7 +296,7 @@ export async function runAiLineCheck({ question, questionId = null, working, rep
   const explained = explainEngineLines({ parsed: full.lines, indices: explain, lines, report, prompt, reference, checker });
   const doubtLines = items.filter(x => x.kind === 'ai-doubt').map(x => x.index + 1);
   const note = cleanNote({ note: full.note, lines, report, prompt, reference, marks, firstBreakLine: breakAt >= 0 ? breakAt + 1 : null, doubtLines, checker });
-  const justification = markJustificationOf({ aiKept: cleanMarkJustification({ items: full.markJustification, rows: marks?.rows, lines, report, prompt, reference, marks, checker }), rows: marks?.rows, marks });
+  const justification = markJustificationOf({ rows: marks?.rows, marks });
   const wrong = answer && answer.correct === false && breakAt >= 0;
   const fix = wrong ? verifiedFixSteps({ steps: full.fixSteps, lines, wrongIndex: breakAt, prompt, key: answer?.key ?? null }) : null;
   const feedback = { label: LABEL, note, markJustification: justification, fixSteps: fix, fixFallback: !!wrong && !fix, marksBasis: marks ? { awarded: marks.awarded, possible: marks.possible } : null };
