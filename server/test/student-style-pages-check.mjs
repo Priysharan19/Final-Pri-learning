@@ -8,6 +8,7 @@
 // Display only: the marks are those of the engine without the pass. India questions never reach it.
 import './support/hermetic.mjs';
 process.env.PRI_EDITION = 'prithagoras';
+const { withSchemePlan } = await import('../../client/src/engine/schemePlans.js');
 const { PRODUCT_RULE_PAGE: PAGE, PRODUCT_RULE_PROMPT: PROMPT, productRuleQuestion } = await import('./support/student-style-fixtures.mjs');
 const G = await import('../../client/src/engine/generators/index.js');
 const { MARKER_OPS } = await import('../platform/markerOps.js');
@@ -238,6 +239,219 @@ const phrase = (m, i) => m.marks.find(x => x.n === i + 1)?.phrase ?? null;
   console.log(`style mutation scan: ${scanned} single-character mutants of the 6 lines the pass proves (3, 4, 5, 8-condition 8, 9, 12), ${accepted_} still accepted (each still true by an independent reference), ${falseAccepts.length} accepted that the reference calls false`);
   ok(falseAccepts.length === 0, `no false mutant is accepted: ${falseAccepts.slice(0, 8).join(' | ')}`);
   ok(scanned > 150 && accepted_ < scanned / 3, `the scan is not vacuous (${scanned} mutants, ${accepted_} accepted)`);
+}
+
+
+// ── a line in the student's own letter (Let u = …) or at the student's own point (At x = 1): judged there (live defect, 1 Dec 2026, p07 of the real-photo run) ──────
+// `dy/dx = 5u^4 × 2` is TRUE after `Let u = 2x + 6`, and was crossed ("does not follow from the question") because u was left unbound; the false cross also took the
+// first-error slot, so the planted `= 10u^5` after it was only "Follows from the earlier slip". A line the engine cannot prove false under the page's own
+// definition is never crossed; true under it is ticked with the substitution as the reason; a letter the page never defines is a note; display never moves a mark.
+{
+  const tex = t => t.replace(/\^\(([^()]*)\)/g, '^{$1}').replace(/\^(-?\d+)/g, '^{$1}');
+  const mkq = (y, answer) => withSchemePlan({ ...G.generateQuestion('y12-diff', 1, 7), prompt: `Differentiate $y = ${tex(y)}$ using the chain rule.`, answer }, 'y12-diff');
+  const run = (q, lines, ans) => { const r = MARKER_OPS.practice({ q, answer: ans, working: lines.join('\n'), evidenceIfWrong: true, policy }, () => {}); const rep = r.evidence.shownReport || r.evidence.stepReport; const page = buildMarkedPage({ model: buildAnnotatedWorking({ lines, stepReport: rep, page: true }) }); return { r, rep, page, marks: T.buildTeacherMarks({ page }) }; };
+  const crossedAt = (m, i) => m.rep.lines[i]?.status === 'break';
+  const tickedAt = (m, i) => m.rep.lines[i]?.status === 'ok';
+  // the real page (p07: y12-diff level 1 seed 7)
+  const q7 = G.generateQuestion('y12-diff', 1, 7);
+  const P7 = ['Differentiate y = (2x + 6)^5 using the chain rule.', 'Let u = 2x + 6, so y = u^5', 'du/dx = 2 and dy/du = 5u^4', 'Chain rule: dy/dx = dy/du × du/dx', 'dy/dx = 5u^4 × 2', '= 10u^4', '= 10(2x + 6)^4', 'Answer: dy/dx = 10(2x + 6)^4'];
+  const base = run(q7, P7, '10(2x + 6)^4');
+  ok(P7.every((_, i) => !crossedAt(base, i)), 'p07: no line of the true chain-rule page is crossed');
+  ok(tickedAt(base, 4) && tickedAt(base, 5) && tickedAt(base, 6), 'p07: dy/dx = 5u^4 × 2, = 10u^4 and the answer in x are ticked');
+  const ph4 = base.marks.find(x => x.n === 5)?.phrase;
+  ok(ph4 === 'With u = 2x + 6, this line equals dy/dx', `p07: the tick says why: ${ph4}`);
+  const planted = run(q7, P7.map((t, i) => (i === 5 ? '= 10u^5' : t)), '10(2x + 6)^4');
+  ok(!crossedAt(planted, 4) && crossedAt(planted, 5) && planted.rep.lines[5].note.includes('u = 2x + 6'), `p07 planted: the true line stays true, the planted = 10u^5 is crossed at its own line: ${planted.rep.lines[5].note}`);
+  ok(!tickedAt(planted, 5), 'p07 planted: the wrong line is not ticked');
+  ok(base.r.result.correct === true && planted.r.result.correct === true, 'the marks do not move: the answer is marked on its own');
+  // every composite form, in both ways of writing the definition: a true line is never crossed; the same line with one number changed is never ticked
+  const forms = [['(U)^4', 'u^4', '4u^3', U => `4(${U})^3`], ['(U)^5', 'u^5', '5u^4', U => `5(${U})^4`], ['sin(U)', 'sin u', 'cos u', U => `cos(${U})`], ['cos(U)', 'cos u', '-sin u', U => `-sin(${U})`], ['e^(U)', 'e^u', 'e^u', U => `e^(${U})`], ['ln(U)', 'ln u', '1/u', U => `1/(${U})`]];
+  const inners = [['2x + 6', '2'], ['3x - 4', '3'], ['x^2 + 1', '2x'], ['3x^2 - 2', '6x'], ['4 - x', '-1']];
+  let trueLines = 0, crossedTrue = 0, wrongLines = 0, wrongTicked = 0, wrongCrossed = 0, wrongExp = 0;
+  for (const [yOf, yu, dydu, dydx] of forms) for (const [U, du] of inners) {
+    const y = yOf.replace('U', U), ans = `${dydx(U)} * (${du})`.replace(/(\d)\(/g, '$1*(');
+    const q = mkq(y, { expr: ans });
+    const t1 = [`Differentiate y = ${y} using the chain rule.`, `Let u = ${U}, so y = ${yu}`, `du/dx = ${du} and dy/du = ${dydu}`, 'Chain rule: dy/dx = dy/du × du/dx', `dy/dx = ${dydu} × ${du}`, `dy/dx = ${dydx(U)} × ${du}`];
+    const t2 = [`Differentiate y = ${y} using the chain rule.`, `u = ${U}`, `y = ${yu}`, `dy/du = ${dydu}`, `du/dx = ${du}`, 'dy/dx = dy/du × du/dx', `dy/dx = ${dydu} × ${du}`, `dy/dx = ${dydx(U)} × ${du}`];
+    for (const [t, claim] of [[t1, 4], [t2, 6]]) {
+      const m = run(q, t, `${dydx(U)} × ${du}`);
+      trueLines += t.length; crossedTrue += t.filter((_, i) => crossedAt(m, i)).length;
+      // (y = e^(...) is read with the letter e as the variable by calculusContext, a separate and older limit: its u lines are not crossed, but they are not ticked either)
+      ok(/^e\^/.test(y) ? !crossedAt(m, claim) : tickedAt(m, claim), `${y} with u = ${U}: ${t[claim]} is ticked`);
+      const bump = t[claim].replace(/(×\s*)(-?\d+)(x?)$/, (all, a, n, x) => `${a}${Number(n) + 1}${x}`);
+      if (bump !== t[claim]) { const w = t.slice(); w[claim] = bump; const mw = run(q, w, `${dydx(U)} × ${du}`); wrongLines++; if (/^e\^/.test(y)) wrongExp++; if (tickedAt(mw, claim)) wrongTicked++; if (crossedAt(mw, claim)) wrongCrossed++; }
+    }
+  }
+  ok(crossedTrue === 0, `${trueLines} true chain-rule lines in u, ${crossedTrue} crossed`);
+  ok(wrongTicked === 0 && wrongCrossed === wrongLines - wrongExp, `${wrongLines} wrong coefficient variants (${wrongExp} of them e^u, which stay notes): ${wrongTicked} ticked, ${wrongCrossed} crossed`);
+  // a letter the page never defines is not provable: a note, never a cross, never a tick
+  const un = run(q7, ['Differentiate y = (2x + 6)^5 using the chain rule.', 'dy/dx = 5w^4 × 2', '= 10(2x + 6)^4'], '10(2x + 6)^4');
+  ok(un.rep.lines[1].status !== 'ok', `a letter the page never defines is never ticked (judged as before: ${un.rep.lines[1].status})`);
+  // a letter defined two different ways is not read either way
+  const two = run(q7, ['Differentiate y = (2x + 6)^5 using the chain rule.', 'Let u = 2x + 6', 'Let u = 3x', 'dy/dx = 5u^4 × 2'], '10(2x + 6)^4');
+  ok(two.rep.lines[3].status !== 'break' && two.rep.lines[3].status !== 'ok', `a letter defined twice is not provable: ${two.rep.lines[3].status}`);
+  // product and quotient rule with named u, v, u', v'  (real generated questions: y12-diff level 2 seed 7 and level 3 seed 8)
+  const prod = G.generateQuestion('y12-diff', 2, 7);
+  const pr = ['Use the product rule to differentiate y = x^3(x + 5), giving your answer expanded and simplified.', 'Let u = x^3 and v = x + 5', "u' = 3x^2 and v' = 1", "dy/dx = u'v + uv'", 'dy/dx = 3x^2(x + 5) + x^3(1)', '= 3x^3 + 15x^2 + x^3', '= 4x^3 + 15x^2'];
+  const mp = run(prod, pr, '4x^3 + 15x^2'); ok(pr.every((_, i) => !crossedAt(mp, i)), `product rule in u and v: no true line crossed (${pr.map((_, i) => mp.rep.lines[i]?.status)})`);
+  const pr2 = [pr[0], 'u = x^3', 'v = x + 5', 'du/dx = 3x^2', 'dv/dx = 1', 'dy/dx = v du/dx + u dv/dx', 'dy/dx = (x + 5)(3x^2) + (x^3)(1)', '= 4x^3 + 15x^2'];
+  const mp2 = run(prod, pr2, '4x^3 + 15x^2'); ok(pr2.every((_, i) => !crossedAt(mp2, i)), `product rule written v du/dx + u dv/dx: no true line crossed (${pr2.map((_, i) => mp2.rep.lines[i]?.status)})`);
+  const wr = pr.slice(); wr[3] = "dy/dx = u'v - uv'"; ok(!tickedAt(run(prod, wr, '4x^3 + 15x^2'), 3), "the wrong product rule u'v - uv' is not ticked");
+  const wr2 = pr.slice(); wr2[4] = 'dy/dx = 3x^2(x + 5) + x^3(2)'; ok(crossedAt(run(prod, wr2, '4x^3 + 15x^2'), 4), 'a wrong product-rule expansion is crossed at its own line');
+  const quot = G.generateQuestion('y12-diff', 3, 8);
+  const qr = ['Find the gradient of y = (2x - 3)/(4x - 2) at the point where x = 1. Give your answer as a decimal.', 'Let u = 2x - 3 and v = 4x - 2', "u' = 2 and v' = 4", "dy/dx = (u'v - uv')/v^2", 'At x = 1: u = -1, v = 2', "dy/dx = (2(2) - (-1)(4))/2^2", '= 8/4 = 2'];
+  const mq = run(quot, qr, '2'); ok(qr.every((_, i) => !crossedAt(mq, i)), `quotient rule in u and v: no true line crossed (${qr.map((_, i) => mq.rep.lines[i]?.status)})`);
+  const qw = qr.slice(); qw[5] = 'dy/dx = (2(2) - (-1)(5))/2^2'; ok(!tickedAt(run(quot, qw, '2'), 5), 'a wrong quotient-rule substitution is not ticked');
+  // the value at the point the page fixed: true lines are not crossed, a wrong value is not ticked
+  const qe = mkq('(3x^2 + 1)^4', { expr: '24x(3x^2 + 1)^3' });
+  const pt = ['Differentiate y = (3x^2 + 1)^4 using the chain rule.', 'Let u = 3x^2 + 1, so y = u^4', 'dy/dx = 4(3x^2 + 1)^3 × 6x', 'dy/dx = 24x(3x^2 + 1)^3', 'At x = 1:', 'dy/dx = 24(1)(3 + 1)^3', 'dy/dx = 24 × 64', '= 1536'];
+  const mpt = run(qe, pt, '24x(3x^2 + 1)^3'); ok(pt.every((_, i) => !crossedAt(mpt, i)), `value at the page's own point: no true line crossed (${pt.map((_, i) => mpt.rep.lines[i]?.status)})`);
+  ok(tickedAt(mpt, 5) && /^At x = 1 this line equals dy\/dx$/.test(mpt.marks.find(x => x.n === 6)?.phrase ?? ''), `the value at the point is ticked with its reason: ${mpt.marks.find(x => x.n === 6)?.phrase}`);
+  const ptw = pt.slice(); ptw[5] = 'dy/dx = 24(1)(3 + 2)^3';
+  ok(!tickedAt(run(qe, ptw, '24x(3x^2 + 1)^3'), 5), 'a wrong value at the point is not ticked');
+  const ptn = pt.slice(); ptn[4] = 'Then:'; ok(tickedAt(run(qe, ptn, '24x(3x^2 + 1)^3'), 5) === false, 'no point on the page: the constant claim is not read at a point');
+
+  // ── review of PR 1149: the point IN FORCE, the line's own point, a spaced exponent, a constant for a defined letter ──
+  const Y = ['Differentiate y = (3x^2 + 1)^4 using the chain rule.', 'Let u = 3x^2 + 1, so y = u^4'];
+  const st = (m, i) => m.rep.lines[i]?.status;
+  // stale point: At x = 1 / 1536 (true) / At x = 2 / 1536 (wrong at 2) / the x = 1 value again (stale) / the value at 2 (true)
+  const stale = run(qe, [...Y, 'At x = 1', 'dy/dx = 1536', 'At x = 2', 'dy/dx = 1536', 'dy/dx = 24(1)(4)^3', 'dy/dx = 48(13)^3'], '24x(3x^2 + 1)^3');
+  ok(st(stale, 3) === 'ok', `stale page: the value at the point in force is ticked (${[2, 3, 4, 5, 6, 7].map(i => st(stale, i))})`);
+  ok(st(stale, 5) !== 'ok', 'stale page: 1536 at x = 2 is not ticked');
+  ok(st(stale, 6) !== 'ok' && st(stale, 6) !== 'break', 'stale page: the x = 1 value after At x = 2 is a note, neither ticked nor crossed');
+  ok(st(stale, 7) === 'ok', 'stale page: 48(13)^3 at x = 2 is ticked');
+  const three = run(qe, [...Y, 'When x = 1:', 'dy/dx = 1536', 'x = 2:', 'dy/dx = 48(13)^3', 'sub x = 3', 'dy/dx = 72(28)^3'], '24x(3x^2 + 1)^3');
+  ok([3, 5, 7].every(i => st(three, i) === 'ok'), `a sequence of points (when x = a, x = a:, sub x = a): each value ticked at its own point (${[3, 5, 7].map(i => st(three, i))})`);
+  const wrongNow = run(qe, [...Y, 'At x = 1', 'dy/dx = 1536', 'At x = 2', 'dy/dx = 1537'], '24x(3x^2 + 1)^3');
+  ok(st(wrongNow, 5) !== 'ok', 'a value that fits no point is not ticked');
+  // a line that names its own point
+  for (const t of ['At x = 1, dy/dx = 24(1)(4)^3', 'x = 1: dy/dx = 24(1)(4)^3', 'dy/dx|x=1 = 1536', 'dy/dx at x = 1 = 1536', "y'(1) = 1536"]) {
+    const m = run(qe, [...Y, 'At x = 2', t], '24x(3x^2 + 1)^3');
+    ok(st(m, 3) === 'ok', `own point beats the point in force: ${t} (${st(m, 3)})`);
+  }
+  for (const t of ['At x = 1, dy/dx = 24(1)(4)^3 + 1', 'dy/dx|x=1 = 1537', "y'(1) = 48(13)^3"]) { const m = run(qe, [...Y, 'At x = 1', t], '24x(3x^2 + 1)^3'); ok(st(m, 3) !== 'ok', `own point, wrong value, never ticked: ${t} (${st(m, 3)})`); }
+  // multiple variables: the other letter's value is not the point
+  const multi = run(qe, [...Y, 'At x = 1, y = 256', 'dy/dx = 1536'], '24x(3x^2 + 1)^3');
+  ok(st(multi, 3) === 'ok', `a second letter on the point line does not hide the point (${st(multi, 3)})`);
+  // spaced exponent: u^4 2 is u^42 or u^4 times 2, never crossed
+  for (const t of ['dy/dx = 5 u^4 2', 'dy/dx = 5u^4 2', 'dy/dx = 5(2x + 6)^4 2']) {
+    const m = run(q7, [P7[0], P7[1], t, '= 10(2x + 6)^4'], '10(2x + 6)^4');
+    ok(st(m, 2) === 'note' && !crossedAt(m, 3), `a spaced number after an exponent is a note, never a cross: ${t} (${st(m, 2)}; the next line ${st(m, 3)})`);
+  }
+  ok(run(q7, [P7[0], 'dy/dx = 5(2x + 6)^4 × 2'], '10(2x + 6)^4').rep.lines[1].status === 'ok', 'a written times sign is read as written');
+  // a constant given to a letter the page defined fixes a point
+  const asg = run(q7, [P7[0], 'u = 2x + 6', 'u = 8', 'dy/dx = 10 × 4096', 'dy/dx = 10 × 4097'], '10(2x + 6)^4');
+  ok(st(asg, 3) === 'ok', `u = 2x + 6 then u = 8 is x = 1: 10 × 4096 is ticked (${st(asg, 3)})`);
+  ok(st(asg, 4) !== 'ok', 'the same page: 10 × 4097 is not ticked');
+  const nl = run(qe, [...Y, 'u = 3x^2 + 1', 'u = 4', 'dy/dx = 24 × 64', 'dy/dx = 5'], '24x(3x^2 + 1)^3');
+  ok(st(nl, 4) !== 'break', `a non-linear definition has no unique point: a constant line that could be true is never crossed (${st(nl, 4)})`);
+  const none = run(q7, [P7[0], 'Let u = 2x + 6', 'dy/dx = 10 × 4097'], '10(2x + 6)^4');
+  ok(st(none, 2) !== 'ok', 'no point on the page: a constant line is not ticked');
+
+  // ── the second review: values at a stated point, and derivatives of the page's own f, g, h ──
+  const PQ = ['Use the product rule to differentiate y = x^3(x + 5), giving your answer expanded and simplified.', 'Let u = x^3 and v = x + 5'];
+  const pv = (t, extra = []) => run(prod, [...PQ, ...extra, t], '4x^3 + 15x^2');
+  const at = (m, i) => m.rep.lines[i]?.status;
+  const tickPhrase = (m, n) => m.marks.find(x => x.n === n)?.phrase ?? '';
+  for (const t of ["At x = 1: u = 1, v = 6, u' = 3, v' = 1", 'At x = 1: u = 1, v = 6, du/dx = 3, dv/dx = 1', "At x = 2: u = 8, v = 7, u' = 12, v' = 1", 'At x = 1: du/dx = 3, dv/dx = 1']) {
+    const m = pv(t); ok(at(m, 2) === 'ok', `values at a stated point, each clause true, are ticked: ${t} (${at(m, 2)})`);
+    ok(/^At x = \d, each value checks against your own u/.test(tickPhrase(m, 3)), `the tick says why: ${tickPhrase(m, 3)}`);
+  }
+  for (const t of ["At x = 1: u = 1, v = 6, u' = 4, v' = 1", 'At x = 1: u = 2, v = 6, du/dx = 3, dv/dx = 1', "At x = 2: u = 8, v = 7, u' = 3, v' = 1", 'At x = 1: du/dx = 3, dv/dx = 2']) {
+    const m = pv(t); ok(at(m, 2) === 'break' && m.rep.lines[2].note.length > 10, `one clause false at the point: crossed, naming it: ${t} (${at(m, 2)}: ${m.rep.lines[2].note})`);
+  }
+  { const m = pv("u' = 3 and v' = 1", ['At x = 1:']); ok(at(m, 3) === 'ok', `the point in force from an earlier line: u′ = 3 is ticked (${at(m, 3)})`);
+    const w = pv("u' = 4 and v' = 1", ['At x = 1:']); ok(at(w, 3) === 'break', `the point in force: u′ = 4 is crossed (${at(w, 3)})`);
+    const f = pv("u' = 3x^2 and v' = 1"); ok(at(f, 2) === 'ok', 'a function-level derivative needs no point'); const no = pv("u' = 3 and v' = 1"); ok(at(no, 2) !== 'ok' && at(no, 2) !== 'break', `a number for a changing derivative with no point on the page is a note (${at(no, 2)})`);
+    const und = pv('At x = 1: w = 2, w\' = 1'); ok(at(und, 2) !== 'ok' && at(und, 2) !== 'break', `a letter the page never defined is a note (${at(und, 2)})`);
+    const old = pv("At x = 2: u' = 3", ['At x = 1:']); ok(at(old, 3) === 'break', `the line's own point beats the point in force (${at(old, 3)})`); }
+  // the numeric-answer product question (the stationary-point form): the display passes read the same page the same way
+  { let qs = null; for (let sd = 1; sd <= 160 && !qs; sd++) { const c = G.generateQuestion('y12-diff', 2, sd); if (/y = x\^\{3\}\(x \+ 12\)\$ has two stationary/.test(c.prompt)) qs = c; }
+    if (qs) { const P = ['Find the stationary points of y = x^3(x + 12).', 'Let u = x^3 and v = x + 12', "At x = 1: u = 1, v = 13, u' = 3, v' = 1", "u' = 3 and v' = 1"];
+      const m = run(qs, P, '-9'); ok(!m.rep.lines.some(l => l?.status === 'break'), `numeric question: the true values at the point are not crossed (${m.rep.lines.map(l => l?.status)})`);
+      const w = run(qs, [P[0], P[1], "At x = 1: u = 1, v = 13, u' = 4, v' = 1"], '-9'); ok(w.rep.lines[2]?.status === 'break', 'numeric question: a wrong value at the point is crossed'); } else ok(false, 'the stationary-point product question was found'); }
+  // f, g, h defined by the page
+  const FP = ['Use the product rule to differentiate y = x^3(x + 5), giving your answer expanded and simplified.'];
+  const fp = (...ls) => run(prod, [...FP, ...ls], '4x^3 + 15x^2');
+  { const m = fp('Let f(x) = 2x + 6', "f'(x) = 2"); ok(at(m, 2) === 'ok' && /^The derivative of your f\(x\) = 2x \+ 6$/.test(tickPhrase(m, 3)), `f′(x) = 2 after Let f(x) = 2x + 6 is ticked (${at(m, 2)}; ${tickPhrase(m, 3)})`);
+    for (const t of ["f'(x) = 2", 'df/dx = 2', 'd/dx(f) = 2', 'd/dx(f(x)) = 2']) { const k = fp('Let f(x) = 2x + 6', t); ok(at(k, 2) === 'ok', `${t} is the derivative of your f (${at(k, 2)})`); }
+    for (const t of ["f'(x) = 3", 'df/dx = 2x', 'd/dx(f) = 6', "f'(x) = 2x + 6"]) { const k = fp('Let f(x) = 2x + 6', t); ok(at(k, 2) === 'break', `${t} is not the derivative of your f: crossed (${at(k, 2)})`); }
+    const g = fp('Let g(x) = x^2 + 1', "g'(x) = 2x"); ok(at(g, 2) === 'ok', 'g′(x) = 2x is ticked'); ok(at(fp('Let g(x) = x^2 + 1', "g'(x) = 2x + 1"), 2) === 'break', 'g′(x) = 2x + 1 is crossed');
+    ok(at(fp('Let h(x) = 3x', "h'(x) = 3"), 2) === 'ok', 'h′(x) = 3 for h = 3x is ticked');
+    const un = fp("f'(x) = 2"); ok(at(un, 1) !== 'ok' && at(un, 1) !== 'break', `f never defined: a note (${at(un, 1)})`);
+    const twice = fp('Let f(x) = 2x + 6', 'Let f(x) = x^2', "f'(x) = 2"); ok(at(twice, 3) !== 'ok' && at(twice, 3) !== 'break', `f defined twice: a note (${at(twice, 3)})`);
+    const nt = fp('Let g(x) = x^2', "g'(x) = 3"); ok(at(nt, 2) !== 'ok', 'a number for a changing derivative with no point is not ticked'); }
+
+  // ── the third review: f′(a) and f(a) at a number, rounded decimals, y and dy/dx clauses on a point line ──
+  const at3 = (m, i) => m.rep.lines[i]?.status;
+  const f3 = (...ls) => run(prod, [...FP, ...ls], '4x^3 + 15x^2');
+  for (const [def, t] of [['Let f(x) = x^3', "f'(0) = 0"], ['Let f(x) = x^3', "f'(2) = 12"], ['Let f(x) = 2x + 6', "f'(1) = 2"], ['Let f(x) = x^3', 'f(2) = 8'], ['Let f(x) = x^3', "f''(2) = 12"], ['Let f(x) = x^3', "f'(x) = 3x^2"]]) {
+    const m = f3(def, t); ok(at3(m, 2) === 'ok', `${def}, ${t} is true of the page's own f: ticked (${at3(m, 2)})`); }
+  for (const [def, t] of [['Let f(x) = x^3', "f'(2) = 13"], ['Let f(x) = x^3', 'f(2) = 9'], ['Let f(x) = x^3', "f''(2) = 6"], ['Let f(x) = 2x + 6', "f'(1) = 3"]]) {
+    const m = f3(def, t); ok(at3(m, 2) === 'break', `${def}, ${t} is false of the page's own f: crossed (${at3(m, 2)})`); }
+  { const m = f3("g'(2) = 12"); ok(at3(m, 1) === 'note', `a name neither the question's nor the page's is a note (${at3(m, 1)})`);
+    const mm = f3('Let f(x) = x^3', 'Let f(x) = x^2', "f'(2) = 12"); ok(at3(mm, 3) === 'note', `f defined twice: a note (${at3(mm, 3)})`); }
+  // rounded values: correctly rounded or truncated is true, more than one unit in the last place off is false, in between is a note; a trig decimal needs the angle unit
+  const rr = (def, t, pre = []) => f3(...pre, def, t);
+  for (const [def, t] of [['Let u = e^x', 'At x = 1: u = 2.718'], ['Let u = e^x', 'At x = 1: u = 2.72'], ['Let u = e^x', 'At x = 2: u = 7.389'], ['Let u = e^x', 'At x = 2: u = 7.38'], ['Let u = ln(x)', 'At x = 2: u = 0.6931'], ['Let u = ln(x)', 'At x = 2: u = 0.693']]) {
+    const m = rr(def, t); ok(at3(m, 2) === 'ok', `${t} (rounded or truncated, exact ${def}) is ticked (${at3(m, 2)})`); }
+  for (const [def, t] of [['Let u = e^x', 'At x = 1: u = 2.7'], ['Let u = e^x', 'At x = 1: u = 2.7183'], ['Let u = e^x', 'At x = 2: u = 7.38906']]) { const m = rr(def, t); ok(at3(m, 2) !== 'break', `${t}: not crossed (${at3(m, 2)})`); }
+  for (const [def, t] of [['Let u = e^x', 'At x = 1: u = 2.74'], ['Let u = e^x', 'At x = 2: u = 7.399'], ['Let u = e^x', 'At x = 1: u = 3.718']]) { const m = rr(def, t); ok(at3(m, 2) === 'break', `${t}: more than a unit in the last place off is crossed (${at3(m, 2)})`); }
+  { const sin = rr('Let u = sin(x)', 'At x = 1: u = 0.8415'); ok(at3(sin, 2) === 'note', `a trig decimal with no angle unit on the page is a note (${at3(sin, 2)})`);
+    const rad = rr('Let u = sin(x)', 'At x = 1: u = 0.8415', ['Work in radians.']); ok(at3(rad, 3) === 'ok', `radians fixed: ticked (${at3(rad, 3)})`);
+    const radw = rr('Let u = sin(x)', 'At x = 1: u = 0.8425', ['Work in radians.']); ok(at3(radw, 3) === 'break', `radians fixed: 0.8425 is crossed (${at3(radw, 3)})`);
+    const assigned = run(prod, [...FP, 'Let u = e^x', 'u = 2.718', 'dy/dx = 5'], '4x^3 + 15x^2'); ok(at3(assigned, 3) !== 'ok', 'a rounded constant for a non-linear definition fixes no point'); }
+  // y and dy/dx clauses beside u, v clauses
+  const PQ3 = [...PQ];
+  const mix = (t) => run(prod, [...PQ3, t], '4x^3 + 15x^2');
+  ok(at3(mix("At x = 1: u = 1, dy/dx = 19, u' = 3"), 2) === 'ok', 'a true dy/dx clause beside u and u′ at the point: ticked');
+  ok(at3(mix("At x = 1: u = 1, dy/dx = 20, u' = 3"), 2) === 'break', 'a false dy/dx clause is crossed');
+  ok(at3(mix("At x = 1: u = 1, dy/dx = 19, u' = 4"), 2) === 'break', 'a false u′ clause beside a true dy/dx is crossed');
+  ok(at3(mix("At x = 1: y = 6, u' = 3"), 2) === 'ok', 'the question\'s y at the point is judged against the question');
+  ok(at3(mix("At x = 1: u = 1, dy/dx = 19.0, u' = 3"), 2) !== 'break', 'a decimal dy/dx is not crossed');
+
+  // ── the general rule: no line that main ticks or notes is crossed by this branch unless it is provably false ──
+  // Every true line of 12 functions (polynomial, trigonometric, exponential, logarithmic) at 3 points as `f(a) = …`, `f′(a) = …`, `f″(a) = …`, `At x = a: u = …, v = 6` and
+  // `At x = a: u′ = …`, the decimals correctly rounded and truncated, with and without the angle unit; main's verdict on each is in the fixture (written from a checkout of main).
+  // Here: none is crossed, none main ticked is lost, and the same line two units in its last place off is never ticked.
+  {
+    const E = await import('../../client/src/engine/expr.js');
+    const mainSt = JSON.parse((await import('node:fs')).readFileSync(new URL('./fixtures/page-claims-main-2026-12-01.json', import.meta.url), 'utf8'));
+    const val = (t, x) => E.evaluate(E.parse(E.normalize(t)), { x });
+    const d1 = (t, x) => (val(t, x + 1e-5) - val(t, x - 1e-5)) / 2e-5, d2 = (t, x) => (val(t, x + 1e-3) - 2 * val(t, x) + val(t, x - 1e-3)) / 1e-6;
+    const fmt = (v, dp, mode) => { const sc = 10 ** dp; return ((mode === 'trunc' ? Math.trunc(v * sc + 1e-9) : Math.round(v * sc)) / sc).toFixed(dp); };
+    const P0 = 'Differentiate y = (2x + 6)^5 using the chain rule.';
+    let n = 0, crossed = 0, lost = 0, wrongTicked = 0, missing = 0;
+    for (const f of ['x^3', 'x^2 + 3x', '2x + 6', '3x^2 - 2x + 1', 'x^4', 'sin(x)', 'cos(2x)', 'e^x', 'e^(2x)', 'ln(x)', 'ln(3x + 1)', 'sqrt(x)']) for (const a of [1, 2, 0.5]) {
+      const poly = !/sin|cos|e\^|ln|sqrt/.test(f), V = val(f, a), D = d1(f, a), D2 = d2(f, a), specs = [];
+      const texts = (v, mode) => (poly ? [String(Math.round(v * 1e3) / 1e3)] : [fmt(v, 4, mode), fmt(v, 3, mode)]);
+      for (const mode of ['round', 'trunc']) {
+        for (const t of texts(V, mode)) { specs.push({ lines: [`Let f(x) = ${f}`, `f(${a}) = ${t}`], t }); specs.push({ lines: [`Let u = ${f}`, `At x = ${a}: u = ${t}, v = 6`], t }); }
+        for (const t of texts(D, mode)) { specs.push({ lines: [`Let f(x) = ${f}`, `f'(${a}) = ${t}`], t }); specs.push({ lines: [`Let u = ${f}`, `At x = ${a}: u' = ${t}`], t }); }
+        if (poly) for (const t of texts(D2, mode)) specs.push({ lines: [`Let f(x) = ${f}`, `f''(${a}) = ${t}`], t });
+      }
+      for (const radians of poly ? [false] : [false, true]) for (const sp of specs) {
+        const pre = radians ? [P0, 'Work in radians.'] : [P0], L = [...pre, ...sp.lines], idx = L.length - 1;
+        const st = run(q7, L, '10(2x + 6)^4').rep.lines[idx]?.status; n++;
+        const before = mainSt[`${f}|${a}|${radians}|${sp.lines.at(-1)}`];
+        if (before === undefined) missing++;
+        if (st === 'break') crossed++;
+        if (before === 'ok' && st !== 'ok') lost++;
+        const dec = /\.(\d+)$/.exec(sp.t), unit = dec ? 10 ** -dec[1].length : 1, wt = dec ? (Number(sp.t) + 2 * unit).toFixed(dec[1].length) : String(Number(sp.t) + 1);
+        const W = L.slice(); W[idx] = W[idx].replace(/(u'? = |\) = |= )-?[\d.]+(, v = 6)?$/, (m0, a0, b0) => `${a0}${wt}${b0 ?? ''}`);
+        if (run(q7, W, '10(2x + 6)^4').rep.lines[idx]?.status === 'ok') wrongTicked++;
+      }
+    }
+    ok(n === 822 && missing === 0, `the battery is the fixture's (${n} lines, ${missing} missing from the fixture)`);
+    ok(crossed === 0, `${n} true lines about the page's own functions and rounded values: ${crossed} crossed`);
+    ok(lost === 0, `no line main ticked is lost (${lost})`);
+    ok(wrongTicked === 0, `the same lines two units in the last place off: ${wrongTicked} ticked`);
+  }
+
+  // the spaced-exponent rule never reads the upper limit of an integral or a sum as an exponent (integration-lines-check), and a real one is still read
+  for (const t of ['∫_0^1 12x (x² + 8)⁵ dx', '\\int_0^1 12x dx', '∑_1^5 2n']) ok(!EX.spacedExponent(t), `an upper limit is not a spaced exponent: ${t}`);
+  for (const t of ['5u^4 2', 'x^2 3', '5 u^4 2x']) ok(EX.spacedExponent(t), `a spaced number after an exponent is read: ${t}`);
+  ok(!EX.spacedExponent('sin^2 3x'), 'a function power ends at the space');
 }
 
 // ── the named answer: exact binding to the asked quantity ───────────────────────────────────────────────────────────────────────────────────

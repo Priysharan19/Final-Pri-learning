@@ -486,7 +486,7 @@ function run(q, report, warn, opts = null) {
     for (let i = 0; i < out.length; i++) {
       const l = out[i];
       // a line that states derivatives of the page's own names is ticked only when EVERY statement on it is the exact derivative (`u' = 3x and v' = 1`: not)
-      if (l && l.status === 'ok' && typeof l.text === 'string' && defs) {
+      if (l && l.status === 'ok' && typeof l.text === 'string' && defs && !(l.fact && l.fact.proof === 'substitution-into-derivative')) {   // (a line the checker proved against the page's own definitions, at the page's own point, is not re-read as a function-level claim)
         const dc = derivativeClaims(l.text, defs);
         if (dc && !dc.verified) { out[i] = { text: l.text, status: 'note', state: 'unverified', unverified: true, note: 'Not checked: a derivative on this line is not the derivative of the function the page defined, so the line is not ticked.' }; continue; }
       }
