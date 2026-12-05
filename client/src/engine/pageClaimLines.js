@@ -8,7 +8,7 @@
 // the clause; anything undecidable (a name defined twice or never, a number claimed for a changing derivative with no point on the page) -> a note.
 // Only open notes are touched. Display only: it returns a copy of the displayed report; no mark moves. Pure, deterministic, answer-blind (the prompt's letters only).
 // ─────────────────────────────────────────────────────────────────────────────
-import { pageClaims } from './calculusSteps.js';
+import { pageClaims, exponentialPageContext, exponentialPageClaim } from './calculusSteps.js';
 
 const knownOf = prompt => new Set(`${[...String(prompt ?? '').matchAll(/\$([^$]+)\$/g)].map(m => m[1]).join(' ')}`.replace(/\\[a-zA-Z]+/g, ' ').match(/(?<![A-Za-z])[A-Za-z](?![A-Za-z])/g) || []);
 const variableOf = prompt => {
@@ -25,11 +25,16 @@ export function pageClaimLines(q, report, open) {
   const ctx = { relation: 'derivative', variable: variableOf(q?.prompt), dependent: 'y', canonical: null, prompt: q?.prompt };
   const known = knownOf(q?.prompt);
   const texts = report.lines.map(l => String(l?.text ?? ''));
-  let n = 0;
+  const exponential = /^gen:(?:y11|y12|me11|me12)-/.test(String(q?.contentId ?? '')) ? exponentialPageContext(q.prompt) : null;
+  let n = 0, exponentialBreak = false;
   const lines = report.lines.map((l, i) => {
-    if (!l || i >= limit || !open(l, i) || l.unread || l.unreadable || !/=/.test(texts[i])) return l;
+    if (!l || exponentialBreak || i >= limit || !open(l, i) || l.unread || l.unreadable || !/=/.test(texts[i])) return l;
     let r = null;
     try { r = pageClaims(texts[i], ctx, texts.slice(0, i), known); } catch { r = null; }
+    if (!r && exponential) {
+      try { r = exponentialPageClaim(texts[i], exponential, texts.slice(0, i)); } catch { r = null; }
+      if (r?.status === 'break') exponentialBreak = true;
+    }
     if (!r) return l;
     if (r.status === 'ok' && r.says) {
       n++;
