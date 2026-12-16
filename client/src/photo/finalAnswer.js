@@ -361,7 +361,7 @@ function withoutCondition(s) {
 
 /** A line that checks or verifies an answer is not the answer ("check: 3 + 1 = 4"). */
 const CHECK_LINE = /^\s*[(\[]?\s*(check(ing)?|verify|verification|verified|proof|l\.?h\.?s\.?|r\.?h\.?s\.?|जाँच|सत्यापन)(?=[^\p{L}]|$)/iu;
-export const isCheckLine = text => CHECK_LINE.test(String(text ?? ''));
+export const isCheckLine = text => CHECK_LINE.test(stripSentence(text).replace(/^[✓✔]\s*/u, '').replace(/^then\s+/iu, ''));
 
 /** The one value a piece of a line states, or null. */
 function valueOf(piece, question) {
@@ -707,12 +707,10 @@ function proposeFromWorking(lines, question = {}) {
   if (!PROPOSABLE_TYPES.includes(type)) return { status: 'not-applicable' };
   const kept = (Array.isArray(lines) ? lines : String(lines ?? '').split('\n'))
     .map((text, index) => ({ text: String(text ?? '').trim(), index }))
-    .filter(l => l.text);
+    // A check verifies a result; it is not a final answer, even if it is
+    // followed by a note or contains the words "answer" or "conclusion".
+    .filter(l => l.text && !isCheckLine(l.text));
   if (!kept.length) return { status: 'none' };
-
-  // A trailing "check: 3 + 1 = 4" verifies the answer; it is not the answer.
-  while (kept.length > 1 && isCheckLine(kept.at(-1).text)) kept.pop();
-  if (isCheckLine(kept.at(-1).text)) return { status: 'none' };
   // Marks drawn round a graph or a table that follow the conclusion on the sheet ("(2,12)", "0 2 4", "12", "v (m/s)") are
   // not a last line of working. They are set aside when a line before them announces the answer in so many words, or is
   // a sentence that states a quantity ("The maximum velocity is …"): the page's own structure, no key.
@@ -732,7 +730,10 @@ function proposeFromWorking(lines, question = {}) {
   const fromLast = answerFromLine(last.text, question);
   // An unreadable final point conclusion might revise an earlier one. Do not
   // silently substitute the earlier candidate for it.
-  if (type === 'point' && fromLast.status === 'none' && isPointConclusion(last.text)) return { status: 'none' };
+  if (type === 'point' && fromLast.status === 'none') {
+    const latestConclusion = [...kept].reverse().find(l => isPointConclusion(l.text));
+    if (latestConclusion && answerFromLine(latestConclusion.text, question).status === 'none') return { status: 'none' };
+  }
   // A line that says "answer" or "conclusion" anywhere on the page is a candidate final too.
   const announced = kept.slice(0, -1)
     .filter(l => STRONG_WORDS.test(l.text) || (type === 'point' && isPointConclusion(l.text)))
