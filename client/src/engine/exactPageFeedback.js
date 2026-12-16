@@ -258,18 +258,108 @@ function equalityWitness(defs,text,above,prompt){
   }
   return null;
 }
+// Narrow prompt-bound counterexamples for live photo fixtures (16 Dec 2026).
+// Unlike sampling a log derivative, d(x ln x)/dx = ln x + 1 follows
+// from the product rule on x > 0. Only recognize this explicit form.
+const naturalLogX = String.raw`ln\s*(?:x|\(\s*x\s*\))`;
+const givenXLogX = new RegExp(String.raw`^x\s*(?:\*\s*)?${naturalLogX}$`);
+const logOffset = new RegExp(String.raw`^${naturalLogX}\s*([+-])\s*(\d+(?:\.\d+)?)$`);
+const logDerivative = /^y'\s*(?:\(\s*x\s*\))?$|^dy\s*\/\s*dx$/;
+const targetApprox = /\b(?:round(?:ed|ing)?|approximate(?:ly)?|estimate|decimal places?|significant figures?|nearest|show|prove|verify|check|claim|student writes)\b/i;
+const cleanFollowLine = l => !!l && !l.unreadable && !l.unread && !l.ambiguous && l.read !== 'conventional' && !l.candidate && !l.pageClaimHeld;
+const cleanLine = l => cleanFollowLine(l) && !l.slipFollow;
+function logProductWitness(q,prompt,originals,lines,i,gaps){
+  if(i!==1||gaps.has(i)||!cleanLine(lines[0])||targetApprox.test(prompt)||!/\b(?:find|calculate|determine)\b[^.?]{0,60}\b(?:minimum turning point|maximum turning point|stationary point|turning point)\b/i.test(prompt))return null;
+  const defs=questionFacts(q)?.defs;
+  // Require an explicit unique function and a strictly positive domain.
+  if(defs?.length!==1||defs[0].name!=='y'||!givenXLogX.test(defs[0].expr)||!/\bx\s*>\s*0\b/.test(prompt))return null;
+  const def=parts(originals[0]), claim=parts(originals[i]);
+  if(def.length!==2||def[0]!=='y'||!givenXLogX.test(def[1])||claim.length!==2||!logDerivative.test(claim[0]))return null;
+  const m=logOffset.exec(claim[1]); if(!m)return null;
+  const offset=rationalText(m[1]+m[2]); if(!offset||sameFraction(offset,fraction(1n)))return null;
+  const hit=fail('Apply the product rule to y = x ln(x): dy/dx = ln(x) + x(1/x) = ln(x) + 1, not '+claim[1]+'.',claim[0]+' = ln(x) + 1');
+  // These are exact consequences of the wrong derivative, not successful
+  // solution steps. Only recognize an unbroken, explicit integer-offset
+  // chain. Never demote a later independent calculation.
+  if(offset.d===1n&&offset.n>0n&&offset.n<100n){
+    const b=String(offset.n), negative='-'+b;
+    const compact=t=>/\d\s+\d|[A-Za-z]\s+[A-Za-z]/.test(norm(t).replace(/ln\s+x/g,'lnx'))?null:norm(t).replace(/\s+/g,'');
+    const expected=['lnx+'+b+'=0','lnx='+negative,'x=e^('+negative+')','y=e^('+negative+')ln(e^('+negative+'))','y='+negative+'e^('+negative+')'];
+    const notes=['Setting the derivative you wrote to zero is the right method, but that derivative is wrong.','Subtracting '+b+' is correct for the equation above, not the correct derivative.','Exponentiating the preceding equation is correct, but it follows from the earlier derivative error.','This substitutes the x-value reached above into the original function; that x-value is not the stationary point.','The logarithm simplifies correctly for that x-value, but it follows from the earlier error.'];
+    hit.follow=[];
+    for(let j=0;j<expected.length;j++){
+      const at=i+j+1; if(gaps.has(at)||!cleanFollowLine(lines[at])||compact(originals[at])!==expected[j]||lines[at].status==='break'||lines[at].context)break;
+      hit.follow.push({at,note:notes[j]});
+    }
+  }
+  return hit;
+}
+// A single, complete normalization equation followed by its isolation
+// and its evaluated decimal. This is a local contradiction witness:
+// it does not presume the student's input probabilities equal the table.
+function probabilitySumWitness(prompt,originals,lines,i,gaps){
+  if(i!==2||gaps.has(1)||gaps.has(2)||!cleanLine(lines[0])||!cleanLine(lines[1])||lines[1].status!=='ok'||targetApprox.test(prompt)||(!/\b(?:probabilit\w*|random variable)\b/i.test(prompt)||!/\b(?:find|calculate|determine|evaluate)\b[^.?]{0,60}(?:E\s*\(\s*X\s*\)|expected value|mean\b)/i.test(prompt)||/\b(?:find|calculate|determine|evaluate)\s+(?:the\s+value\s+of\s+)?\$?\s*[a-z]\s*\$?\s*(?:[,.?;]|and\b)/i.test(prompt)))return null;
+  const setup=/^(\d+\.\d+)\s*\+\s*([a-z])\s*\+\s*(\d+\.\d+)\s*=\s*1$/.exec(norm(originals[0]));
+  const isolate=/^([a-z])\s*=\s*1\s*-\s*(\d+\.\d+)\s*-\s*(\d+\.\d+)$/.exec(norm(originals[1]));
+  const answer=/^([a-z])\s*=\s*(\d+\.\d+)$/.exec(norm(originals[2]));
+  if(!setup||!isolate||!answer||setup[2]!==isolate[1]||answer[1]!==isolate[1])return null;
+  const a=rationalText(setup[1]), b=rationalText(setup[3]), A=rationalText(isolate[2]), B=rationalText(isolate[3]), got=rationalText(answer[2]);
+  if(!a||!b||!A||!B||!got||!sameFraction(a,A)||!sameFraction(b,B))return null;
+  const want=ratAdd(fraction(1n),ratNeg(ratAdd(a,b)));
+  if(a.n<0n||b.n<0n||want.n<0n||a.n>a.d||b.n>b.d||got.n>got.d||sameFraction(want,got))return null;
+  // All inputs are exact terminating decimals. Display a finite decimal in
+  // the same precision, using BigInt arithmetic rather than binary64.
+  const places=Math.max(isolate[2].split('.')[1].length,isolate[3].split('.')[1].length);
+  if(places>12)return null;
+  const scale=10n**BigInt(places), numerator=want.n*scale;
+  if(numerator%want.d!==0n)return null;
+  const digits=(numerator/want.d).toString().padStart(places+1,'0');
+  const correct=(digits.slice(0,-places)+'.'+digits.slice(-places)).replace(/0+$/,'').replace(/\.$/,'');
+  const hit=fail('The preceding calculation 1 - '+isolate[2]+' - '+isolate[3]+' equals '+correct+', not '+answer[2]+'.',answer[1]+' = '+correct);
+  // Only when the written 1,2,3 expectation calculation uses the very
+  // same decimals and then correctly evaluates those exact products.
+  const first=rationalText('1*'+isolate[2]), second=rationalText('2*'+answer[2]), third=rationalText('3*'+isolate[3]);
+  const f=/^E\(X\)\s*=\s*1\((\d+\.\d+)\)\s*\+\s*2\((\d+\.\d+)\)\s*\+\s*3\((\d+\.\d+)\)$/.exec(norm(originals[i+1]));
+  const fvals=f?f.slice(1).map(rationalText):[];
+  const available=j=>!gaps.has(j)&&cleanFollowLine(lines[j])&&!lines[j].context&&lines[j].status!=='break';
+  if(first&&second&&third&&available(i+1)&&fvals.length===3&&fvals.every(Boolean)&&sameFraction(fvals[0],a)&&sameFraction(fvals[1],got)&&sameFraction(fvals[2],b)){
+    hit.follow=[{at:i+1,note:'This expression uses the missing probability reached above, which was calculated incorrectly. Its value is not verified as the expectation of the question.'}];
+    const m=/^=\s*(\d+\.\d+)\s*\+\s*(\d+\.\d+)\s*\+\s*(\d+\.\d+)$/.exec(norm(originals[i+2]));
+    const values=m?m.slice(1).map(rationalText):[];
+    if(available(i+2)&&values.length===3&&values.every(Boolean)&&[first,second,third].every((v,j)=>sameFraction(v,values[j]))){
+      hit.follow.push({at:i+2,note:'These products are correct for the probabilities used above, but the missing probability is wrong.'});
+      const end=/^E\(X\)\s*=\s*(\d+\.\d+)$/.exec(norm(originals[i+3]));
+      const conclusion=end&&rationalText(end[1]);
+      if(available(i+3)&&conclusion&&sameFraction(conclusion,ratAdd(first,ratAdd(second,third))))
+        hit.follow.push({at:i+3,note:'This sum is correct for your preceding products, but follows from the earlier error in the missing probability.'});
+    }
+  }
+  return hit;
+}
+function targetWitness(q,prompt,originals,lines,i,gaps){
+  const hit=logProductWitness(q,prompt,originals,lines,i,gaps)||probabilitySumWitness(prompt,originals,lines,i,gaps);
+  return hit?{...hit,targeted:true}:null;
+}
 function lineFor(l,hit){
   const proof=hit.kind==='false'?'exact-display-false':'exact-display-hold';
-  if(hit.kind==='hold')return {text:l.text,status:'note',state:'unverified',unverified:true,note:hit.message,fact:{kind:'unverified',proof}};
+  if(hit.kind==='hold')return {text:l.text,status:'note',state:'unverified',unverified:true,note:hit.message,fact:{kind:'unverified',proof,...(hit.targeted?{targeted:true}:{})}};
   const diagnosis={code:'exact-mathematical-contradiction',title:'This equality does not hold',message:hit.message,fix:'Recheck this line using the exact values, before rounding.',confidence:'high',...(hit.corrected?{corrected:hit.corrected}:{})};
-  return {text:l.text,status:'break',state:'wrong',note:hit.message,diagnosis,fact:{kind:'proved',proof}};
+  return {text:l.text,status:'break',state:'wrong',note:hit.message,diagnosis,fact:{kind:'proved',proof,...(hit.targeted?{targeted:true}:{})}};
 }
 export const exactDisplayWitness=l=>l?.fact?.proof==='exact-display-false'||l?.fact?.proof==='exact-display-hold';
-export function exactPageFeedback(q,report,working,{latex=null,displayFinalOnly=false}={}){
-  if(!q||(q._marking!=='final-answer-only'&&!(displayFinalOnly===true&&typeof q._methodScheme==='string'))||(q._methodScheme&&displayFinalOnly!==true)||q._bank||Array.isArray(q.boardScheme)||!/^gen:(?:y11|y12|me11|me12)-/.test(String(q.contentId??''))||!Array.isArray(report?.lines))return report;
+export function exactPageFeedback(q,report,working,{latex=null,displayFinalOnly=false,gaps=[]}={}){
+  if(!q||(q._marking!=='final-answer-only'&&!(displayFinalOnly===true&&typeof q._methodScheme==='string'))||(q._methodScheme&&displayFinalOnly!==true)||Array.isArray(q.boardScheme)||!Array.isArray(report?.lines))return report;
+  const bank=typeof q._bank==='string'&&String(q.contentId??'').startsWith('qbank:');
+  // Keep the existing generic guard generated-only. Author-bank content
+  // receives ONLY the two narrow target witnesses, never the generic pass.
+  if(!bank&&(q._bank||!/^gen:(?:y11|y12|me11|me12)-/.test(String(q.contentId??''))))return report;
   const prompt=String(q.prompt??'');
   if(prompt.length>2000||/\([a-h]\)|\bpart\s+[a-h0-9]/i.test(prompt))return report;
-  const originals=String(working??'').split('\n').map(s=>s.trim()).filter(Boolean);
+  const rawLines=String(working??'').split('\n').map(s=>s.trim());
+  const originalGaps=new Set(Array.isArray(gaps)?gaps:[]);
+  let count=0,blank=false;
+  for(const row of rawLines){if(!row){blank=count>0;continue;}if(blank)originalGaps.add(count);blank=false;count++;}
+  const originals=rawLines.filter(Boolean);
   // A proof attaches to the actual original line, not a stale or differently
   // indexed recognizer payload. A conflicting independent TeX reading holds.
   if(originals.length!==report.lines.length||report.lines.some((l,i)=>String(l?.text??'').trim()!==originals[i]))return report;
@@ -279,16 +369,18 @@ export function exactPageFeedback(q,report,working,{latex=null,displayFinalOnly=
     const other=plainMath(pair.latex);
     return !other||norm(other).replace(/\s/g,'')!==norm(pair.text).replace(/\s/g,'');
   }))return report;
-  return boundedProof(()=>checkPage(q,report,originals,prompt))??report;
+  return boundedProof(()=>checkPage(q,report,originals,prompt,bank,originalGaps))??report;
 }
-function checkPage(q,report,originals,prompt){
-  const defs=functionDefs(q),goal=directIntegralPrompt(prompt);
+function checkPage(q,report,originals,prompt,bank,gaps){
+  const defs=bank?null:functionDefs(q),goal=bank?null:directIntegralPrompt(prompt);
   const limit=report.lines.findIndex(l=>l?.status==='break');
   const out=report.lines.slice();let changed=false;
   for(let i=0;i<out.length&&(limit<0||i<limit);i++){
     const l=out[i];if(!l||l.unreadable||l.unread||l.ambiguous||l.read==='conventional'||l.candidate||l.slipFollow||l.context||l.note==='Follows from the earlier slip.'||scopeBoundary(l.text))continue;
     const raw=originals[i];
     const hit=boundedProof(()=> {
+      const targeted=cleanLine(l)?targetWitness(q,prompt,originals,out,i,gaps):null;
+      if(targeted||bank)return targeted;
       if(goal){
         const direct=integralConnection(goal,raw,originals.slice(0,i));
         if(direct)return direct;
@@ -310,7 +402,12 @@ function checkPage(q,report,originals,prompt){
     });
     if(!hit||(hit.kind==='hold'&&l.status!=='ok'))continue;
     out[i]=lineFor(l,hit);changed=true;
-    if(hit.kind==='false')break;
+    if(hit.kind==='false'){
+      for(const follow of hit.follow??[]){
+        out[follow.at]={...lineFor(out[follow.at],{...hold(follow.note),targeted:true}),followsFromError:true,followsFrom:i+1};
+      }
+      break;
+    }
   }
   if(!changed)return report;
   const first=out.findIndex(l=>l?.status==='break');
