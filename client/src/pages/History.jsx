@@ -43,10 +43,10 @@ const SAVED_LINE_LABEL = {
 
 function SavedHistoryFeedback({ data }) {
   const { t, language } = useLanguage();
-  const words = historyText(language);
+  const historyCopy = historyText(language);
   return (
     <section data-saved-history-feedback style={{ margin: '12px 0' }}>
-      <h3 className="sc-label">{words.savedFeedback}</h3>
+      <h3 className="sc-label">{historyCopy.savedFeedback}</h3>
       {data.feedback && <p><MathText text={data.feedback} /></p>}
       {data.lines.length > 0 && (
         <>
@@ -60,7 +60,7 @@ function SavedHistoryFeedback({ data }) {
               </li>
             ))}
           </ul>
-          {data.excludedLines && <p className="muted">{words.savedFeedbackExcluded}</p>}
+          {data.excludedLines && <p className="muted">{historyCopy.savedFeedbackExcluded}</p>}
         </>
       )}
     </section>
@@ -135,7 +135,7 @@ export default function History() {
 function HistoryForProfile() {
   const { toast, user } = useApp();
   const { t, language } = useLanguage();
-  const words = historyText(language);
+  const historyCopy = historyText(language);
   const [params, setParams] = useSearchParams();
   const requestedFilter = params.get('filter');
   const filter = (INSTRUMENT_STRIP ? INSTRUMENT_FILTERS : FILTERS).some(([key]) => key === requestedFilter) ? requestedFilter : 'all';
@@ -291,7 +291,7 @@ function HistoryForProfile() {
                   <p style={{ marginBottom: 8 }}>{t('history.correctAnswerWas')} <b><MathText text={answerToTex(open.detail.solution.answerText)} /></b></p>
                 )}
                 {open.detail.savedFeedback && <SavedHistoryFeedback data={open.detail.savedFeedback} />}
-                {open.detail.savedFeedback?.lines?.length > 0 && !open.detail.savedOriginal?.photoMarkers?.length && <p className="muted" style={{ fontSize: 12 }}>{words.savedFeedbackTextOnly}</p>}
+                {open.detail.savedFeedback?.lines?.length > 0 && !open.detail.savedOriginal?.photoMarkers?.length && <p className="muted" style={{ fontSize: 12 }}>{historyCopy.savedFeedbackTextOnly}</p>}
                 {open.detail.savedOriginal && <React.Suspense fallback={localWork(item)}>
                   <SavedOriginal key={`${open.detail.savedOriginal.id}:${open.detail.savedOriginal.attemptId}:${open.detail.savedOriginal.submissionId}`} originalId={open.detail.savedOriginal.id} sha256={open.detail.savedOriginal.sha256}
                     expectedIdentity={open.detail.savedOriginal} photoMarkers={open.detail.savedOriginal.photoMarkers} showReading={false} fallback={localWork(item)} />
@@ -363,7 +363,7 @@ function HistoryForProfile() {
                   <i className="in-led-cc" aria-hidden="true" />
                   <span className="in-led-id">{difficultyLabel(item.difficulty, t)}</span>
                   <span className="in-led-q"><MathText text={item.prompt} /></span>
-                  <span className="hist-name in-led-ch"><span lang="en"><TermGloss text={item.subtopicName} /></span>{item.repeat && <span className="muted" style={{ display: 'block', fontSize: 11 }} title={t('verdict.repeatNote')}>{words.repeatPractice}</span>}</span>
+                  <span className="hist-name in-led-ch"><span lang="en"><TermGloss text={item.subtopicName} /></span>{item.repeat && <span className="muted" style={{ display: 'block', fontSize: 11 }} title={t('verdict.repeatNote')}>{historyCopy.repeatPractice}</span>}</span>
                   <span className="in-led-res">
                     {/* The certified marks when the server gave them; the
                         verdict itself is always there, as a word, so a row
@@ -507,7 +507,7 @@ function HistoryForProfile() {
                 <span className="tag">{MODE_KEY[item.mode] ? t(MODE_KEY[item.mode]) : item.mode}</span>
                 {item.viaInk && <span className="tag" title={t('history.viaInk')}><Icon name="pen" size={13} /><span className="sr-only">{t('history.viaInkSpoken')}</span></span>}
                 {item.hasPhoto && <span className="tag" title={t('history.hasPhoto')}><Icon name="photo" size={13} /><span className="sr-only">{t('history.hasPhotoSpoken')}</span></span>}
-                {item.repeat && <span className="tag" title={t('verdict.repeatNote')}>{words.repeatPractice}</span>}
+                {item.repeat && <span className="tag" title={t('verdict.repeatNote')}>{historyCopy.repeatPractice}</span>}
                 {hasCertifiedHistoryMarks(item) && <MarkStrip earned={item.marksEarned} possible={item.marksPossible} />}
                 <span className="muted" style={{ marginLeft: 'auto', fontSize: 12, whiteSpace: 'nowrap' }}>
                   {formatDate(item.answeredAt, user)}
