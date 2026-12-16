@@ -633,7 +633,7 @@ export function stepEvidence(q, answer, steps, result, opts = null) {
   if (!(opts && (opts.proved === false || opts.solutionMatch === false || opts.exactPageFeedback === false))) {
     try {
       const base = shownReport || report;
-      const safe = exactPageFeedback(q, base, steps, { latex: opts?.latex, displayFinalOnly: opts?.displayFinalOnly === true });
+      const safe = exactPageFeedback(q, base, steps, { latex: opts?.latex, gaps: opts?.gaps, displayFinalOnly: opts?.displayFinalOnly === true });
       if (safe && safe !== base) shownReport = withLines(safe, safe.lines);
     } catch { /* keep the existing report */ }
   }
