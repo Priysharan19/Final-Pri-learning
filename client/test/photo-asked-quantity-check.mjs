@@ -10,6 +10,7 @@
 // ─────────────────────────────────────────────────────────────────────────────
 import assert from 'node:assert/strict';
 import "./photo-point-conclusion-check.mjs";
+import "./photo-check-lines-check.mjs";
 import { proposeFinalAnswer, askedVariable } from '../src/photo/finalAnswer.js';
 
 let n = 0;
