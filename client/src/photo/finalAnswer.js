@@ -280,8 +280,8 @@ export function readsAsAnswer(text, question = {}) {
         return !!parts && parts.length >= 2 && parts.every(p => Number.isFinite(parseNumericInput(p).value));
       }
       case 'point': {
-        const m = s.replace(/^[A-Za-z]\s*=?\s*(?=\()/, '').match(/^\(\s*([^,()]+)\s*,\s*([^,()]+)\s*\)$/);
-        return !!m && [m[1], m[2]].every(p => Number.isFinite(parseNumericInput(p).value));
+        const parts = pointParts(s.replace(/^[A-Za-z]\s*=?\s*(?=\()/, ''));
+        return !!parts && parts.every(p => readsAsAnswer(p, NUMBER));
       }
       case 'set': {
         let inner = s.replace(/^[a-zA-Z]\s*(?:∈|\\in)\s*/, '').replace(/^[A-Za-z]\s*=\s*(?=\{)/, '');
@@ -361,7 +361,7 @@ function withoutCondition(s) {
 
 /** A line that checks or verifies an answer is not the answer ("check: 3 + 1 = 4"). */
 const CHECK_LINE = /^\s*[(\[]?\s*(check(ing)?|verify|verification|verified|proof|l\.?h\.?s\.?|r\.?h\.?s\.?|जाँच|सत्यापन)(?=[^\p{L}]|$)/iu;
-export const isCheckLine = text => CHECK_LINE.test(String(text ?? ''));
+export const isCheckLine = text => CHECK_LINE.test(stripSentence(text).replace(/^[✓✔]\s*/u, '').replace(/^then\s+/iu, ''));
 
 /** The one value a piece of a line states, or null. */
 function valueOf(piece, question) {
@@ -430,6 +430,34 @@ export function isDiagramFragment(text) {
   return true;
 }
 
+// A coordinate can be a numerical expression such as e^(-2) or sqrt(3).
+// Require an intact outer pair, balanced inner brackets and exactly one comma,
+// as the typed point checker expects; never silently discard blank coordinates.
+function pointParts(text) {
+  const s = String(text ?? '').trim();
+  if (!s.startsWith('(') || !s.endsWith(')')) return null;
+  const stack = [];
+  let comma = -1;
+  for (let i = 1; i < s.length - 1; i += 1) {
+    const ch = s[i];
+    if ('([{'.includes(ch)) stack.push(ch);
+    else if (')]}'.includes(ch)) {
+      if (stack.pop() !== ({ ')': '(', ']': '[', '}': '{' })[ch]) return null;
+    } else if (ch === ',') {
+      if (stack.length || comma !== -1) return null;
+      comma = i;
+    }
+  }
+  if (stack.length || comma < 0) return null;
+  const parts = [s.slice(1, comma).trim(), s.slice(comma + 1, -1).trim()];
+  return parts.every(Boolean) ? parts : null;
+}
+
+// A tightly scoped conclusion label, not a scan for any pair embedded in prose.
+// Do not remove an arbitrary clause (e.g. "not at" or "try the point").
+const POINT_CONCLUSION = /^(?:(?:so|hence|thus|therefore|finally)[\s,]+)?(?:the\s+)?(?:(?:local\s+|global\s+|absolute\s+)?(?:minimum|maximum)(?:\s+(?:turning|stationary)\s+point)?|(?:turning|stationary)\s+point|vertex)\b(?:\s+is\b)?(?:\s+at\b)?\s*[:=]?\s*/iu;
+const isPointConclusion = text => POINT_CONCLUSION.test(stripSentence(text));
+
 /**
  * An ordered pair. Written as a pair it is taken as written. Written as its
  * coordinates — "x = 1, y = 0" or "1, 0" — it is proposed as "(1, 0)" only
@@ -437,6 +465,9 @@ export function isDiagramFragment(text) {
  * else is left for the student.
  */
 function pointFromLine(s, question) {
+  const labelled = s.replace(POINT_CONCLUSION, '').trim();
+  if (labelled !== s && labelled.startsWith('(')) return readsAsAnswer(labelled, question)
+    ? { status: 'proposed', answer: labelled } : { status: 'none' };
   const whole = valueOf(s, question);
   if (whole) return { status: 'proposed', answer: whole };
   let text = withoutCondition(s);
@@ -676,12 +707,10 @@ function proposeFromWorking(lines, question = {}) {
   if (!PROPOSABLE_TYPES.includes(type)) return { status: 'not-applicable' };
   const kept = (Array.isArray(lines) ? lines : String(lines ?? '').split('\n'))
     .map((text, index) => ({ text: String(text ?? '').trim(), index }))
-    .filter(l => l.text);
+    // A check verifies a result; it is not a final answer, even if it is
+    // followed by a note or contains the words "answer" or "conclusion".
+    .filter(l => l.text && !isCheckLine(l.text));
   if (!kept.length) return { status: 'none' };
-
-  // A trailing "check: 3 + 1 = 4" verifies the answer; it is not the answer.
-  while (kept.length > 1 && isCheckLine(kept.at(-1).text)) kept.pop();
-  if (isCheckLine(kept.at(-1).text)) return { status: 'none' };
   // Marks drawn round a graph or a table that follow the conclusion on the sheet ("(2,12)", "0 2 4", "12", "v (m/s)") are
   // not a last line of working. They are set aside when a line before them announces the answer in so many words, or is
   // a sentence that states a quantity ("The maximum velocity is …"): the page's own structure, no key.
@@ -699,9 +728,15 @@ function proposeFromWorking(lines, question = {}) {
   }
   const last = kept.at(-1);
   const fromLast = answerFromLine(last.text, question);
+  // An unreadable final point conclusion might revise an earlier one. Do not
+  // silently substitute the earlier candidate for it.
+  if (type === 'point' && fromLast.status === 'none') {
+    const latestConclusion = [...kept].reverse().find(l => isPointConclusion(l.text));
+    if (latestConclusion && answerFromLine(latestConclusion.text, question).status === 'none') return { status: 'none' };
+  }
   // A line that says "answer" or "conclusion" anywhere on the page is a candidate final too.
   const announced = kept.slice(0, -1)
-    .filter(l => STRONG_WORDS.test(l.text))
+    .filter(l => STRONG_WORDS.test(l.text) || (type === 'point' && isPointConclusion(l.text)))
     .map(l => ({ ...l, found: answerFromLine(l.text, question) }))
     .filter(l => l.found.status !== 'none');
 
@@ -848,7 +883,8 @@ export function lookedAt(lines, question = {}) {
   const body = numericLike ? kept.filter((l, i) => !(i > 0 && isDiagramFragment(l.text) && /[^\d.,\s−-]/.test(l.text))) : kept;
   const pool = body.length ? body : kept;
   const near = pool.slice(-6);
-  const conclusion = [...near].reverse().find(l => STRONG_WORDS.test(l.text) || CONCLUSION_SENTENCE.test(tidyLine(l.text, type)));
+  const explicitPoint = type === 'point' && [...near].reverse().find(l => isPointConclusion(l.text));
+  const conclusion = explicitPoint || [...near].reverse().find(l => STRONG_WORDS.test(l.text) || CONCLUSION_SENTENCE.test(tidyLine(l.text, type)));
   const line = conclusion || pool.at(-1);
   const stripped = stripSentence(tidyLine(line.text, type));
   const tidy = withoutCondition(stripped) || stripped;
@@ -860,8 +896,13 @@ export function lookedAt(lines, question = {}) {
       if (value) { best = value; break; }
     }
   } else {
-    const cut = tidy.split(/[=⇒→:]|\bis\b/i).pop().trim();
-    best = cut && readsAsAnswer(cut, question) ? cut : null;
+    if (type === 'point') {
+      const found = answerFromLine(tidy, question);
+      best = found.status === 'proposed' ? found.answer : null;
+    } else {
+      const cut = tidy.split(/[=⇒→:]|\bis\b/i).pop().trim();
+      best = cut && readsAsAnswer(cut, question) ? cut : null;
+    }
   }
   return { lineText: shown(line.text), lineIndex: line.index, best };
 }
