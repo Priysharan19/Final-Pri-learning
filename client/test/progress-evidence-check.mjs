@@ -3,6 +3,7 @@
 // records (engine/progressEvidence.js). Every expected band below was worked out
 // from the fixture beside it. All records are SYNTHETIC.
 // ─────────────────────────────────────────────────────────────────────────────
+import './student-history-presentation-check.mjs';
 import { evidenceProgress, EVIDENCE_FLOORS, RETENTION_GAP_DAYS, BANDS } from '../src/engine/progressEvidence.js';
 
 let pass = 0;
