@@ -34,6 +34,7 @@ export default function CommandBar({ open, onClose, user, pages, actions, return
   const [q, setQ] = useState('');
   const [sel, setSel] = useState(0);
   const [chapters, setChapters] = useState([]);
+  const [curriculumState, setCurriculumState] = useState('loading');
   const [scripts, setScripts] = useState([]);
   const [resources, setResources] = useState([]);
   const [savedIds, setSavedIds] = useState(() => new Set());
@@ -67,6 +68,8 @@ export default function CommandBar({ open, onClose, user, pages, actions, return
   useEffect(() => {
     if (!open) return undefined;
     setQ(''); setSel(0);
+    setChapters([]); setSyllabus([]); setScripts([]); setResources([]); setSavedIds(new Set());
+    setCurriculumState('loading');
     const id = requestAnimationFrame(() => input.current?.focus());
     let live = true;
     api.get('/curriculum').then(c => {
@@ -75,7 +78,8 @@ export default function CommandBar({ open, onClose, user, pages, actions, return
       const rows = scope?.chapters || scope?.subtopics || [];
       setChapters(rows.map((row, i) => ({ row, index: i, colour: colourFor(i) })));
       setSyllabus(rows);
-    }).catch(() => { });
+      setCurriculumState('ready');
+    }).catch(() => { if (live) setCurriculumState('error'); });
     api.post('/history/list', { page: 0, pageSize: 5 }).then(r => { if (live) setScripts(r?.items || []); }).catch(() => { });
     // Read once when the bar opens, never per keystroke: the list is the
     // edition's published library, kept for the page, and searched below.
@@ -87,7 +91,7 @@ export default function CommandBar({ open, onClose, user, pages, actions, return
     // since the field has already taken focus by the time this runs).
     return () => { live = false; cancelAnimationFrame(id); returnFocus?.current?.focus?.(); };
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [open, user?.year, user?.indiaTrack, user?.country, user?.course]);
+  }, [open, user?.id, user?.year, user?.pathway, user?.indiaTrack, user?.country, user?.course]);
 
   const items = useMemo(() => {
     // A leading > narrows the bar to commands (actions) only.
@@ -133,7 +137,7 @@ export default function CommandBar({ open, onClose, user, pages, actions, return
   const onKey = e => {
     if (e.key === 'Tab') { e.preventDefault(); input.current?.focus(); }
     else if (e.key === 'Escape') { e.preventDefault(); onClose(); }
-    else if (e.key === 'ArrowDown') { e.preventDefault(); setSel(s => Math.min(flat.length - 1, s + 1)); }
+    else if (e.key === 'ArrowDown') { e.preventDefault(); setSel(s => Math.max(0, Math.min(flat.length - 1, s + 1))); }
     else if (e.key === 'ArrowUp') { e.preventDefault(); setSel(s => Math.max(0, s - 1)); }
     else if (e.key === 'Enter' && flat[sel]) { e.preventDefault(); choose(flat[sel]); }
   };
@@ -153,7 +157,7 @@ export default function CommandBar({ open, onClose, user, pages, actions, return
           <span className="in-kbd">esc</span>
         </div>
         <div className="in-pal-list" id="in-pal-list" role="listbox" aria-label={t('inst.cmdLabel')}>
-          {!flat.length && <div className="in-pal-empty">{t('inst.cmdNone', { q })}</div>}
+          {!flat.length && <div className="in-pal-empty" role="status">{!inExam && !q.trimStart().startsWith('>') && curriculumState !== 'ready' ? (curriculumState === 'loading' ? t('common.loading') : t('inst.indexError')) : t('inst.cmdNone', { q })}</div>}
           {items.map(g => (
             <div key={g.key} role="group" aria-label={g.label}>
               <p className="in-pal-group" aria-hidden="true">{g.label}</p>

@@ -1531,3 +1531,17 @@ html.ui-instrument .ink-correct-btn.is-emph { background: var(--in-l1); color: v
 }
 /* An empty figure reads as the words "None yet", set smaller and quieter than a number. */
 [data-report-questions] b.is-none, [data-report-marks] b.is-none, [data-report-method] b.is-none, [data-report-days] b.is-none, [data-plate-marks] b.is-none { font-size: 20px; font-weight: 500; letter-spacing: 0; word-spacing: 0.1em; color: var(--in-tx-3); }
+
+/* Inactive controls must look inactive in either material, without losing
+   legibility. Override the instrument's more-specific action skin. */
+html.ui-instrument .btn-primary:disabled,
+html.ui-instrument .ws-actions .btn-primary:disabled,
+html.ui-instrument[data-theme="dark"] .ws-actions .btn-primary:disabled {
+  background: var(--in-l3);
+  color: var(--in-tx-3);
+  border-color: var(--in-edge-3);
+  box-shadow: none;
+  opacity: 1;
+  cursor: not-allowed;
+}
+html.ui-instrument .btn-primary:disabled[aria-busy="true"] { cursor: progress; }
