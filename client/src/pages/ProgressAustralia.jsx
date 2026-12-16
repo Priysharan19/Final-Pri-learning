@@ -3,6 +3,8 @@ import { api } from '../api.js';
 import { useApp } from '../App.jsx';
 import { tLater, useT } from '../i18n/index.js';
 import EvidenceProgress from '../progress/EvidenceProgress.jsx';
+import { reviewCurriculumRows } from '../progress/reviewLabels.js';
+import { displayName } from '../engine/curriculum.js';
 import SyllabusBoard from '../progress/SyllabusBoard.jsx';
 import { featureEnabled } from '../platform/features.js';
 import { hscCoursesFor } from '../engine/hscCourses.js';
@@ -38,7 +40,8 @@ export default function ProgressAustralia() {
     const streams = (curriculum.streams || []).map(g => ({ key: g.key, title: g.title, ...g }));
     return [...core, ...streams].find(s => s.key === key) || core[0] || null;
   }, [curriculum, user.year, user.pathway, t]);
-  const rows = useMemo(() => offeredChapters(scope?.subtopics).map(s => ({ id: s.id, name: s.name, strand: s.strand })), [scope]);
+  const rows = useMemo(() => offeredChapters(scope?.subtopics).map(s => ({ id: s.id, name: s.name, strand: s.strand, requestable: s.requestable })), [scope]);
+  const reviewRows = useMemo(() => reviewCurriculumRows(curriculum), [curriculum]);
 
   const hscCourses = hscCoursesFor(user);
 
@@ -49,6 +52,8 @@ export default function ProgressAustralia() {
     <EvidenceProgress
       evidence={evidence}
       rows={rows}
+      reviewRows={reviewRows}
+      knownTopicName={displayName}
       scope={scope?.title || t('common.yearNumber', { n: user.year })}
       practiseTo={row => `/practice?subtopic=${row.id}`}
       teacher={user.role === 'teacher'}

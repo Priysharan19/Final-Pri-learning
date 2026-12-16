@@ -24,6 +24,7 @@ import BarSlot from '../instrument/BarSlot.jsx';
 import Working from '../instrument/Working.jsx';
 import { difficultyLabel } from '../lib/difficultyText.js';
 import { retryServe } from './historyRetry.js';
+import { hasCertifiedHistoryMarks } from './historyPresentation.js';
 
 // v1.1 instrument: each row carries its certified mark as a strip.
 const INSTRUMENT_STRIP = INSTRUMENT_UI;
@@ -219,6 +220,7 @@ function HistoryForProfile() {
     if (open?.id !== item.id || !open.detail) return null;
     return (
               <div className="hist-detail">
+                {item.repeat && <p className="muted" style={{ marginBottom: 8 }}>{t('verdict.repeatNote')}</p>}
                 {item.answerGiven !== '' && <p style={{ marginBottom: 8 }}>{t('history.yourAnswerWas')} <b>{item.answerGiven}</b></p>}
                 {open.detail.solution?.answerText !== undefined && (
                   <p style={{ marginBottom: 8 }}>{t('history.correctAnswerWas')} <b><MathText text={answerToTex(open.detail.solution.answerText)} /></b></p>
@@ -300,15 +302,15 @@ function HistoryForProfile() {
                   <i className="in-led-cc" aria-hidden="true" />
                   <span className="in-led-id">{difficultyLabel(item.difficulty, t)}</span>
                   <span className="in-led-q"><MathText text={item.prompt} /></span>
-                  <span className="hist-name in-led-ch" lang="en"><TermGloss text={item.subtopicName} /></span>
+                  <span className="hist-name in-led-ch"><span lang="en"><TermGloss text={item.subtopicName} /></span>{item.repeat && <span className="muted" style={{ display: 'block', fontSize: 11 }} title={t('verdict.repeatNote')}>{t('history.repeatPractice')}</span>}</span>
                   <span className="in-led-res">
                     {/* The certified marks when the server gave them; the
                         verdict itself is always there, as a word, so a row
                         reads the same to a screen reader with or without
                         marks (and the glyph only where there is no strip). */}
-                    {!item.repeat && Number.isInteger(item.marksPossible) && <MarkStrip earned={item.marksEarned} possible={item.marksPossible} />}
-                    <span className={`hist-verdict ${item.correct ? 'good' : item.correct === false ? 'bad' : ''}${!item.repeat && Number.isInteger(item.marksPossible) ? ' is-word' : ''}`} data-verdict={item.correct ? 'correct' : item.correct === false ? 'incorrect' : 'unmarked'}>
-                      {!(!item.repeat && Number.isInteger(item.marksPossible)) && (item.correct ? <Icon name="check" size={15} /> : item.correct === false ? <Icon name="correction" size={15} /> : '·')}
+                    {hasCertifiedHistoryMarks(item) && <MarkStrip earned={item.marksEarned} possible={item.marksPossible} />}
+                    <span className={`hist-verdict ${item.correct ? 'good' : item.correct === false ? 'bad' : ''}${hasCertifiedHistoryMarks(item) ? ' is-word' : ''}`} data-verdict={item.correct ? 'correct' : item.correct === false ? 'incorrect' : 'unmarked'}>
+                      {!hasCertifiedHistoryMarks(item) && (item.correct ? <Icon name="check" size={15} /> : item.correct === false ? <Icon name="correction" size={15} /> : '·')}
                       <span className="sr-only">{item.correct ? t('app.correct') : item.correct === false ? t('app.incorrect') : t('history.notMarked')}</span>
                     </span>
                     {item.viaInk && <span className="in-led-ic" data-history-via="ink" title={t('history.viaInk')}><Icon name="pen" size={13} /><span className="sr-only">{t('history.viaInkSpoken')}</span></span>}
@@ -444,7 +446,8 @@ function HistoryForProfile() {
                 <span className="tag">{MODE_KEY[item.mode] ? t(MODE_KEY[item.mode]) : item.mode}</span>
                 {item.viaInk && <span className="tag" title={t('history.viaInk')}><Icon name="pen" size={13} /><span className="sr-only">{t('history.viaInkSpoken')}</span></span>}
                 {item.hasPhoto && <span className="tag" title={t('history.hasPhoto')}><Icon name="photo" size={13} /><span className="sr-only">{t('history.hasPhotoSpoken')}</span></span>}
-                {INSTRUMENT_STRIP && !item.repeat && Number.isInteger(item.marksPossible) && <MarkStrip earned={item.marksEarned} possible={item.marksPossible} />}
+                {item.repeat && <span className="tag" title={t('verdict.repeatNote')}>{t('history.repeatPractice')}</span>}
+                {hasCertifiedHistoryMarks(item) && <MarkStrip earned={item.marksEarned} possible={item.marksPossible} />}
                 <span className="muted" style={{ marginLeft: 'auto', fontSize: 12, whiteSpace: 'nowrap' }}>
                   {formatDate(item.answeredAt, user)}
                 </span>
