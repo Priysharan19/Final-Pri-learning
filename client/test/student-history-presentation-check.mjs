@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { hasCertifiedHistoryMarks } from '../src/pages/historyPresentation.js';
-import { reviewCurriculumRows, reviewTopicRow, reviewCanPractise } from '../src/progress/reviewLabels.js';
+import { historyText } from '../src/pages/historyText.js';
+import { reviewCurriculumRows, reviewTopicRow, reviewCanPractise, unknownTopicLabel } from '../src/progress/reviewLabels.js';
 
 const currentRows = [{ id: 'ma12-calc', name: 'Calculus' }];
 const curriculum = {
@@ -40,10 +41,19 @@ const au = readFileSync(new URL('../src/pages/ProgressAustralia.jsx', import.met
 assert.match(au, /knownTopicName=\{displayName\}/);
 const evidence = readFileSync(new URL('../src/progress/EvidenceProgress.jsx', import.meta.url), 'utf8');
 assert.match(evidence, /reviewCanPractise\(topic, rows, allowOutsideScopeReview\) && <button/);
-assert.match(evidence, /progressEv\.unknownTopic/);
+assert.match(evidence, /unknownTopicLabel\(language\)/);
+assert.match(evidence, /const \{ t, language \} = useLanguage\(\)/);
+assert.equal(unknownTopicLabel('en'), 'Topic outside this list');
+assert.equal(unknownTopicLabel('hi'), 'टॉपिक इस सूची में नहीं है');
+assert.equal(unknownTopicLabel('unexpected'), unknownTopicLabel('en'));
 assert.match(evidence, /canonicalName !== item\.id/);
 const history = readFileSync(new URL('../src/pages/History.jsx', import.meta.url), 'utf8');
 assert.match(history, /hasCertifiedHistoryMarks\(item\) && <MarkStrip/);
-assert.match(history, /history\.repeatPractice/);
+assert.equal((history.match(/words\.repeatPractice/g) || []).length, 2);
+assert.match(history, /const \{ t, language \} = useLanguage\(\)/);
+assert.match(history, /const words = historyText\(language\)/);
+assert.equal(historyText('en').repeatPractice, 'Repeat (practice only)');
+assert.equal(historyText('hi').repeatPractice, 'दोहराव (केवल अभ्यास)');
+assert.equal(historyText('unexpected').repeatPractice, historyText('en').repeatPractice);
 assert.doesNotMatch(history, /!item\.repeat &&/);
 console.log('PASS: review labels and saved certified mark presentation');
