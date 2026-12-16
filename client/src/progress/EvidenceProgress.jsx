@@ -72,8 +72,6 @@ export default function EvidenceProgress({ evidence, rows, reviewRows = [], know
         </div>
       </div>
 
-      {children}
-
       <section aria-labelledby="pg-first" data-review-first>
         <h2 className="sc-label" id="pg-first">{t('progressEv.lookFirst')}</h2>
         {evidence.review.length ? evidence.review.map(item => {
@@ -98,7 +96,7 @@ export default function EvidenceProgress({ evidence, rows, reviewRows = [], know
           <span className="muted">{t('progress.rowCount', { count: rows.length, n: rows.length })}</span>
         </div>
         {!rows.length ? <p className="muted" style={{ marginTop: 16 }}>{t('progress.noRows')}</p> : (
-          <div className="table-scroll">
+          <div className="table-scroll pg-table-scroll" role="region" aria-labelledby="pg-topics" tabIndex={0}>
             <table className="syl-table pg-table">
               <caption className="sr-only">{t('progressEv.caption')}</caption>
               <thead>
@@ -143,6 +141,8 @@ export default function EvidenceProgress({ evidence, rows, reviewRows = [], know
           </div>
         )}
       </section>
+
+      {children}
 
       <footer className="pg-notes">
         <h2 className="sc-label">{t('progress.howToRead')}</h2>

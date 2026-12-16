@@ -1604,12 +1604,17 @@ html[data-edition=prithagoras] .hero-kicker { text-wrap: balance; }
   .pg-facts .card:nth-child(n+3) { border-top: 1px solid var(--hairline); }
   .pg-facts .card { min-width: 0; }
 }
-/* On a phone the chapter name needs the width more than a second count does:
-   attempts and accuracy stay, the raw correct count yields. */
+/* Preserve every evidence dimension on small screens. Scroll the table, not
+   the page, and keep each chapter's name in view while its evidence is read. */
 @media (max-width: 599px) {
-  .pg-table th:nth-child(3), .pg-table td:nth-child(3) { display: none; }
-  .pg-table th, .pg-table td { padding-left: 4px; padding-right: 4px; }
-  .pg-table td:last-child .btn { padding-left: 6px; padding-right: 6px; }
+  .pg-table-scroll { max-width: 100%; }
+  .pg-table-scroll .pg-table th, .pg-table-scroll .pg-table td { padding: 10px 8px; }
+  .pg-table-scroll .pg-table th:first-child, .pg-table-scroll .pg-table td:first-child {
+    position: sticky; left: 0; z-index: 1; min-width: 112px; max-width: 42vw;
+    background: var(--surface); box-shadow: 1px 0 0 var(--hairline);
+    overflow-wrap: anywhere;
+  }
+  .pg-table-scroll .pg-table td:last-child .btn { min-height: 44px; }
 }
 
 /* ── The question workspace ──────────────────────────────────────────────── */
