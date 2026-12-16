@@ -20,3 +20,9 @@ export function reviewCanPractise(topic, rows, allowOutsideScopeReview = true) {
   if (!topic || (Array.isArray(topic.requestable) && !topic.requestable.length)) return false;
   return allowOutsideScopeReview || rows.some(row => row.id === topic.id);
 }
+
+// Component-local bilingual UI copy, following diagrams/kitText.js. This
+// label resolves a missing curriculum name; it carries no marking semantics.
+export function unknownTopicLabel(language) {
+  return language === 'hi' ? 'टॉपिक इस सूची में नहीं है' : 'Topic outside this list';
+}
