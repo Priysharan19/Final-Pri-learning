@@ -2,6 +2,7 @@
 // Pri Learning · Local backend — the entire platform running on this device.
 // Implements every API the UI uses against IndexedDB. No network required.
 // ─────────────────────────────────────────────────────────────────────────────
+import { savedHistoryFeedback, savedHistoryOriginal } from './historyFeedback.js';
 import { derivedMetaOff } from '../engine/derivedMetaOff.js';
 import { angleUnitOfSuffix } from '../engine/units.js';
 import {
@@ -5462,6 +5463,10 @@ const routes = {
     const ink = await get('inks', params.id);
     return {
       question: sanitize(q, row),
+      // Text that was already disclosed with this resolved submission. No
+      // new judgement, solution disclosure, or reconstructed page geometry.
+      savedFeedback: savedHistoryFeedback(row),
+      savedOriginal: savedHistoryOriginal(row),
       solution: q.multipart
         // A server-marked paper's parts carry the solutions its result disclosed.
         ? row.examServer
