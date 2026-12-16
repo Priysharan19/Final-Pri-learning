@@ -32,6 +32,7 @@
 // real student's handwriting or a physical device.
 // ─────────────────────────────────────────────────────────────────────────────
 import './support/hermetic.mjs';
+import './photo-annotation-provenance-check.mjs';
 import { createServer } from 'node:http';
 import { mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';

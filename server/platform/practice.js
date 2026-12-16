@@ -70,6 +70,7 @@ import { PYQ_RECORDS } from '../../client/src/engine/pyq/pyqArchive.js';
 import { pyqPayload } from '../../client/src/engine/pyq/pyqSchema.js';
 import { JEE_BAND_IDS, jeeBandCatalog, jeeBandRecords } from '../../client/src/engine/pyq/jeeBands.js';
 import { OriginalRefused, keepOriginal, originalProof, parseOriginal } from './originalWork.js';
+import { photoAnnotationFor } from './photoAnnotation.js';
 import { figureHasExternalRef } from './figureRefs.js';
 import { activeArm, activeExperiments, experimentStamp } from './experiments.js';
 import { buildHelpPlan, causeFromWork, helpPlanBodyError, HELP_PLAN_ATTEMPTS, TUTOR_POLICY_EXPERIMENT, TUTOR_POLICY_VERSION, tutorPolicyServerEnabled } from './helpPlan.js';
@@ -1671,7 +1672,9 @@ export function createPracticeRouter(db, { transcribe = transcribeHandwriting, e
         if (!byWorking) workingLatex = readLines.filter(l => cleanLatex(l?.latex)).map(l => ({ text: String(l.text ?? ''), latex: cleanLatex(l.latex) }));
         reading = { text, needsConfirmation, corrected, reused: read.reused === true, recognizedAt: Date.now(),
           studentConfirmed: false, excludedLines: floored.excluded, lineStates,
-          readLines: readLines.map(l => ({ text: String(l?.text ?? ''), confidence: Number(l?.confidence), uncertain: l?.uncertain === true })), floor: floorOf };
+          readLines: readLines.map(l => ({ text: String(l?.text ?? ''), confidence: Number(l?.confidence), uncertain: l?.uncertain === true })),
+          annotationLines: readLines.map(l => ({ text: l?.text, box: l?.box, confidence: l?.confidence, uncertain: l?.uncertain })),
+          annotationSubmitted: (byWorking ? answerLines : stepsSent).filter((_,i) => !floored.excluded.includes(i)), floor: floorOf };
       }
 
       // ── 2. Mark ──────────────────────────────────────────────────────────
@@ -1940,6 +1943,14 @@ export function createPracticeRouter(db, { transcribe = transcribeHandwriting, e
             receipt: response.reading?.receipt || (typeof body.transcriptionReceipt === 'string' ? body.transcriptionReceipt : null) } });
         if (kept.saved) keptOriginal = kept.row;
         response.original = kept.saved ? { ...originalProof(kept.row), saved: true } : { sha256: original.sha256, saved: false, reason: kept.reason };
+        // parseOriginal has already proven the photo is the exact same
+        // picture sent for this read. Bind only unambiguous report lines to
+        // the provider's own estimated positions, in the immutable receipt.
+        if (resolved && kept.saved && original.kind === 'image' && reading) {
+          const annotation = photoAnnotationFor({ original: response.original, submissionId, attemptId,
+            report: response.stepReport, readLines: reading.annotationLines, submittedLines: reading.annotationSubmitted, floor: reading.floor });
+          if (annotation) response.original.annotation = annotation;
+        }
       } else if (original) response.original = { sha256: original.sha256, saved: false, reason: 'not-an-attempt' };
       records.unshift(['practice-grade', idKey, JSON.stringify(response), hash]);
       if (resolved) records.push(['practice-completion', qid, JSON.stringify({ attemptId, submissionId }), hash]);
