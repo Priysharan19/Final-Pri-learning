@@ -229,11 +229,19 @@ function HistoryForProfile() {
   }, [data]);
 
   async function openDetail(id) {
+    const item = data?.items?.find(row => row.id === id);
+    if (item?.fromAnotherDevice && !item.savedOriginal) return;
     detailGate.current?.cancel();
     if (open?.id === id) { setOpen(null); return; }
     const gate = createHistoryLoadGate();
     detailGate.current = gate;
     setOpen(null);
+    if (item?.fromAnotherDevice) {
+      // The restored question/answer were never synced. Only the proof that
+      // the server grader already named can open an original-only view.
+      if (item.savedOriginal && gate.current()) setOpen({ id, detail: { savedOriginal: item.savedOriginal } });
+      return;
+    }
     try {
       const detail = await api.get(`/history/${id}/detail`);
       if (gate.current()) setOpen({ id, detail });
@@ -350,7 +358,7 @@ function HistoryForProfile() {
             {g.items.map(item => (
               <div key={item.id} className={`hist-row in-led-row${open?.id === item.id ? ' is-sel' : ''}`} data-question-id={item.id}
                 style={{ '--cc': `var(${chapterColour(item.subtopic)})` }}>
-                <button className="hist-main in-led-main" aria-expanded={open?.id === item.id} tabIndex={item.id === activeId ? 0 : -1}
+                <button className="hist-main in-led-main" aria-expanded={open?.id === item.id} aria-disabled={item.fromAnotherDevice && !item.savedOriginal || undefined} tabIndex={item.id === activeId ? 0 : -1}
                   onFocus={() => setActiveRow(item.id)} onClick={() => openDetail(item.id)}>
                   <i className="in-led-cc" aria-hidden="true" />
                   <span className="in-led-id">{difficultyLabel(item.difficulty, t)}</span>
@@ -488,7 +496,7 @@ function HistoryForProfile() {
               aria-label={t(item.bookmarked ? 'history.removeBookmarkOn' : 'history.addBookmarkOn', { topic: item.subtopicName })}
               aria-pressed={!!item.bookmarked}
               onClick={() => toggleBookmark(item.id)}><Icon name="bookmark" size={17} /></button>
-            <button className="hist-main" onClick={() => openDetail(item.id)}>
+            <button className="hist-main" aria-disabled={item.fromAnotherDevice && !item.savedOriginal || undefined} onClick={() => openDetail(item.id)}>
               <div className="hist-top">
                 <span className={`hist-verdict ${item.correct ? 'good' : item.correct === false ? 'bad' : ''}`}>
                   {item.correct ? <Icon name="check" size={15} /> : item.correct === false ? <Icon name="correction" size={15} /> : '·'}
