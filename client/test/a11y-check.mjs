@@ -1236,6 +1236,34 @@ async function run() {
       // topic table is the page's content; the skeleton alone is not.
       await page.waitForSelector('.pg-table', { timeout: 20000 });
       await wait(page, 900);
+      // The real shared progress table must expose a keyboard scroll action
+      // exactly when needed, including after a viewport resize.
+      const full = page.viewportSize();
+      const tableRegion = page.locator('.pg-table-scroll');
+      const scrollStateMatches = () => {
+        const el = document.querySelector('.pg-table-scroll');
+        if (!el) return false;
+        const overflowing = el.scrollWidth > el.clientWidth + 1;
+        return overflowing
+          ? el.getAttribute('tabindex') === '0' && el.getAttribute('role') === 'region' && el.getAttribute('aria-labelledby') === 'pg-topics'
+          : el.getAttribute('tabindex') === null && el.getAttribute('role') === null;
+      };
+      await page.waitForFunction(scrollStateMatches, undefined, { timeout: 5000 });
+      try {
+        await page.setViewportSize({ width: 390, height: 844 });
+        await page.waitForFunction(() => {
+          const el = document.querySelector('.pg-table-scroll');
+          return el?.scrollWidth > el?.clientWidth + 1 && el.getAttribute('tabindex') === '0';
+        }, undefined, { timeout: 5000 });
+        await page.waitForFunction(scrollStateMatches, undefined, { timeout: 5000 });
+        await tableRegion.evaluate(el => { el.scrollLeft = 0; });
+        await tableRegion.focus();
+        await page.keyboard.press('ArrowRight');
+        await page.waitForFunction(() => document.querySelector('.pg-table-scroll').scrollLeft > 0, undefined, { timeout: 2000 });
+      } finally {
+        await page.setViewportSize(full);
+      }
+      await page.waitForFunction(scrollStateMatches, undefined, { timeout: 5000 });
     });
 
     // Both editions' Progress is the shared evidence page (progress/EvidenceProgress.jsx):
@@ -1603,7 +1631,7 @@ async function run() {
       const validScroll = page.locator('#st-valid-scroll');
       await validScroll.focus();
       await page.keyboard.press('ArrowRight');
-      await page.waitForFunction(() => document.getElementById('st-valid-scroll').scrollLeft > 0, { timeout: 2000 });
+      await page.waitForFunction(() => document.getElementById('st-valid-scroll').scrollLeft > 0, undefined, { timeout: 2000 });
 
       selfTest = {
         headings: res.headings.length > 1,
