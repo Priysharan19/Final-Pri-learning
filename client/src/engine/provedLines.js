@@ -521,7 +521,7 @@ const DISPLAY_FIELDS = ['tickClass', 'notRequired', 'reasonId', 'correctedLine',
 export function adoptProved(displayed, shown) {
   if (!displayed || !shown || !Array.isArray(displayed.lines) || !Array.isArray(shown.lines) || displayed.lines.length !== shown.lines.length) return displayed;
   const brk = displayed.lines.findIndex(l => l?.status === 'break');
-  let n = 0;
+  let n = 0, targetedBreak = -1, targetedThrough = -1;
   const lines = displayed.lines.map((l, i) => {
     const w = shown.lines[i];
     if (!l || !w || String(w.text ?? '') !== String(l.text ?? '')) return l;
@@ -529,6 +529,13 @@ export function adoptProved(displayed, shown) {
       // The final-answer-only exact display guard is the only pass that may
       // retract a contradicted displayed tick. Text identity is mandatory.
       // Its proof is supplied by the server after all mark decisions.
+      if (exactDisplayWitness(w) && w.fact?.targeted === true) {
+        const readable = !l.unread && !l.unreadable && !l.ambiguous && l.read !== 'conventional' && !l.candidate && !l.pageClaimHeld && !l.context;
+        if (!readable) return l;
+        if (w.status === 'break' && !l.slipFollow && (l.status === 'ok' || openNote(l))) { targetedBreak = targetedThrough = i; n++; return w; }
+        if (w.status === 'note' && w.followsFromError === true && w.followsFrom === targetedBreak + 1 && targetedBreak >= 0 && i === targetedThrough + 1 && (l.status === 'ok' || openNote(l) || (l.status === 'note' && l.slipFollow === true))) { targetedThrough = i; n++; return w; }
+        return l;
+      }
       if (exactDisplayWitness(w) && (w.status === 'break' || w.status === 'note') && (l.status === 'ok' || openNote(l))) { n++; return w; }
       // a heading is context, never a tick; a page-proved tick may replace any open note, an older proved tick only an unjudged one
       if (w.context === true && (['heading', 'restated', 'substitution-defined', 'method-stated', 'defines'].includes(w.tickClass) || NEUTRAL_CLASSES.has(w.tickClass)) && openNote(l)) { n++; return w; }
