@@ -259,6 +259,24 @@ const phrase = (m, i) => m.marks.find(x => x.n === i + 1)?.phrase ?? null;
     ['= e^u × 2', prior], ['dy/dx = e^u × 2.0', prior],
   ]) ok(exponentialPageClaim(line, ctx, before) === null, 'exponential proof abstains: ' + line + ' / ' + before.join('; '));
   ok(exponentialPageContext('Differentiate $y = e^{2x+6}$ at x = 1.') === null, 'exponential point request not treated as a function');
+  // An unread prior line may contain the very definition (or redefinition)
+  // on which this display-only proof depends. Its text is not evidence.
+  const { pageClaimLines } = await import('../../client/src/engine/pageClaimLines.js');
+  const question = { contentId: 'gen:y12-chain', prompt: 'Differentiate $y = e^{2x+6}$ using the chain rule.' };
+  const definition = { text: prior[0], status: 'note' };
+  for (const factor of ['2', '3']) {
+    const claim = { text: 'dy/dx = e^u × ' + factor, status: 'note' };
+    const proof = pageClaimLines(question, { lines: [definition, claim] }, () => true);
+    ok(proof.lines[1].status === (factor === '2' ? 'ok' : 'break'), 'readable prior supports exponential proof: ' + factor);
+    for (const flag of ['unread', 'unreadable']) {
+      for (const prefix of [[{ ...definition, [flag]: true }], [definition, { text: '?', status: 'note', [flag]: true }]]) {
+        const report = { lines: [...prefix, claim] };
+        const next = pageClaimLines(question, report, () => true);
+        ok(next.lines.at(-1) === claim, 'exponential proof holds uncertain prior context: ' + flag + ' / ' + factor);
+      }
+    }
+  }
+
 }
 // ── a line in the student's own letter (Let u = …) or at the student's own point (At x = 1): judged there (live defect, 1 Dec 2026, p07 of the real-photo run) ──────
 // `dy/dx = 5u^4 × 2` is TRUE after `Let u = 2x + 6`, and was crossed ("does not follow from the question") because u was left unbound; the false cross also took the

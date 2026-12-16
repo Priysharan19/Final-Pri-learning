@@ -31,7 +31,9 @@ export function pageClaimLines(q, report, open) {
     if (!l || exponentialBreak || i >= limit || !open(l, i) || l.unread || l.unreadable || !/=/.test(texts[i])) return l;
     let r = null;
     try { r = pageClaims(texts[i], ctx, texts.slice(0, i), known); } catch { r = null; }
-    if (!r && exponential) {
+    // The substitution proof depends on all prior context being readable:
+    // an unread line may contain its definition or a hidden redefinition.
+    if (!r && exponential && !report.lines.slice(0, i).some(p => !p || p.unread || p.unreadable)) {
       try { r = exponentialPageClaim(texts[i], exponential, texts.slice(0, i)); } catch { r = null; }
       if (r?.status === 'break') exponentialBreak = true;
     }
