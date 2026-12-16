@@ -26,6 +26,13 @@ const model = await import('../src/components/originalWorkModel.js');
 const en = (await import('../src/i18n/strings.en.js')).default;
 const hi = (await import('../src/i18n/strings.hi.js')).default;
 
+// Exact saved attempt identity is a second independent check, in addition to bytes.
+const expectedOriginal = { id: 'original', kind: 'image', questionId: 'question', submissionId: 'submission', attemptId: 'attempt' };
+assert.equal(model.originalMatchesIdentity(expectedOriginal, expectedOriginal), true);
+for (const k of Object.keys(expectedOriginal)) assert.equal(model.originalMatchesIdentity({ ...expectedOriginal, [k]: 'wrong' }, expectedOriginal), false);
+assert.equal(model.originalMatchesIdentity(null, expectedOriginal), false);
+assert.equal(model.originalMatchesIdentity(null, null), true);
+
 let passed = 0;
 const ok = (c, m) => { assert.ok(c, m); passed++; };
 const eq = (a, b, m) => { assert.deepEqual(a, b, m); passed++; };
