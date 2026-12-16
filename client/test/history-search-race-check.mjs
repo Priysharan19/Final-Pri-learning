@@ -5,6 +5,7 @@
 // under the new query: "N found" counted a stale page, then the effect blanked
 // it to the skeleton and refilled it — a count that vanished after it looked
 // settled. This replays that render sequence without a browser.
+import './history-feedback-replay-check.mjs';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { historyListKey, historyListRequest, historyRowsFor } from '../src/pages/historyLoadLifecycle.js';
