@@ -3,6 +3,7 @@
 // Implements every API the UI uses against IndexedDB. No network required.
 // ─────────────────────────────────────────────────────────────────────────────
 import { originalProofForRestoredAttempt } from '../platform/restoredOriginalProof.js';
+import { remoteEventPrefix } from '../platform/syncReplicaState.js';
 import { savedHistoryFeedback, savedHistoryOriginal } from './historyFeedback.js';
 import { derivedMetaOff } from '../engine/derivedMetaOff.js';
 import { angleUnitOfSuffix } from '../engine/units.js';
@@ -5281,10 +5282,18 @@ const routes = {
       if (!a.remoteEventId || !a.questionId || local.has(a.questionId)) continue;
       restoredByQ[a.questionId] = a;   // latest wins (answer order)
     }
-    for (const a of Object.values(restoredByQ)) {
+    // Read the bounded replica cache only for legacy restored attempts whose
+    // original proof has not been recorded. A missing/evicted event remains
+    // history without a preview; never reconstruct a proof from a verdict.
+    const restored = Object.values(restoredByQ);
+    const legacyIds = new Set(restored.filter(a => !a.restoredOriginalProof && a.remoteDeviceId === 'server-grader').map(a => remoteEventPrefix(p.id)+a.remoteEventId));
+    const cached = legacyIds.size
+      ? new Map((await all('device').catch(() => [])).filter(row => legacyIds.has(row.id)).map(row => [row.id, row]))
+      : new Map();
+    for (const a of restored) {
       const inChapter = indiaChapter(a.subtopic);
       const certified = Number.isInteger(a.marksEarned) && Number.isInteger(a.marksPossible);
-      const savedOriginal = originalProofForRestoredAttempt(a, p.id);
+      const savedOriginal = originalProofForRestoredAttempt(a, p.id, cached.get(remoteEventPrefix(p.id)+a.remoteEventId));
       list.push({
         id: a.questionId, subtopic: inChapter ? inChapter.id : entryIdOf(a.subtopic),
         subtopicName: inChapter?.name || SUBTOPIC_BY_ID[a.subtopic]?.name || a.subtopic,

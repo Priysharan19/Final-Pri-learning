@@ -469,9 +469,12 @@ const isPointConclusion = text => {
   return POINT_CONCLUSION.test(s)||((POINT_ROLE_WORD.test(s)||/\bpoint\b/iu.test(s))&&/[=:(,]/.test(s));
 };
 function pointRole(role) {
-  const s=role.toLowerCase().replace(/\$/g,'').replace(/[–—−]/g,'-').replace(/^(?:local|global|absolute)\s+/,'');
-  if (/^(?:minimum|min)\b/.test(s)) return 'minimum';
-  if (/^(?:maximum|max)\b/.test(s)) return 'maximum';
+  const text=role.toLowerCase().replace(/\$/g,'').replace(/[–—−]/g,'-');
+  const qualified=/^(local|global|absolute)\s+/.exec(text);
+  const scope=qualified ? (qualified[1]==='local'?'local:':'global:') : '';
+  const s=qualified ? text.slice(qualified[0].length) : text;
+  if (/^(?:minimum|min)\b/.test(s)) return scope+'minimum';
+  if (/^(?:maximum|max)\b/.test(s)) return scope+'maximum';
   if (/^(?:turning|stationary)\b/.test(s)) return s.split(/\s+/)[0];
   if (/^[xy]\s*-?\s*intercept/.test(s)) return s[0]+'-intercept';
   if (/^(?:ortho|circum|in)?cent(?:re|er)$/.test(s)) return s.replace(/center$/,'centre');
@@ -505,7 +508,10 @@ function pointRoleMatches(label,question) {
   // confirm instead of proposing a potentially unrelated named point.
   if(!asks.size)return !String(question?.askedPrompt??question?.prompt??'').trim();
   const role=pointRole(label);
-  return asks.has(role)||(asks.has('stationary')&&['minimum','maximum','turning'].includes(role))||(asks.has('turning')&&['minimum','maximum'].includes(role));
+  const broad=role.split(':').at(-1);
+  // An explicit scope must match (absolute and global are synonyms).
+  // An unqualified ask can still accept a more specific written label.
+  return asks.has(role)||asks.has(broad)||(asks.has('stationary')&&['minimum','maximum','turning'].includes(broad))||(asks.has('turning')&&['minimum','maximum'].includes(broad));
 }
 
 /**
@@ -809,6 +815,8 @@ function proposeFromWorking(lines, question = {}) {
     ...announced.flatMap(l => (l.found.status === 'proposed' ? [l.found.answer] : l.found.candidates))
   ], question);
   if (all.length > 1) return { status: 'ambiguous', candidates: all };
+  // A single coordinate pair does not answer a multi-role request.
+  if (type === 'point' && askedPointRoles(question).size > 1) return { status: 'none' };
   if (fromLast.status === 'proposed') return { status: 'proposed', answer: fromLast.answer, line: last.index };
   // Nothing on the last line (a comment, a note in the margin, words under the conclusion): the page's own conclusion
   // sentence a few lines up is the final answer when every line after it states no value.
@@ -946,7 +954,7 @@ export function lookedAt(lines, question = {}) {
   } else {
     if (type === 'point') {
       const found = answerFromLine(tidy, question);
-      best = found.status === 'proposed' ? found.answer : null;
+      best = found.status === 'proposed' && askedPointRoles(question).size <= 1 ? found.answer : null;
     } else {
       const cut = tidy.split(/[=⇒→:]|\bis\b/i).pop().trim();
       best = cut && readsAsAnswer(cut, question) ? cut : null;

@@ -68,6 +68,20 @@ for(const [prompt,written] of [
   const bare=proposeFinalAnswer([...working,'(2,3)'],question);
   ok(bare.status==='proposed'&&bare.answer==='(2,3)','unlabelled pair remains answer-blind: '+prompt);
 }
+for(const [prompt,written] of [
+  ['Find the global maximum point.','Local maximum at (2,3)'],
+  ['Find the absolute minimum point.','Local minimum at (2,3)'],
+  ['Find the local maximum point.','Global maximum at (2,3)'],
+  ['Find the global minimum point.','Minimum at (2,3)'],
+  ['Find the minimum and maximum turning points.','Minimum at (2,3)'],
+  ['Find the minimum and maximum turning points.','(2,3)'],
+]){
+  const q={...point,prompt},r=proposeFinalAnswer([written],q);
+  ok(r.status==='none'&&r.best===null,'scope/multiple-role abstention: '+prompt+' / '+written);
+}
+ok(proposeFinalAnswer(['Absolute maximum at (2,3)'],{...point,prompt:'Find the global maximum point.'}).answer==='(2,3)','global and absolute synonyms');
+ok(proposeFinalAnswer(['Local maximum at (2,3)'],{...point,prompt:'Find the local maximum point.'}).answer==='(2,3)','matching local scope');
+ok(proposeFinalAnswer(['Minimum at (2,3)','Maximum at (2,3)'],{...point,prompt:'Find the minimum and maximum points.'}).status==='none','distinct roles with same pair still require confirmation');
 ok(proposeFinalAnswer(['Minimum at (2,3)','Maximum at (4,5)'],point).status==='none','incompatible final role cannot fall back to earlier pair');
 ok(proposeFinalAnswer(['Centre: (2,3)'],{...point,prompt:'Find the centre of the circle.'}).answer==='(2,3)','matching centre conclusion');
 ok(proposeFinalAnswer(['Minimum at (2,3)'],{...point,prompt:'Find the stationary point.'}).answer==='(2,3)','specific extremum is a candidate for the broader point ask');

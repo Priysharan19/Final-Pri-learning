@@ -109,6 +109,15 @@ assert.equal(byId['q-first-3'].savedOriginal.kind, 'strokes');
 assert.equal(byId['q-first-3'].hasInk, true);
 assert.equal(byId['q-first-3'].viaInk, true);
 assert.equal(history.counts.ink, 2);
+// Model an upgrade from the preceding version: cursor has already advanced
+// and the canonical events are cached, but the attempt rows lack proofs.
+const oldRows=(await byIndex('attempts','pid','p2'));
+for(const r of oldRows){const {restoredOriginalProof:unused,...legacy}=r;await put('attempts',legacy);}
+const upgraded=await dispatch('POST','/history/list',{pageSize:50});
+assert.deepEqual(upgraded.items.map(i=>i.savedOriginal),history.items.map(i=>i.savedOriginal));
+assert.deepEqual((await byIndex('attempts','pid','p2')).map(r=>r.restoredOriginalProof),oldRows.map(()=>undefined));
+assert.deepEqual(upgraded.counts,history.counts);
+
 assert.deepEqual((await dispatch('POST','/history/list',{ pageSize:50,filter:'ink' })).items.map(i=>i.id),['q-first-3','q-first-2']);
 eq('a client\'s own claim of a mark is not a History row', byId['q-claim'], undefined);
 eq('the filters count them', [history.counts.all, history.counts.correct, history.counts.wrong], [3, 2, 1]);
