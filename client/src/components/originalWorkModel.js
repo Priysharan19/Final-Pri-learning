@@ -96,6 +96,14 @@ export function fetchedPhase(original, markSha256) {
   return original.sha256 === markSha256 ? 'ready' : 'mismatch';
 }
 
+// For a saved practice original, digest equality alone is not identity: the
+// exact server question, resolving submission and attempt must also match.
+export function originalMatchesIdentity(original, expected) {
+  if (!expected) return true;
+  return ['id','kind','questionId','submissionId','attemptId'].every(key =>
+    typeof expected[key] === 'string' && expected[key] !== '' && original?.[key] === expected[key]);
+}
+
 /** The reading layer, for the small "what Pri read" line. */
 export function readingLayer(reading) {
   if (!reading || typeof reading !== 'object') return null;
