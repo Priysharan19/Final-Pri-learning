@@ -116,13 +116,13 @@
    }
   },
   "algebra equation": {
-   "count": 270,
+   "count": 271,
    "example": {
     "id": "gen:y11-quadfunc:d2:aaadc5a",
     "line": "y=0"
    },
    "byKind": {
-    "generated": 89,
+    "generated": 90,
     "bank": 81,
     "bank-worked": 100
    }
@@ -624,16 +624,6 @@
    "example": {
     "id": "gen:me12-induction:d4:e1adf9d",
     "line": "n=k+1"
-   },
-   "byKind": {
-    "generated": 1
-   }
-  },
-  "true line crossed": {
-   "count": 1,
-   "example": {
-    "id": "gen:y11-probability:d4:a4bec49",
-    "line": "=(67/91)"
    },
    "byKind": {
     "generated": 1

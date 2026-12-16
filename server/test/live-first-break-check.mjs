@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import { exactPageFeedback } from '../../client/src/engine/exactPageFeedback.js';
 import { adoptProved } from '../../client/src/engine/provedLines.js';
 import { MARKER_OPS, stepEvidence, practiceMarksEarned } from '../platform/markerOps.js';
+import { generateQuestion, loadAllBanks } from '../../client/src/engine/generators/index.js';
 
 let checks=0;
 const ok=(v,m)=>{assert.ok(v,m);checks++;};
@@ -72,4 +73,48 @@ ok(c.lines.every(l=>l.fact?.targeted!==true),'no orphan follow-through after blo
 const d=structuredClone(a);d.lines[3].ambiguous=true;
 const e=adoptProved(d,b);
 ok(e.lines[2].followsFromError===true&&!e.lines[4].followsFromError,'adoption stops conditional chain at ambiguous row');
+// A missing reading can contain an independent definition of C or a new
+// integral. Never infer a false equality across that missing scope.
+await loadAllBanks();
+const integral={...generateQuestion('y12-integration',1,7),_marking:'final-answer-only'};
+const chain=['∫ 12x dx = 6x^2+C','= 6x^2+7+C'];
+const noGap=run(integral,chain,'6x^2');
+eq(shown(noGap).lines[1].fact?.proof,'exact-display-false','uninterrupted same-C contradiction still caught');
+for(const [rows,gaps,label] of [[chain,[1],'excluded reading'],[[chain[0],'',chain[1]],undefined,'blank separator']]){
+  const r=run(integral,rows,'6x^2',gaps);
+  const off=stepEvidence(integral,'6x^2',rows.join('\n'),r.result,{slipWarnings:true,displayFinalOnly:true,exactPageFeedback:false,...(gaps?{gaps}:{})});
+  const before=off.shownReport?adoptProved(off.stepReport,off.shownReport):off.stepReport;
+  eq(shown(r).lines[1].status,before.lines[1].status,label+' preserves previous display judgement');
+  ok(!shown(r).lines.some(l=>l.fact?.proof==='exact-display-false'),label+' no new false cross');
+  eq(r.evidence.stepReport,off.stepReport,label+' deciding report unchanged');
+  eq(practiceMarksEarned(integral,r.result,r.evidence,1),1,label+' correct score unchanged');
+}
+const faultRows=['2+2=5'],holdRows=['∫ 3x^2 dx = x^3+C'];
+for(const [rows,proof] of [[faultRows,'exact-display-false'],[holdRows,'exact-display-hold']]){
+  const original=report(rows,[0]);
+  const witness=exactPageFeedback(integral,original,rows.join('\n'));
+  eq(witness.lines[0].fact?.proof,proof,'real generic display witness');
+  for(const flags of [{state:'unread'},{unread:true},{unreadable:true},{ambiguous:true},{read:'conventional'},{candidate:true},{pageClaimHeld:true},{slipFollow:true}]){
+    const base=report(rows);Object.assign(base.lines[0],flags);
+    eq(adoptProved(base,witness),base,'generic adoption preserves '+Object.keys(flags)[0]);
+  }
+}
+for(const flags of [{unread:true},{ambiguous:true},{read:'conventional'},{state:'unread'}]){
+  const base=report(chain,[0,1]);Object.assign(base.lines[0],flags);
+  eq(exactPageFeedback(integral,base,chain.join('\n')),base,'no generic proof crosses prior '+Object.keys(flags)[0]);
+  const witness=exactPageFeedback(integral,report(chain,[0,1]),chain.join('\n'));
+  eq(adoptProved(base,witness),base,'no generic adoption crosses prior '+Object.keys(flags)[0]);
+}
+// Two mutually exclusive branches followed by their sum are not a claim
+// that the second branch alone equals the total (real issued seed examples).
+for(const [seed,rows,answer] of [
+  [7,['(2/14)*(1/13)=(1/91)','(12/14)*(11/13)=(66/91)','=(67/91)'],'67/91'],
+  [19,['(5/11)*(4/10)=(2/11)','(6/11)*(5/10)=(3/11)','=(5/11)'],'5/11'],
+]){
+  const question={...generateQuestion('y11-probability',4,seed),_marking:'final-answer-only'};
+  const r=run(question,rows,answer);
+  ok(!shown(r).lines.some(l=>l.status==='break'),'correct branch sum has no cross, seed '+seed);
+  ok(!shown(r).lines.some(l=>l.fact?.proof==='exact-display-false'),'generic witness never infers a branch equality, seed '+seed);
+  eq(practiceMarksEarned(question,r.result,r.evidence,1),1,'branch sum score unchanged, seed '+seed);
+}
 console.log(`LIVE FIRST BREAK: PASS: ${checks} checks (reconstructed prompts; real markerOps and adoptProved; no provider calls)`);

@@ -218,14 +218,11 @@ function goalTransform(prompt,defs,text,above){
   return null;
 }
 function equalityWitness(defs,text,above,prompt){
-  let sides=parts(text);
-  if(sides[0]===''&&above.length){
-    const prev=parts(above.at(-1));
-    const closed=prev.length>=3&&/^[A-Za-z]$/.test(prev[0])?prev.slice(1):prev;
-    const values=closed.map(rationalText);
-    if(closed.length<2||values.some(v=>!v)||!values.every(v=>sameFraction(v,values[0])))return null;
-    sides=[closed.at(-1),...sides.slice(1)];
-  }
+  const sides=parts(text);
+  // A leading '=' can introduce a sum of independent branch calculations
+  // rather than equate to the previous component. The generic exact witness
+  // requires both sides to be written; existing line-chain and prompt-bound
+  // integral witnesses have their own scope checks.
   if(sides.length<2||sides.some(s=>!s)||/[<>≤≥≈≠:%°;,\[\]|]/.test(norm(text))||/⇒|→|=>|->/.test(text)||approximate.test(text))return null;
   if(above.some(t=>scopeBoundary(t)))return null;
   // A first label does not certify the calculation after it. A function
@@ -266,7 +263,7 @@ const givenXLogX = new RegExp(String.raw`^x\s*(?:\*\s*)?${naturalLogX}$`);
 const logOffset = new RegExp(String.raw`^${naturalLogX}\s*([+-])\s*(\d+(?:\.\d+)?)$`);
 const logDerivative = /^y'\s*(?:\(\s*x\s*\))?$|^dy\s*\/\s*dx$/;
 const targetApprox = /\b(?:round(?:ed|ing)?|approximate(?:ly)?|estimate|decimal places?|significant figures?|nearest|show|prove|verify|check|claim|student writes)\b/i;
-const cleanFollowLine = l => !!l && !l.unreadable && !l.unread && !l.ambiguous && l.read !== 'conventional' && !l.candidate && !l.pageClaimHeld;
+const cleanFollowLine = l => !!l && l.state !== 'unread' && !l.unreadable && !l.unread && !l.ambiguous && l.read !== 'conventional' && !l.candidate && !l.pageClaimHeld;
 const cleanLine = l => cleanFollowLine(l) && !l.slipFollow;
 function logProductWitness(q,prompt,originals,lines,i,gaps){
   if(i!==1||gaps.has(i)||!cleanLine(lines[0])||targetApprox.test(prompt)||!/\b(?:find|calculate|determine)\b[^.?]{0,60}\b(?:minimum turning point|maximum turning point|stationary point|turning point)\b/i.test(prompt))return null;
@@ -374,9 +371,15 @@ export function exactPageFeedback(q,report,working,{latex=null,displayFinalOnly=
 function checkPage(q,report,originals,prompt,bank,gaps){
   const defs=bank?null:functionDefs(q),goal=bank?null:directIntegralPrompt(prompt);
   const limit=report.lines.findIndex(l=>l?.status==='break');
-  const out=report.lines.slice();let changed=false;
+  const out=report.lines.slice();let changed=false,scopeUnknown=false;
   for(let i=0;i<out.length&&(limit<0||i<limit);i++){
-    const l=out[i];if(!l||l.unreadable||l.unread||l.ambiguous||l.read==='conventional'||l.candidate||l.slipFollow||l.context||l.note==='Follows from the earlier slip.'||scopeBoundary(l.text))continue;
+    const l=out[i];
+    // A missing, blank or unreliable row may contain a new binding,
+    // substitution or integration constant. None of the page witnesses can
+    // prove the earlier scope survived it. Keep the existing report there,
+    // and do not use that scope for any later exact-display witness.
+    if(gaps.has(i)||!cleanFollowLine(l))scopeUnknown=true;
+    if(scopeUnknown||l.slipFollow||l.context||l.note==='Follows from the earlier slip.'||scopeBoundary(l.text))continue;
     const raw=originals[i];
     const hit=boundedProof(()=> {
       const targeted=cleanLine(l)?targetWitness(q,prompt,originals,out,i,gaps):null;

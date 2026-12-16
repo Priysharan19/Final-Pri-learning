@@ -455,8 +455,58 @@ function pointParts(text) {
 
 // A tightly scoped conclusion label, not a scan for any pair embedded in prose.
 // Do not remove an arbitrary clause (e.g. "not at" or "try the point").
-const POINT_CONCLUSION = /^(?:(?:so|hence|thus|therefore|finally)[\s,]+)?(?:the\s+)?(?:(?:local\s+|global\s+|absolute\s+)?(?:minimum|maximum)(?:\s+(?:turning|stationary)\s+point)?|(?:turning|stationary)\s+point|vertex)\b(?:\s+is\b)?(?:\s+at\b)?\s*[:=]?\s*/iu;
-const isPointConclusion = text => POINT_CONCLUSION.test(stripSentence(text));
+const POINT_ROLE = String.raw`(?:(?:local\s+|global\s+|absolute\s+)?(?:minimum|maximum|min|max)(?:\s+(?:(?:turning|stationary)\s+)?points?)?|(?:turning|stationary)\s+points?|vertex|\$?[xy]\$?\s*[-–—−]?\s*intercepts?|(?:ortho|circum|in)?cent(?:re|er)|centroid|midpoint|mean\s+point|image(?:\s+of\s+(?:this|the)\s+point)?|intersection(?:\s+point)?|points?\s+of\s+(?:intersection|inflection)|inflection\s+point|endpoints?)`;
+const POINT_CONCLUSION = new RegExp(String.raw`^(?:the\s+)?(?:\*\*|__)?(${POINT_ROLE})\b(?:\*\*|__)?(?:\s+is\b)?(?:\s+at\b)?\s*[:=]?\s*`, 'iu');
+const POINT_ROLE_WORD = new RegExp(String.raw`(?:^|[^\p{L}])${POINT_ROLE}\b`, 'iu');
+const POINT_LEAD = /^(?:(?:so|hence|thus|therefore|finally)\b(?:\s*[:,.]\s*|\s+)|(?:(?:final\s+)?answer|ans|conclusion|solution|result)\b(?:\s*[:=.]\s*|\s+is\s+|\s+are\s+|\s+))/iu;
+function pointLead(text){
+  let s=stripSentence(text);
+  for(let i=0;i<3;i++){const next=s.replace(POINT_LEAD,'').trim();if(next===s)break;s=next;}
+  return s;
+}
+const isPointConclusion = text => {
+  const s=pointLead(text);
+  return POINT_CONCLUSION.test(s)||((POINT_ROLE_WORD.test(s)||/\bpoint\b/iu.test(s))&&/[=:(,]/.test(s));
+};
+function pointRole(role) {
+  const s=role.toLowerCase().replace(/\$/g,'').replace(/[–—−]/g,'-').replace(/^(?:local|global|absolute)\s+/,'');
+  if (/^(?:minimum|min)\b/.test(s)) return 'minimum';
+  if (/^(?:maximum|max)\b/.test(s)) return 'maximum';
+  if (/^(?:turning|stationary)\b/.test(s)) return s.split(/\s+/)[0];
+  if (/^[xy]\s*-?\s*intercept/.test(s)) return s[0]+'-intercept';
+  if (/^(?:ortho|circum|in)?cent(?:re|er)$/.test(s)) return s.replace(/center$/,'centre');
+  if (/^image\b/.test(s)) return 'image';
+  if (/\bintersection\b/.test(s)) return 'intersection';
+  if (/\binflection\b/.test(s)) return 'inflection';
+  return s.replace(/s$/,'');
+}
+// Bind a labelled conclusion only to a quantity named in the public ask, not
+// a role mentioned in the setup. Several requested roles leave the choices
+// unresolved rather than guessing which point is meant.
+function askedPointRoles(question) {
+  // The issued catalogue uses Markdown emphasis and inline TeX around the
+  // requested labels (e.g. **$y$-intercept**). Strip presentation only for
+  // lexical role matching; never use it to compute a coordinate.
+  const prompt=String(question?.askedPrompt??question?.prompt??'').replace(/\\(?:text|mathrm|textbf|operatorname)\s*\{([^{}]{1,80})\}/g,'$1').replace(/\\[()\[\]]|[*`$]|__/g,'');
+  const roles=new Set();
+  const det=String.raw`(?:(?:the|its|their|this|that|a|an)\s+)?`;
+  const ask=new RegExp(String.raw`\b(?:find|determine|calculate|state|give|identify|write|work\s+out|what\s+(?:is|are))\s+${det}(?:(?:coordinates?|location)\s+of\s+${det})?(${POINT_ROLE})\b`, 'giu');
+  for (const m of prompt.matchAll(ask)) {
+    roles.add(pointRole(m[1]));
+    const next=prompt.slice(m.index+m[0].length).match(new RegExp(String.raw`^\s*(?:and|or)\s+${det}(${POINT_ROLE})\b`, 'iu'));
+    if(next)roles.add(pointRole(next[1]));
+  }
+  return roles;
+}
+function pointRoleMatches(label,question) {
+  const asks=askedPointRoles(question);
+  // An explicitly named role is not a generic coordinate pair. When a
+  // public ask exists but its role is not understood, ask the student to
+  // confirm instead of proposing a potentially unrelated named point.
+  if(!asks.size)return !String(question?.askedPrompt??question?.prompt??'').trim();
+  const role=pointRole(label);
+  return asks.has(role)||(asks.has('stationary')&&['minimum','maximum','turning'].includes(role))||(asks.has('turning')&&['minimum','maximum'].includes(role));
+}
 
 /**
  * An ordered pair. Written as a pair it is taken as written. Written as its
@@ -465,24 +515,21 @@ const isPointConclusion = text => POINT_CONCLUSION.test(stripSentence(text));
  * else is left for the student.
  */
 function pointFromLine(s, question) {
-  const labelled = s.replace(POINT_CONCLUSION, '').trim();
-  if (labelled !== s && labelled.startsWith('(')) return readsAsAnswer(labelled, question)
-    ? { status: 'proposed', answer: labelled } : { status: 'none' };
-  const whole = valueOf(s, question);
-  if (whole) return { status: 'proposed', answer: whole };
-  let text = withoutCondition(s);
+  // A point may be read only from a whole, tightly scoped statement. Do
+  // not use valueOf/fromLastConnector here: cutting at arbitrary prose,
+  // ':' or '=' can erase a different, negated or compound point label.
+  let text=pointLead(s);
+  const label=POINT_CONCLUSION.exec(text);
+  if(label){
+    if(!pointRoleMatches(label[1],question))return {status:'none'};
+    text=text.slice(label[0].length).trim();
+  }else{
+    // Neutral labels explicitly naming the pair, without a semantic role.
+    text=text.replace(/^(?:the\s+)?(?:point|coordinates?)\s+(?:is|are|at)\b\s*[:=]?\s*/iu,'').trim();
+  }
+  if(readsAsAnswer(text,question))return {status:'proposed',answer:text};
   // "x = 1 or y = 0" offers alternatives, not the two coordinates of a point.
   if (!text || /(^|[^\p{L}])(or|या)(?=[^\p{L}]|$)/iu.test(text)) return { status: 'none' };
-  const rel = relations(text).filter(r => r.kind === 'arrow' || r.kind === 'colon');
-  const words = answerWords(text);
-  const lead = [...rel, ...words].sort((a, b) => a.end - b.end);
-  // Drop a lead-in ("so the point is", "∴", "vertex:") but never a coordinate name.
-  for (const cut of lead.reverse()) {
-    // "Ans. 4, 0": the stop belongs to the abbreviation, not to the first
-    // coordinate (the same rule valueOf applies) — never "(. 4, 0)".
-    const rest = text.slice(cut.end).replace(/^\s*[.:,]\s+/, '').trim();
-    if (segments(rest).length === 2) { text = rest; break; }
-  }
   const parts = segments(text);
   if (parts.length !== 2) return { status: 'none' };
   const read = parts.map(part => {
@@ -638,9 +685,10 @@ function answerFromJoinedLine(line, question = {}) {
     const bound = valueOfNamed(tidy, named, question);
     if (bound) return bound;
   }
+  // Point statements never go through the generic connector/label fallback.
+  if(type==='point')return pointFromLine(tidy,question);
   const s = fromLastConnector(tidy);
   if (!s) return { status: 'none' };
-  if (type === 'point') return pointFromLine(s, question);
   if (type === 'set') {
     const listed = setFromLine(s, question);
     if (listed) return listed;
