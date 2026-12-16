@@ -25,7 +25,8 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { useT } from '../i18n/index.js';
 import { cloud } from '../platform/cloudTransport.js';
-import { fetchedPhase, markBoxes, openOriginal, pointsUntil, readingParts, strokePath, timeline } from './originalWorkModel.js';
+import { fetchedPhase, markBoxes, openOriginal, originalMatchesIdentity, pointsUntil, readingParts, strokePath, timeline } from './originalWorkModel.js';
+import { storedPhotoMarkers } from '../local/historyFeedback.js';
 import './OriginalWork.css';
 
 const reducedMotion = () => typeof window !== 'undefined' && Boolean(window.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches);
@@ -34,7 +35,7 @@ const STATUS_KEY = Object.freeze({
   'not-verified': 'ow.status.notVerified', unread: 'ow.status.unread'
 });
 
-export default function OriginalWork({ original, marks = [], showReading = true, label = null }) {
+export default function OriginalWork({ original, marks = [], photoMarkers = [], useStoredAnnotations = false, showReading = true, label = null, fallback = null }) {
   const t = useT();
   const [opened, setOpened] = useState(null);
   const [showRemoved, setShowRemoved] = useState(false);
@@ -51,6 +52,10 @@ export default function OriginalWork({ original, marks = [], showReading = true,
 
   const page = opened?.ok && opened.kind === 'strokes' ? opened.page : null;
   const boxes = useMemo(() => (page ? markBoxes(page, original?.lines || [], marks) : []), [page, original, marks]);
+  // These are saved provider-estimated positions for the exact verified
+  // picture; they are never derived from the text, row count or another image.
+  const photoBoxes = opened?.ok && opened.kind === 'image'
+    ? (useStoredAnnotations && original?.annotation ? storedPhotoMarkers(original) : Array.isArray(photoMarkers) ? photoMarkers : []) : [];
   const span = useMemo(() => (page ? timeline(page) : null), [page]);
   const readingLine = showReading ? readingParts(original?.reading) : [];
   const name = label || t('ow.label');
@@ -72,16 +77,23 @@ export default function OriginalWork({ original, marks = [], showReading = true,
   if (!opened) return <div className="ow ow-pending" role="status">{t('ow.opening')}</div>;
   if (!opened.ok) {
     return (
-      <div className="ow ow-missing" role="status">
+      <><div className="ow ow-missing" role="status">
         {opened.reason === 'digest' ? t('ow.digestMismatch') : t('ow.unavailable')}
-      </div>
+      </div>{fallback}</>
     );
   }
 
   return (
     <figure className="ow" data-ow-kind={opened.kind} data-ow-sha={opened.sha256}>
       {opened.kind === 'image' ? (
-        <img className="ow-photo" src={opened.src} alt={name} />
+        <div style={{ position: 'relative', display: 'inline-block', maxWidth: '100%', lineHeight: 0 }}>
+          <img className="ow-photo" src={opened.src} alt={name} />
+          {photoBoxes.map(b => (
+            <span key={b.line} className={`ow-num is-${b.status}`} data-ow-photo-line={b.line} aria-hidden="true"
+              style={{ position: 'absolute', left: `${Math.max(0, b.box.x * 100 - 2)}%`, top: `${(b.box.y + b.box.h / 2) * 100}%`, transform: 'translateY(-50%)',
+                background: 'var(--surface-raised)', borderColor: b.status === 'checked' ? 'var(--good)' : b.status === 'first-error' ? 'var(--correction)' : 'var(--hairline-strong)' }}>{b.n}</span>
+          ))}
+        </div>
       ) : (
         <svg className="ow-ink" role="img" aria-label={name} viewBox={`0 0 ${Math.max(1, page.width)} ${Math.max(1, page.height)}`}
           preserveAspectRatio="xMinYMin meet">
@@ -101,11 +113,12 @@ export default function OriginalWork({ original, marks = [], showReading = true,
         </svg>
       )}
       <figcaption className="ow-caption">
-        {boxes.length > 0 && (
+        {photoBoxes.length > 0 && <p className="ow-reading">{t('mp.photoNote')}</p>}
+        {boxes.length + photoBoxes.length > 0 && (
           <ul className="ow-legend">
-            {boxes.map(b => (
+            {[...boxes,...photoBoxes].map(b => (
               <li key={b.line} className={`is-${b.status}`}>
-                <span className="ow-num">{b.n}</span> {t(STATUS_KEY[b.status])}
+                <span className="ow-num">{b.n}</span> {t(STATUS_KEY[b.status])}{b.text && <span> · {b.text}</span>}
               </li>
             ))}
           </ul>
@@ -147,7 +160,7 @@ export default function OriginalWork({ original, marks = [], showReading = true,
  *   classId, studentId  the teacher's view (both, or neither)
  *   marks, showReading, label   as OriginalWork
  */
-export function MarkedOriginal({ originalId, sha256, classId = null, studentId = null, ...rest }) {
+export function MarkedOriginal({ originalId, sha256, classId = null, studentId = null, expectedIdentity = null, fallback = null, ...rest }) {
   const t = useT();
   const [state, setState] = useState({ phase: 'loading', original: null });
   useEffect(() => {
@@ -159,12 +172,13 @@ export function MarkedOriginal({ originalId, sha256, classId = null, studentId =
       if (!live) return;
       const original = reply?.original || null;
       const phase = fetchedPhase(original, sha256);
-      setState({ phase, original: phase === 'ready' ? original : null });
+      const verified = phase === 'ready' && !originalMatchesIdentity(original, expectedIdentity) ? 'mismatch' : phase;
+      setState({ phase: verified, original: verified === 'ready' ? original : null });
     }).catch(() => { if (live) setState({ phase: 'none', original: null }); });
     return () => { live = false; };
-  }, [originalId, sha256, classId, studentId]);
+  }, [originalId, sha256, classId, studentId, expectedIdentity]);
   if (state.phase === 'loading') return <div className="ow ow-pending" role="status">{t('ow.opening')}</div>;
-  if (state.phase === 'mismatch') return <div className="ow ow-missing" role="status">{t('ow.digestMismatch')}</div>;
-  if (state.phase === 'none') return <div className="ow ow-missing" role="status">{t('ow.unavailable')}</div>;
-  return <OriginalWork original={state.original} {...rest} />;
+  if (state.phase === 'mismatch') return <><div className="ow ow-missing" role="status">{t('ow.digestMismatch')}</div>{fallback}</>;
+  if (state.phase === 'none') return <><div className="ow ow-missing" role="status">{t('ow.unavailable')}</div>{fallback}</>;
+  return <OriginalWork original={state.original} fallback={fallback} {...rest} />;
 }

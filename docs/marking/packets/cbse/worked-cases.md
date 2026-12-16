@@ -2,7 +2,7 @@
 
 > **Not yet reviewed by a human examiner.** This packet is a review request generated from the code. Nothing in it is academically approved, and no examiner has seen or signed it.
 
-Dossier digest: `16a53a610ccc5f021052190684fa8d1b50c9d2de6f97b8b22464cd7f1fceef6c` (`docs/marking/order14-examiner-certification-dossier.md`).
+Dossier digest: `ef8fce25db2b1854d4d9f10dc261d15991fdafeb5df5f7f190df2b6e198dad2d` (`docs/marking/order14-examiner-certification-dossier.md`).
 
 For each item, one issued question (seed shown) and the pages a student might hand in, with the engine's verdict as the server computes it (`server/platform/markerOps.js`). *Final-answer-only* is what production pays today. *With method marks* is what the engine would pay if method marks were switched on — which they are not. Record every disagreement on the decision form.
 

@@ -2,6 +2,8 @@
 // Pri Learning · Local backend — the entire platform running on this device.
 // Implements every API the UI uses against IndexedDB. No network required.
 // ─────────────────────────────────────────────────────────────────────────────
+import { originalProofForRestoredAttempt } from '../platform/restoredOriginalProof.js';
+import { savedHistoryFeedback, savedHistoryOriginal } from './historyFeedback.js';
 import { derivedMetaOff } from '../engine/derivedMetaOff.js';
 import { angleUnitOfSuffix } from '../engine/units.js';
 import {
@@ -5270,8 +5272,9 @@ const routes = {
     // the chapter, difficulty, the verdict, the server-certified marks when
     // the server sent them, and when — newest restored attempt per question,
     // only for a question this device has no row of its own for. Nothing is
-    // invented: no prompt (it never arrived), no answer, no retry (there is no
-    // question to retry), no detail to open.
+    // invented: no prompt (it never arrived), no answer or retry. When the
+    // original server event named a kept original, it can be fetched with
+    // its own identity and checked digest. No paper content travels here.
     const local = new Set(allRows.map(r => r.id));
     const restoredByQ = {};
     for (const a of attempts) {
@@ -5281,6 +5284,7 @@ const routes = {
     for (const a of Object.values(restoredByQ)) {
       const inChapter = indiaChapter(a.subtopic);
       const certified = Number.isInteger(a.marksEarned) && Number.isInteger(a.marksPossible);
+      const savedOriginal = originalProofForRestoredAttempt(a, p.id);
       list.push({
         id: a.questionId, subtopic: inChapter ? inChapter.id : entryIdOf(a.subtopic),
         subtopicName: inChapter?.name || SUBTOPIC_BY_ID[a.subtopic]?.name || a.subtopic,
@@ -5288,7 +5292,8 @@ const routes = {
         multipart: false, prompt: '',
         difficulty: a.difficulty, mode: a.mode,
         correct: !!a.correct, answerGiven: '',
-        viaInk: !!a.viaInk, hasInk: false, hasPhoto: false, hasScribble: false,
+        viaInk: !!a.viaInk || savedOriginal?.kind === 'strokes', hasInk: savedOriginal?.kind === 'strokes', hasPhoto: savedOriginal?.kind === 'image', hasScribble: false,
+        ...(savedOriginal ? { savedOriginal } : {}),
         bookmarked: marked.has(a.questionId),
         needsLook: false,
         canRetry: false,
@@ -5462,6 +5467,10 @@ const routes = {
     const ink = await get('inks', params.id);
     return {
       question: sanitize(q, row),
+      // Text that was already disclosed with this resolved submission. No
+      // new judgement, solution disclosure, or reconstructed page geometry.
+      savedFeedback: savedHistoryFeedback(row),
+      savedOriginal: savedHistoryOriginal(row),
       solution: q.multipart
         // A server-marked paper's parts carry the solutions its result disclosed.
         ? row.examServer
