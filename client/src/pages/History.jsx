@@ -8,6 +8,7 @@ import { useNavigate, useSearchParams } from 'react-router-dom';
 import { api } from '../api.js';
 import { answerToTex } from '../engine/answerTex.js';
 import { MathText } from '../lib/latex.jsx';
+import EngineComment from '../components/EngineComment.jsx';
 import { dayKey, formatDate, formatNumber, timezoneOf } from '../lib/locale.js';
 import { useApp } from '../App.jsx';
 import { useT } from '../i18n/index.js';
@@ -30,6 +31,40 @@ import { hasCertifiedHistoryMarks } from './historyPresentation.js';
 const INSTRUMENT_STRIP = INSTRUMENT_UI;
 // The ledger's styles are part of the boot stylesheet (main.jsx), so Scripts
 // opened for the first time offline needs no stylesheet fetched then (#658).
+
+// This list replays the receipt's text, not positions on original ink/photo.
+// Existing history images do not identify the resolving submission's lines.
+const SAVED_LINE_LABEL = {
+  checked: 'aw.status.checked', wrong: 'mp.state.wrong', unread: 'aw.status.unread',
+  context: 'mp.state.context', arithmetic: 'mp.why.arithmetic',
+  carried: 'verdict.carriedForward', unverified: 'aw.status.notVerified'
+};
+
+function SavedHistoryFeedback({ data }) {
+  const t = useT();
+  return (
+    <section data-saved-history-feedback style={{ margin: '12px 0' }}>
+      <h3 className="sc-label">{t('history.savedFeedback')}</h3>
+      {data.feedback && <p><MathText text={data.feedback} /></p>}
+      {data.lines.length > 0 && (
+        <>
+          <p className="muted" style={{ fontSize: 12 }}>{t('history.savedFeedbackTextOnly')}</p>
+          <ul style={{ listStyle: 'none', paddingLeft: 0 }}>
+            {data.lines.map((line, i) => (
+              <li key={i} data-saved-line-status={line.kind} style={{ margin: '8px 0' }}>
+                <b>{t(SAVED_LINE_LABEL[line.kind] || SAVED_LINE_LABEL.unverified)}</b>
+                <div><MathText text={line.text} /></div>
+                {line.note && <p className="muted"><EngineComment text={line.note} /></p>}
+                {line.diagnosis && <p><EngineComment text={line.diagnosis} /></p>}
+              </li>
+            ))}
+          </ul>
+          {data.excludedLines && <p className="muted">{t('history.savedFeedbackExcluded')}</p>}
+        </>
+      )}
+    </section>
+  );
+}
 
 const FILTERS = [
   ['all', 'history.filterAll'],
@@ -225,6 +260,7 @@ function HistoryForProfile() {
                 {open.detail.solution?.answerText !== undefined && (
                   <p style={{ marginBottom: 8 }}>{t('history.correctAnswerWas')} <b><MathText text={answerToTex(open.detail.solution.answerText)} /></b></p>
                 )}
+                {open.detail.savedFeedback && <SavedHistoryFeedback data={open.detail.savedFeedback} />}
                 {open.detail.question?.figure && <div className="q-figure" dangerouslySetInnerHTML={{ __html: open.detail.question.figure }} />}
                 {open.detail.solution?.steps && (
                   <div className="steps" style={{ marginTop: 4 }}>
