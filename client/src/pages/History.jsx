@@ -11,7 +11,7 @@ import { MathText } from '../lib/latex.jsx';
 import EngineComment from '../components/EngineComment.jsx';
 import { dayKey, formatDate, formatNumber, timezoneOf } from '../lib/locale.js';
 import { useApp } from '../App.jsx';
-import { useT } from '../i18n/index.js';
+import { useLanguage } from '../i18n/index.js';
 import TermGloss from '../components/TermGloss.jsx';
 import Icon from '../components/Icon.jsx';
 import ErrorNotebook from '../components/ErrorNotebook.jsx';
@@ -26,6 +26,7 @@ import Working from '../instrument/Working.jsx';
 import { difficultyLabel } from '../lib/difficultyText.js';
 import { retryServe } from './historyRetry.js';
 import { hasCertifiedHistoryMarks } from './historyPresentation.js';
+import { historyText } from './historyText.js';
 
 // v1.1 instrument: each row carries its certified mark as a strip.
 const INSTRUMENT_STRIP = INSTRUMENT_UI;
@@ -41,10 +42,11 @@ const SAVED_LINE_LABEL = {
 };
 
 function SavedHistoryFeedback({ data }) {
-  const t = useT();
+  const { t, language } = useLanguage();
+  const words = historyText(language);
   return (
     <section data-saved-history-feedback style={{ margin: '12px 0' }}>
-      <h3 className="sc-label">{t('history.savedFeedback')}</h3>
+      <h3 className="sc-label">{words.savedFeedback}</h3>
       {data.feedback && <p><MathText text={data.feedback} /></p>}
       {data.lines.length > 0 && (
         <>
@@ -58,7 +60,7 @@ function SavedHistoryFeedback({ data }) {
               </li>
             ))}
           </ul>
-          {data.excludedLines && <p className="muted">{t('history.savedFeedbackExcluded')}</p>}
+          {data.excludedLines && <p className="muted">{words.savedFeedbackExcluded}</p>}
         </>
       )}
     </section>
@@ -132,7 +134,8 @@ export default function History() {
 
 function HistoryForProfile() {
   const { toast, user } = useApp();
-  const t = useT();
+  const { t, language } = useLanguage();
+  const words = historyText(language);
   const [params, setParams] = useSearchParams();
   const requestedFilter = params.get('filter');
   const filter = (INSTRUMENT_STRIP ? INSTRUMENT_FILTERS : FILTERS).some(([key]) => key === requestedFilter) ? requestedFilter : 'all';
@@ -280,7 +283,7 @@ function HistoryForProfile() {
                   <p style={{ marginBottom: 8 }}>{t('history.correctAnswerWas')} <b><MathText text={answerToTex(open.detail.solution.answerText)} /></b></p>
                 )}
                 {open.detail.savedFeedback && <SavedHistoryFeedback data={open.detail.savedFeedback} />}
-                {open.detail.savedFeedback?.lines?.length > 0 && !open.detail.savedOriginal?.photoMarkers?.length && <p className="muted" style={{ fontSize: 12 }}>{t('history.savedFeedbackTextOnly')}</p>}
+                {open.detail.savedFeedback?.lines?.length > 0 && !open.detail.savedOriginal?.photoMarkers?.length && <p className="muted" style={{ fontSize: 12 }}>{words.savedFeedbackTextOnly}</p>}
                 {open.detail.savedOriginal && <React.Suspense fallback={localWork(item)}>
                   <SavedOriginal key={`${open.detail.savedOriginal.id}:${open.detail.savedOriginal.attemptId}:${open.detail.savedOriginal.submissionId}`} originalId={open.detail.savedOriginal.id} sha256={open.detail.savedOriginal.sha256}
                     expectedIdentity={open.detail.savedOriginal} photoMarkers={open.detail.savedOriginal.photoMarkers} showReading={false} fallback={localWork(item)} />
@@ -352,7 +355,7 @@ function HistoryForProfile() {
                   <i className="in-led-cc" aria-hidden="true" />
                   <span className="in-led-id">{difficultyLabel(item.difficulty, t)}</span>
                   <span className="in-led-q"><MathText text={item.prompt} /></span>
-                  <span className="hist-name in-led-ch"><span lang="en"><TermGloss text={item.subtopicName} /></span>{item.repeat && <span className="muted" style={{ display: 'block', fontSize: 11 }} title={t('verdict.repeatNote')}>{t('history.repeatPractice')}</span>}</span>
+                  <span className="hist-name in-led-ch"><span lang="en"><TermGloss text={item.subtopicName} /></span>{item.repeat && <span className="muted" style={{ display: 'block', fontSize: 11 }} title={t('verdict.repeatNote')}>{words.repeatPractice}</span>}</span>
                   <span className="in-led-res">
                     {/* The certified marks when the server gave them; the
                         verdict itself is always there, as a word, so a row
@@ -496,7 +499,7 @@ function HistoryForProfile() {
                 <span className="tag">{MODE_KEY[item.mode] ? t(MODE_KEY[item.mode]) : item.mode}</span>
                 {item.viaInk && <span className="tag" title={t('history.viaInk')}><Icon name="pen" size={13} /><span className="sr-only">{t('history.viaInkSpoken')}</span></span>}
                 {item.hasPhoto && <span className="tag" title={t('history.hasPhoto')}><Icon name="photo" size={13} /><span className="sr-only">{t('history.hasPhotoSpoken')}</span></span>}
-                {item.repeat && <span className="tag" title={t('verdict.repeatNote')}>{t('history.repeatPractice')}</span>}
+                {item.repeat && <span className="tag" title={t('verdict.repeatNote')}>{words.repeatPractice}</span>}
                 {hasCertifiedHistoryMarks(item) && <MarkStrip earned={item.marksEarned} possible={item.marksPossible} />}
                 <span className="muted" style={{ marginLeft: 'auto', fontSize: 12, whiteSpace: 'nowrap' }}>
                   {formatDate(item.answeredAt, user)}
