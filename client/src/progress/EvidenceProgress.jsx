@@ -15,10 +15,10 @@
 // ─────────────────────────────────────────────────────────────────────────────
 import React from 'react';
 import { useNavigate } from 'react-router-dom';
-import { useT } from '../i18n/index.js';
+import { useLanguage } from '../i18n/index.js';
 import TermGloss from '../components/TermGloss.jsx';
 import { INSTRUMENT_UI } from '../platform/features.js';
-import { reviewTopicRow, reviewCanPractise } from './reviewLabels.js';
+import { reviewTopicRow, reviewCanPractise, unknownTopicLabel } from './reviewLabels.js';
 
 // Explicit maps (not template keys) so the catalogue check can see every string used.
 const ACCURACY = { strong: 'progressEv.acc.strong', building: 'progressEv.acc.building', early: 'progressEv.acc.early', thin: 'progressEv.thin' };
@@ -38,7 +38,7 @@ function Word({ band, map, t }) {
  *   children  drawn under the headline facts (the syllabus board, when on).
  */
 export default function EvidenceProgress({ evidence, rows, reviewRows = [], knownTopicName = null, allowOutsideScopeReview = true, scope, practiseTo, teacher = false, ownHeading = false, children = null }) {
-  const t = useT();
+  const { t, language } = useLanguage();
   const nav = useNavigate();
   const byId = new Map(evidence.topics.map(x => [x.id, x]));
   const topicOf = id => reviewTopicRow(id, rows, reviewRows);
@@ -83,7 +83,7 @@ export default function EvidenceProgress({ evidence, rows, reviewRows = [], know
           return (
             <div key={item.id} className="set-row" data-review-topic={item.id} data-review-reason={item.reason}>
               <span className="set-k">
-                {name ? <span lang="en"><TermGloss text={name} /></span> : <span>{t('progressEv.unknownTopic')}</span>}
+                {name ? <span lang="en"><TermGloss text={name} /></span> : <span>{unknownTopicLabel(language)}</span>}
                 <span className="muted" style={{ display: 'block', fontSize: 13, marginTop: 2 }}>{t(REASON[item.reason])}</span>
               </span>
               {reviewCanPractise(topic, rows, allowOutsideScopeReview) && <button className="btn btn-quiet btn-sm" style={{ marginLeft: 'auto', flexShrink: 0 }} onClick={() => nav(practiseTo(topic))}>{t('progress.practise')}</button>}
