@@ -17,6 +17,8 @@
 //
 // Usage: node client/test/history-second-device-check.mjs
 
+import './restored-original-proof-check.mjs';
+import assert from 'node:assert/strict';
 import { installBrowserEnv, resetStorage } from './backend-check.mjs';
 
 installBrowserEnv();
@@ -69,8 +71,10 @@ const answer = (questionId, subtopic, correct, createdAt, marks) => graded(quest
   ratingBefore: 1150, ratingAfter: 1160, createdAt, ...marks
 }, createdAt);
 answer('q-first-1', 'linear', true, at, { marksEarned: 2, marksPossible: 2 });
-answer('q-first-2', 'linear', false, at + 60_000, { marksEarned: 1, marksPossible: 3 });
-answer('q-first-3', 'quadratic', true, at + 120_000, { marksEarned: 4, marksPossible: 4 });
+answer('q-first-2', 'linear', false, at + 60_000, { marksEarned: 1, marksPossible: 3,
+  submissionId: 'submission-first-2', inputMode: 'photo', original: { id: '00000000-1111-2222-3333-444444444444', kind: 'image', sha256: 'a'.repeat(64) } });
+answer('q-first-3', 'quadratic', true, at + 120_000, { marksEarned: 4, marksPossible: 4,
+  submissionId:'submission-first-3', inputMode:'ink', original:{ id:'00000000-1111-2222-3333-555555555555', kind:'strokes', sha256:'b'.repeat(64) } });
 serverCursor += 1;
 serverEvents.push({ serverCursor, id: 'evt-claim-1', deviceId: 'device-first', deviceSeq: 1, kind: 'practice-progress', entityId: 'q-claim', occurredAt: at + 180_000,
   payload: { subtopic: 'linear', difficulty: 4, correct: true, marksEarned: 4, marksPossible: 4, ms: 10, hintsUsed: 0, mode: 'practice', createdAt: at + 180_000 } });
@@ -97,6 +101,15 @@ ok('filed under its chapter', byId['q-first-3']?.subtopic === 'quadratic' && typ
   JSON.stringify(byId['q-first-3']));
 ok('marked as answered on another device, with nothing invented: no prompt, no answer, no retry',
   history.items.every(item => item.fromAnotherDevice === true && item.prompt === '' && item.answerGiven === '' && item.canRetry === false));
+assert.deepEqual(byId['q-first-2'].savedOriginal, { id:'00000000-1111-2222-3333-444444444444', kind:'image', sha256:'a'.repeat(64),
+  questionId:'q-first-2', submissionId:'submission-first-2', attemptId:'attempt-q-first-2', photoMarkers:[] });
+assert.equal(byId['q-first-1'].savedOriginal, undefined);
+assert.equal(byId['q-first-2'].hasPhoto, true);
+assert.equal(byId['q-first-3'].savedOriginal.kind, 'strokes');
+assert.equal(byId['q-first-3'].hasInk, true);
+assert.equal(byId['q-first-3'].viaInk, true);
+assert.equal(history.counts.ink, 2);
+assert.deepEqual((await dispatch('POST','/history/list',{ pageSize:50,filter:'ink' })).items.map(i=>i.id),['q-first-3','q-first-2']);
 eq('a client\'s own claim of a mark is not a History row', byId['q-claim'], undefined);
 eq('the filters count them', [history.counts.all, history.counts.correct, history.counts.wrong], [3, 2, 1]);
 eq('"most marks lost" sorts them by the certified marks', (await dispatch('POST', '/history/list', { pageSize: 50, sort: 'marks' })).items.map(item => item.id)[0], 'q-first-2');
