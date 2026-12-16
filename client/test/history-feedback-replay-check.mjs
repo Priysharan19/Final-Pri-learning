@@ -67,12 +67,12 @@ assert.doesNotMatch(history.slice(history.indexOf('function SavedHistoryFeedback
 assert.doesNotMatch(history.slice(history.indexOf('function SavedHistoryFeedback'),history.indexOf('const FILTERS')), /MarkedPage|boxesFrom|markSubmission/);
 const saved = history.slice(history.indexOf('function SavedHistoryFeedback'), history.indexOf('const FILTERS'));
 assert.match(saved, /const \{ t, language \} = useLanguage\(\)/);
-assert.match(saved, /const words = historyText\(language\)/);
+assert.match(saved, /const historyCopy = historyText\(language\)/);
 for (const key of ['savedFeedback', 'savedFeedbackTextOnly', 'savedFeedbackExcluded']) {
-  assert.ok(history.includes('words.' + key), key + ' is rendered');
+  assert.ok(history.includes('historyCopy.' + key), key + ' is rendered');
   assert.ok(historyText('en')[key]);
   assert.match(historyText('hi')[key], /[\u0900-\u097F]/u);
   assert.equal(historyText('unexpected')[key], historyText('en')[key]);
 }
-assert.match(history, /!open\.detail\.savedOriginal\?\.photoMarkers\?\.length && <p[^>]+>\{words\.savedFeedbackTextOnly\}/);
+assert.match(history, /!open\.detail\.savedOriginal\?\.photoMarkers\?\.length && <p[^>]+>\{historyCopy\.savedFeedbackTextOnly\}/);
 console.log('PASS: saved resolved feedback only, no inferred geometry or answers');
