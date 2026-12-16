@@ -16,11 +16,11 @@
  },
  "total": {
   "total": 5592,
-  "full": 400,
-  "trueOnly": 2470,
+  "full": 427,
+  "trueOnly": 2443,
   "uncovered": 2722,
-  "fullPct": 7.15,
-  "trueOnlyPct": 44.17,
+  "fullPct": 7.64,
+  "trueOnlyPct": 43.69,
   "uncoveredPct": 48.68
  },
  "halves": {
@@ -28,8 +28,8 @@
   "trueHalfPassesWithUnverifiableStatedValues": 125,
   "trueHalfPassesWithoutThem": 2745,
   "trueHalfPassPct": 51.32,
-  "wrongHalfPasses": 663,
-  "wrongHalfPassPct": 11.86,
+  "wrongHalfPasses": 695,
+  "wrongHalfPassPct": 12.43,
   "allLinesTickedAndNoneCrossed": 3573,
   "allLinesPct": 63.89,
   "answerLineRecognisedAndKeyCorrect": 1587,
@@ -59,23 +59,23 @@
   },
   "generated": {
    "total": 1131,
-   "full": 140,
-   "trueOnly": 495,
+   "full": 167,
+   "trueOnly": 468,
    "uncovered": 496,
-   "fullPct": 12.38,
-   "trueOnlyPct": 43.77,
+   "fullPct": 14.77,
+   "trueOnlyPct": 41.38,
    "uncoveredPct": 43.85
   }
  },
  "causes": {
   "wrong step missed": {
-   "count": 2340,
+   "count": 2313,
    "example": {
-    "id": "gen:y11-functions:d2:30a64c2",
-    "line": "x=-(4/(2*1))=-2"
+    "id": "gen:y11-quadfunc:d1:4faffdc",
+    "line": "-3x^2+2x+6=0"
    },
    "byKind": {
-    "generated": 476,
+    "generated": 449,
     "bank": 734,
     "bank-worked": 1130
    }
@@ -116,26 +116,26 @@
    }
   },
   "algebra equation": {
-   "count": 272,
+   "count": 270,
    "example": {
     "id": "gen:y11-quadfunc:d2:aaadc5a",
     "line": "y=0"
    },
    "byKind": {
-    "generated": 90,
-    "bank": 82,
+    "generated": 89,
+    "bank": 81,
     "bank-worked": 100
    }
   },
   "words-only reasoning": {
-   "count": 176,
+   "count": 177,
    "example": {
     "id": "gen:y11-lines:d4:b6d5695",
     "line": "y"
    },
    "byKind": {
     "generated": 43,
-    "bank": 25,
+    "bank": 26,
     "bank-worked": 108
    }
   },
@@ -629,6 +629,16 @@
     "generated": 1
    }
   },
+  "true line crossed": {
+   "count": 1,
+   "example": {
+    "id": "gen:y11-probability:d4:a4bec49",
+    "line": "=(67/91)"
+   },
+   "byKind": {
+    "generated": 1
+   }
+  },
   "worked solution (sketch) with no maths lines": {
    "count": 1,
    "example": null,
@@ -638,10 +648,10 @@
   }
  },
  "wrongHalfFailures": {
-  "wrong step missed": 4313,
+  "wrong step missed": 4283,
   "no provable one-line mutation of any step": 410,
   "no maths lines in the worked solution": 82,
-  "wrong step ticked": 23,
+  "wrong step ticked": 21,
   "wrong step crossed later": 17,
   "TeX not readable as a typed line (\\overrightarrow)": 15,
   "TeX not readable as a typed line (\\dot)": 13,
@@ -948,11 +958,11 @@
   },
   "gen:me11-rates": {
    "total": 31,
-   "full": 0,
-   "trueOnly": 22,
+   "full": 1,
+   "trueOnly": 21,
    "uncovered": 9,
-   "fullPct": 0,
-   "trueOnlyPct": 70.97,
+   "fullPct": 3.23,
+   "trueOnlyPct": 67.74,
    "uncoveredPct": 29.03
   },
   "gen:me11-trigid": {
@@ -1029,11 +1039,11 @@
   },
   "gen:me12-projectile-forms": {
    "total": 18,
-   "full": 3,
-   "trueOnly": 15,
+   "full": 4,
+   "trueOnly": 14,
    "uncovered": 0,
-   "fullPct": 16.67,
-   "trueOnlyPct": 83.33,
+   "fullPct": 22.22,
+   "trueOnlyPct": 77.78,
    "uncoveredPct": 0
   },
   "gen:me12-trigeq": {
@@ -1047,20 +1057,20 @@
   },
   "gen:me12-vectors": {
    "total": 26,
-   "full": 1,
-   "trueOnly": 7,
+   "full": 3,
+   "trueOnly": 5,
    "uncovered": 18,
-   "fullPct": 3.85,
-   "trueOnlyPct": 26.92,
+   "fullPct": 11.54,
+   "trueOnlyPct": 19.23,
    "uncoveredPct": 69.23
   },
   "gen:me12-vectors-forms": {
    "total": 19,
-   "full": 1,
-   "trueOnly": 4,
+   "full": 3,
+   "trueOnly": 2,
    "uncovered": 14,
-   "fullPct": 5.26,
-   "trueOnlyPct": 21.05,
+   "fullPct": 15.79,
+   "trueOnlyPct": 10.53,
    "uncoveredPct": 73.68
   },
   "gen:y11-data-sets": {
@@ -1074,11 +1084,11 @@
   },
   "gen:y11-diff": {
    "total": 26,
-   "full": 5,
-   "trueOnly": 18,
+   "full": 7,
+   "trueOnly": 16,
    "uncovered": 3,
-   "fullPct": 19.23,
-   "trueOnlyPct": 69.23,
+   "fullPct": 26.92,
+   "trueOnlyPct": 61.54,
    "uncoveredPct": 11.54
   },
   "gen:y11-explog": {
@@ -1092,29 +1102,29 @@
   },
   "gen:y11-explog-more": {
    "total": 31,
-   "full": 5,
-   "trueOnly": 14,
+   "full": 9,
+   "trueOnly": 10,
    "uncovered": 12,
-   "fullPct": 16.13,
-   "trueOnlyPct": 45.16,
+   "fullPct": 29.03,
+   "trueOnlyPct": 32.26,
    "uncoveredPct": 38.71
   },
   "gen:y11-functions": {
    "total": 3,
-   "full": 1,
-   "trueOnly": 2,
+   "full": 3,
+   "trueOnly": 0,
    "uncovered": 0,
-   "fullPct": 33.33,
-   "trueOnlyPct": 66.67,
+   "fullPct": 100,
+   "trueOnlyPct": 0,
    "uncoveredPct": 0
   },
   "gen:y11-functions-more": {
    "total": 22,
-   "full": 4,
-   "trueOnly": 12,
+   "full": 5,
+   "trueOnly": 11,
    "uncovered": 6,
-   "fullPct": 18.18,
-   "trueOnlyPct": 54.55,
+   "fullPct": 22.73,
+   "trueOnlyPct": 50,
    "uncoveredPct": 27.27
   },
   "gen:y11-lines": {
@@ -1137,20 +1147,20 @@
   },
   "gen:y11-probability": {
    "total": 40,
-   "full": 3,
-   "trueOnly": 21,
+   "full": 4,
+   "trueOnly": 20,
    "uncovered": 16,
-   "fullPct": 7.5,
-   "trueOnlyPct": 52.5,
+   "fullPct": 10,
+   "trueOnlyPct": 50,
    "uncoveredPct": 40
   },
   "gen:y11-quadfunc": {
    "total": 35,
-   "full": 7,
-   "trueOnly": 8,
+   "full": 9,
+   "trueOnly": 6,
    "uncovered": 20,
-   "fullPct": 20,
-   "trueOnlyPct": 22.86,
+   "fullPct": 25.71,
+   "trueOnlyPct": 17.14,
    "uncoveredPct": 57.14
   },
   "gen:y11-sine-cosine-rule": {
@@ -1236,11 +1246,11 @@
   },
   "gen:y12-func-model": {
    "total": 12,
-   "full": 4,
-   "trueOnly": 8,
+   "full": 5,
+   "trueOnly": 7,
    "uncovered": 0,
-   "fullPct": 33.33,
-   "trueOnlyPct": 66.67,
+   "fullPct": 41.67,
+   "trueOnlyPct": 58.33,
    "uncoveredPct": 0
   },
   "gen:y12-integral-calc": {
@@ -1263,29 +1273,29 @@
   },
   "gen:y12-motion": {
    "total": 58,
-   "full": 6,
-   "trueOnly": 40,
+   "full": 10,
+   "trueOnly": 36,
    "uncovered": 12,
-   "fullPct": 10.34,
-   "trueOnlyPct": 68.97,
+   "fullPct": 17.24,
+   "trueOnlyPct": 62.07,
    "uncoveredPct": 20.69
   },
   "gen:y12-random-var": {
    "total": 12,
-   "full": 3,
-   "trueOnly": 4,
+   "full": 5,
+   "trueOnly": 2,
    "uncovered": 5,
-   "fullPct": 25,
-   "trueOnlyPct": 33.33,
+   "fullPct": 41.67,
+   "trueOnlyPct": 16.67,
    "uncoveredPct": 41.67
   },
   "gen:y12-series": {
    "total": 49,
-   "full": 11,
-   "trueOnly": 31,
+   "full": 12,
+   "trueOnly": 30,
    "uncovered": 7,
-   "fullPct": 22.45,
-   "trueOnlyPct": 63.27,
+   "fullPct": 24.49,
+   "trueOnlyPct": 61.22,
    "uncoveredPct": 14.29
   },
   "gen:y12-stats": {
@@ -1299,11 +1309,11 @@
   },
   "gen:y12-trig-model": {
    "total": 22,
-   "full": 0,
-   "trueOnly": 14,
+   "full": 1,
+   "trueOnly": 13,
    "uncovered": 8,
-   "fullPct": 0,
-   "trueOnlyPct": 63.64,
+   "fullPct": 4.55,
+   "trueOnlyPct": 59.09,
    "uncoveredPct": 36.36
   },
   "gen:y12-trigcalc": {
@@ -2309,11 +2319,11 @@
   },
   "gen:me11-rates.3": {
    "total": 8,
-   "full": 0,
-   "trueOnly": 6,
+   "full": 1,
+   "trueOnly": 5,
    "uncovered": 2,
-   "fullPct": 0,
-   "trueOnlyPct": 75,
+   "fullPct": 12.5,
+   "trueOnlyPct": 62.5,
    "uncoveredPct": 25
   },
   "gen:me11-trigid.1": {
@@ -2516,11 +2526,11 @@
   },
   "gen:me12-projectile-forms.1+me12-projectile-forms.2+me12-projectile-forms.3": {
    "total": 14,
-   "full": 2,
-   "trueOnly": 12,
+   "full": 3,
+   "trueOnly": 11,
    "uncovered": 0,
-   "fullPct": 14.29,
-   "trueOnlyPct": 85.71,
+   "fullPct": 21.43,
+   "trueOnlyPct": 78.57,
    "uncoveredPct": 0
   },
   "gen:me12-projectile.1": {
@@ -2570,11 +2580,11 @@
   },
   "gen:me12-vectors-forms.1": {
    "total": 7,
-   "full": 1,
-   "trueOnly": 1,
+   "full": 2,
+   "trueOnly": 0,
    "uncovered": 5,
-   "fullPct": 14.29,
-   "trueOnlyPct": 14.29,
+   "fullPct": 28.57,
+   "trueOnlyPct": 0,
    "uncoveredPct": 71.43
   },
   "gen:me12-vectors-forms.1+me12-vectors-forms.2": {
@@ -2588,11 +2598,11 @@
   },
   "gen:me12-vectors-forms.1+me12-vectors-forms.3": {
    "total": 4,
-   "full": 0,
-   "trueOnly": 2,
+   "full": 1,
+   "trueOnly": 1,
    "uncovered": 2,
-   "fullPct": 0,
-   "trueOnlyPct": 50,
+   "fullPct": 25,
+   "trueOnlyPct": 25,
    "uncoveredPct": 50
   },
   "gen:me12-vectors-forms.2+me12-vectors-forms.3": {
@@ -2615,11 +2625,11 @@
   },
   "gen:me12-vectors.2": {
    "total": 13,
-   "full": 0,
-   "trueOnly": 4,
+   "full": 2,
+   "trueOnly": 2,
    "uncovered": 9,
-   "fullPct": 0,
-   "trueOnlyPct": 30.77,
+   "fullPct": 15.38,
+   "trueOnlyPct": 15.38,
    "uncoveredPct": 69.23
   },
   "gen:me12-vectors.3": {
@@ -2660,20 +2670,20 @@
   },
   "gen:y11-diff.1": {
    "total": 9,
-   "full": 1,
-   "trueOnly": 6,
+   "full": 2,
+   "trueOnly": 5,
    "uncovered": 2,
-   "fullPct": 11.11,
-   "trueOnlyPct": 66.67,
+   "fullPct": 22.22,
+   "trueOnlyPct": 55.56,
    "uncoveredPct": 22.22
   },
   "gen:y11-diff.2": {
    "total": 9,
-   "full": 3,
-   "trueOnly": 6,
+   "full": 4,
+   "trueOnly": 5,
    "uncovered": 0,
-   "fullPct": 33.33,
-   "trueOnlyPct": 66.67,
+   "fullPct": 44.44,
+   "trueOnlyPct": 55.56,
    "uncoveredPct": 0
   },
   "gen:y11-diff.3": {
@@ -2687,20 +2697,20 @@
   },
   "gen:y11-explog-more.1": {
    "total": 6,
-   "full": 1,
-   "trueOnly": 4,
+   "full": 3,
+   "trueOnly": 2,
    "uncovered": 1,
-   "fullPct": 16.67,
-   "trueOnlyPct": 66.67,
+   "fullPct": 50,
+   "trueOnlyPct": 33.33,
    "uncoveredPct": 16.67
   },
   "gen:y11-explog-more.2": {
    "total": 9,
-   "full": 0,
-   "trueOnly": 6,
+   "full": 2,
+   "trueOnly": 4,
    "uncovered": 3,
-   "fullPct": 0,
-   "trueOnlyPct": 66.67,
+   "fullPct": 22.22,
+   "trueOnlyPct": 44.44,
    "uncoveredPct": 33.33
   },
   "gen:y11-explog-more.3": {
@@ -2768,29 +2778,29 @@
   },
   "gen:y11-functions-more.3": {
    "total": 17,
-   "full": 3,
-   "trueOnly": 11,
+   "full": 4,
+   "trueOnly": 10,
    "uncovered": 3,
-   "fullPct": 17.65,
-   "trueOnlyPct": 64.71,
+   "fullPct": 23.53,
+   "trueOnlyPct": 58.82,
    "uncoveredPct": 17.65
   },
   "gen:y11-functions.1": {
    "total": 2,
-   "full": 1,
-   "trueOnly": 1,
+   "full": 2,
+   "trueOnly": 0,
    "uncovered": 0,
-   "fullPct": 50,
-   "trueOnlyPct": 50,
+   "fullPct": 100,
+   "trueOnlyPct": 0,
    "uncoveredPct": 0
   },
   "gen:y11-functions.3": {
    "total": 1,
-   "full": 0,
-   "trueOnly": 1,
+   "full": 1,
+   "trueOnly": 0,
    "uncovered": 0,
-   "fullPct": 0,
-   "trueOnlyPct": 100,
+   "fullPct": 100,
+   "trueOnlyPct": 0,
    "uncoveredPct": 0
   },
   "gen:y11-lines.1": {
@@ -2840,11 +2850,11 @@
   },
   "gen:y11-probability.1": {
    "total": 11,
-   "full": 0,
-   "trueOnly": 7,
+   "full": 1,
+   "trueOnly": 6,
    "uncovered": 4,
-   "fullPct": 0,
-   "trueOnlyPct": 63.64,
+   "fullPct": 9.09,
+   "trueOnlyPct": 54.55,
    "uncoveredPct": 36.36
   },
   "gen:y11-probability.1+y11-probability.2": {
@@ -2876,11 +2886,11 @@
   },
   "gen:y11-quadfunc.1": {
    "total": 14,
-   "full": 2,
-   "trueOnly": 5,
+   "full": 4,
+   "trueOnly": 3,
    "uncovered": 7,
-   "fullPct": 14.29,
-   "trueOnlyPct": 35.71,
+   "fullPct": 28.57,
+   "trueOnlyPct": 21.43,
    "uncoveredPct": 50
   },
   "gen:y11-quadfunc.2": {
@@ -3182,11 +3192,11 @@
   },
   "gen:y12-func-model.3": {
    "total": 3,
-   "full": 0,
-   "trueOnly": 3,
+   "full": 1,
+   "trueOnly": 2,
    "uncovered": 0,
-   "fullPct": 0,
-   "trueOnlyPct": 100,
+   "fullPct": 33.33,
+   "trueOnlyPct": 66.67,
    "uncoveredPct": 0
   },
   "gen:y12-integral-calc.1": {
@@ -3254,29 +3264,29 @@
   },
   "gen:y12-motion.1+y12-motion.3": {
    "total": 21,
-   "full": 2,
-   "trueOnly": 14,
+   "full": 3,
+   "trueOnly": 13,
    "uncovered": 5,
-   "fullPct": 9.52,
-   "trueOnlyPct": 66.67,
+   "fullPct": 14.29,
+   "trueOnlyPct": 61.9,
    "uncoveredPct": 23.81
   },
   "gen:y12-motion.2": {
    "total": 16,
-   "full": 2,
-   "trueOnly": 12,
+   "full": 5,
+   "trueOnly": 9,
    "uncovered": 2,
-   "fullPct": 12.5,
-   "trueOnlyPct": 75,
+   "fullPct": 31.25,
+   "trueOnlyPct": 56.25,
    "uncoveredPct": 12.5
   },
   "gen:y12-random-var.1": {
    "total": 3,
-   "full": 0,
-   "trueOnly": 3,
+   "full": 1,
+   "trueOnly": 2,
    "uncovered": 0,
-   "fullPct": 0,
-   "trueOnlyPct": 100,
+   "fullPct": 33.33,
+   "trueOnlyPct": 66.67,
    "uncoveredPct": 0
   },
   "gen:y12-random-var.2": {
@@ -3290,20 +3300,20 @@
   },
   "gen:y12-random-var.3": {
    "total": 6,
-   "full": 2,
-   "trueOnly": 1,
+   "full": 3,
+   "trueOnly": 0,
    "uncovered": 3,
-   "fullPct": 33.33,
-   "trueOnlyPct": 16.67,
+   "fullPct": 50,
+   "trueOnlyPct": 0,
    "uncoveredPct": 50
   },
   "gen:y12-series.1": {
    "total": 25,
-   "full": 8,
-   "trueOnly": 16,
+   "full": 9,
+   "trueOnly": 15,
    "uncovered": 1,
-   "fullPct": 32,
-   "trueOnlyPct": 64,
+   "fullPct": 36,
+   "trueOnlyPct": 60,
    "uncoveredPct": 4
   },
   "gen:y12-series.2": {
@@ -3362,11 +3372,11 @@
   },
   "gen:y12-trig-model.2": {
    "total": 6,
-   "full": 0,
-   "trueOnly": 4,
+   "full": 1,
+   "trueOnly": 3,
    "uncovered": 2,
-   "fullPct": 0,
-   "trueOnlyPct": 66.67,
+   "fullPct": 16.67,
+   "trueOnlyPct": 50,
    "uncoveredPct": 33.33
   },
   "gen:y12-trig-model.3": {
