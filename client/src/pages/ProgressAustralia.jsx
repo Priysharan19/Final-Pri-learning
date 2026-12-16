@@ -7,6 +7,7 @@ import SyllabusBoard from '../progress/SyllabusBoard.jsx';
 import { featureEnabled } from '../platform/features.js';
 import { hscCoursesFor } from '../engine/hscCourses.js';
 import { offeredChapters } from '../engine/curriculumAvailability.js';
+import { scopeFor } from '../instrument/chapters.js';
 
 // The HSC 2027 priorities (Prithagoras, Years 11–12): its own on-demand chunk
 // with the NESA metadata behind it (vite.config.js 'hsc-priorities').
@@ -31,13 +32,7 @@ export default function ProgressAustralia() {
       .catch(err => setError(err.message || tLater('progress.couldNotLoad')));
   }, [t]);
 
-  const scope = useMemo(() => {
-    if (!curriculum) return null;
-    const key = user.year >= 11 && user.pathway === 'standard' ? `standard-${user.year}` : `y${user.year}`;
-    const core = (curriculum.years || []).map(y => ({ key: `y${y.year}`, title: t('common.yearNumber', { n: y.year }), ...y }));
-    const streams = (curriculum.streams || []).map(g => ({ key: g.key, title: g.title, ...g }));
-    return [...core, ...streams].find(s => s.key === key) || core[0] || null;
-  }, [curriculum, user.year, user.pathway, t]);
+  const scope = useMemo(() => scopeFor(curriculum, user), [curriculum, user]);
   const rows = useMemo(() => offeredChapters(scope?.subtopics).map(s => ({ id: s.id, name: s.name, strand: s.strand })), [scope]);
 
   const hscCourses = hscCoursesFor(user);
@@ -49,7 +44,7 @@ export default function ProgressAustralia() {
     <EvidenceProgress
       evidence={evidence}
       rows={rows}
-      scope={scope?.title || t('common.yearNumber', { n: user.year })}
+      scope={user.year >= 11 && user.pathwayName ? `${t('common.yearNumber', { n: user.year })} · ${user.pathwayName}` : scope?.title || t('common.yearNumber', { n: user.year })}
       practiseTo={row => `/practice?subtopic=${row.id}`}
       teacher={user.role === 'teacher'}
       ownHeading
@@ -57,7 +52,7 @@ export default function ProgressAustralia() {
       {featureEnabled('syllabusBoard') && <SyllabusBoard user={user} india={false} />}
       {hscCourses.length > 0 && (
         <React.Suspense fallback={<div className="skeleton" style={{ height: 400 }} />}>
-          <HscPriorities user={user} courses={hscCourses} curriculum={curriculum} />
+          <HscPriorities key={`${user.id}:${user.pathway}`} user={user} courses={hscCourses} curriculum={curriculum} />
         </React.Suspense>
       )}
     </EvidenceProgress>

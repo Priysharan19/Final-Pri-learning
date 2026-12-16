@@ -16,6 +16,7 @@ const FN = {
   triangle: x => 2.6 - Math.abs(x) * 0.95,
   circle: x => (Math.abs(x) <= 3 ? Math.sqrt(9 - x * x) - 0.6 : NaN),
   coordinate: x => 0.6 * x + 0.4,
+  normal: x => Math.exp(-x * x / 2) / Math.sqrt(2 * Math.PI),
   bars: x => 1.6 * Math.exp(-(x * x) / 4) - 0.6,
   numberLine: x => Math.sin(x * 1.1) * 1.4,
   area: x => (x > -3 && x < 3 ? 2 : -0.2),
@@ -36,6 +37,7 @@ const EQN = {
   vectors: 'y = 0.8x',
   lines: 'y = 3.5 - 0.9x,\\; y = 0.9x - 1.3',
   unit: 'x^2 + y^2 = 1',
+  normal: 'y = \\tfrac{1}{\\sqrt{2\\pi}}e^{-x^2/2}',
   wave: 'y = 1.6\\sin 1.3x',
   numberLine: 'y = 1.4\\sin 1.1x'
 };
@@ -72,8 +74,10 @@ export default function ChapterScope({ figure = 'wave', colourVar = '--in-c1', l
       const tick = css(box, '--in-tx-3');
       const ink = css(box, '--in-tx');
       const mono = css(box, '--in-mono') || 'monospace';
-      const sx = w / 12; const sy = h / 8;
-      const X = x => w / 2 + x * sx; const Y = y => h / 2 - y * sy;
+      const normal = figure === 'normal';
+      const sx = w / 12; const sy = normal ? Math.max(1, h - 32) / 0.5 : h / 8;
+      const X = x => w / 2 + x * sx;
+      const Y = y => (normal ? h - 22 : h / 2) - y * sy;
 
       // Graticule.
       c.strokeStyle = edge; c.lineWidth = 1; c.beginPath();
@@ -88,8 +92,9 @@ export default function ChapterScope({ figure = 'wave', colourVar = '--in-c1', l
         c.beginPath(); c.moveTo(x, Y(0) - (major ? 5 : 3)); c.lineTo(x, Y(0) + (major ? 5 : 3)); c.stroke();
         if (major && v && Math.abs(v) < 6) c.fillText(String(v), x - 4, Y(0) + 16);
       }
-      for (let v = -4; v <= 4; v++) {
-        const y = Math.round(Y(v)) + 0.5; const major = v % 2 === 0;
+      const yTicks = normal ? [0.1, 0.2, 0.3, 0.4] : [-4, -3, -2, -1, 0, 1, 2, 3, 4];
+      for (const v of yTicks) {
+        const y = Math.round(Y(v)) + 0.5; const major = normal || v % 2 === 0;
         c.beginPath(); c.moveTo(X(0) - (major ? 5 : 3), y); c.lineTo(X(0) + (major ? 5 : 3), y); c.stroke();
         if (major && v && Math.abs(v) < 4) c.fillText(String(v), X(0) + 8, y + 3);
       }
@@ -130,7 +135,7 @@ export default function ChapterScope({ figure = 'wave', colourVar = '--in-c1', l
           c.strokeStyle = edge; c.setLineDash([3, 4]); c.beginPath(); c.moveTo(px, 0); c.lineTo(px, h); c.moveTo(0, Y(readY)); c.lineTo(w, Y(readY)); c.stroke(); c.setLineDash([]);
           dot(px, Y(readY), 5, col);
         }
-        readout.current && (readout.current.innerHTML = `<span>x = <b>${readX.toFixed(2)}</b></span><span>y = <b>${Number.isFinite(readY) ? readY.toFixed(2) : '—'}</b></span>${hint()}`);
+        readout.current && (readout.current.innerHTML = `<span>x = <b>${readX.toFixed(2)}</b></span><span>y = <b>${Number.isFinite(readY) ? readY.toFixed(normal ? 3 : 2) : '—'}</b></span>${hint()}`);
       }
     };
 
