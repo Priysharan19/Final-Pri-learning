@@ -23,3 +23,13 @@ export function sessionHref(session, user) {
   const track = user?.course === 'in' ? (user.indiaTrack || 'cbse') : null;
   return practiceHref({ subtopic: session.subtopic, track });
 }
+
+// A minute progress bar must not read 100% just because every session has
+// been started. Session-start counts stay displayed separately; no learning
+// evidence or planning decision is changed here.
+export function plannedMinutesPercent(progress) {
+  const planned = Number(progress?.minutesPlanned);
+  const done = Number(progress?.minutesDone);
+  return Number.isFinite(planned) && planned > 0 && Number.isFinite(done)
+    ? Math.round(100 * Math.max(0, Math.min(planned, done)) / planned) : 0;
+}

@@ -380,7 +380,7 @@ export default function IndexPage() {
         <section className="in-quick qp-home" aria-labelledby="in-quick-title" data-instrument-quickstart>
           <h2 id="in-quick-title">{t('picker.homeTitle')}</h2>
           <p className="in-note">{t('picker.homeHint')}</p>
-          <QuestionPicker edition={EDITION} defaultYear={user.year} defaultCourse={user.year >= 11 ? user.pathway || null : null} forms={[]} idPrefix="hq"
+          <QuestionPicker key={`${user.id}:${user.year}:${user.pathway || user.indiaTrack || ''}`} rememberScope={`profile.${user.id}.${user.year}.${user.pathway || user.indiaTrack || 'core'}`} edition={EDITION} defaultYear={user.year} defaultCourse={user.course === 'in' ? user.indiaTrack : user.year >= 11 ? user.pathway || null : null} forms={[]} idPrefix="hq"
             onStart={choice => nav(practiceHref({ subtopic: choice.chapter, difficulty: choice.difficulty, track: EDITION === 'priyabhata' ? choice.course : null }))} />
         </section>
       )}

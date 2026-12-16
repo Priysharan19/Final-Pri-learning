@@ -26,7 +26,7 @@ export default {
       {
         title: 'Odd numbers add to square numbers',
         spec: { kind: 'sequenceExplorer', type: 'arithmetic', first: 1, step: 2, n: 6 },
-        note: 'The terms are $1,3,5,\\dots$ and the partial sums are $1,4,9,16,\\dots$. With $n=6$ the sum $1+3+\\cdots+11$ is $36=6^2$. Each new term $2k+1$ is exactly what turns $k^2$ into $(k+1)^2$: that is the inductive step.'
+        note: 'At the initial values $a=1,d=2$, the terms are $1,3,5,\\dots$ and their partial sums are $1,4,9,16,\\dots$. For $n=6$ this gives $36=6^2$. With these values, each next term $2k+1$ turns $k^2$ into $(k+1)^2$: the inductive step. Changing $a$ or $d$ changes the sequence and its sum; reset both to explore the odd-number identity.'
       }
     ]
   },
