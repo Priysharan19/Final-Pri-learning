@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
+import { historyText } from '../src/pages/historyText.js';
 import { savedHistoryFeedback, savedHistoryOriginal } from '../src/local/historyFeedback.js';
 
 const row = () => {
@@ -64,4 +65,14 @@ assert.match(history, /<SavedHistoryFeedback data=\{open\.detail\.savedFeedback\
 assert.match(history, /showReading=\{false\}/);
 assert.doesNotMatch(history.slice(history.indexOf('function SavedHistoryFeedback'),history.indexOf('const SavedOriginal')), /mp\.photoNote|photoMarkers|ow-num/);
 assert.doesNotMatch(history.slice(history.indexOf('function SavedHistoryFeedback'),history.indexOf('const FILTERS')), /MarkedPage|boxesFrom|markSubmission/);
+const saved = history.slice(history.indexOf('function SavedHistoryFeedback'), history.indexOf('const FILTERS'));
+assert.match(saved, /const \{ t, language \} = useLanguage\(\)/);
+assert.match(saved, /const words = historyText\(language\)/);
+for (const key of ['savedFeedback', 'savedFeedbackTextOnly', 'savedFeedbackExcluded']) {
+  assert.ok(history.includes('words.' + key), key + ' is rendered');
+  assert.ok(historyText('en')[key]);
+  assert.match(historyText('hi')[key], /[\u0900-\u097F]/u);
+  assert.equal(historyText('unexpected')[key], historyText('en')[key]);
+}
+assert.match(history, /!open\.detail\.savedOriginal\?\.photoMarkers\?\.length && <p[^>]+>\{words\.savedFeedbackTextOnly\}/);
 console.log('PASS: saved resolved feedback only, no inferred geometry or answers');
