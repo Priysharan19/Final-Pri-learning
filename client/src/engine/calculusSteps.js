@@ -1190,6 +1190,74 @@ export function assessOnPage(line, ctx, meta, stage, previousTexts = [], skip = 
   } catch { return null; }
 }
 
+// Display-only exponential chain rule: exact bounded integer-polynomial comparison.
+const ungroup = a => a?.t === 'group' ? ungroup(a.v) : a;
+function smallIntegerPoly(ast, v, depth = 0) {
+  const a = ungroup(ast);
+  if (!a || depth > 16) return null;
+  if (a.t === 'num') return Number.isSafeInteger(a.v) && Math.abs(a.v) <= 10000 ? [BigInt(a.v)] : null;
+  if (a.t === 'var') return a.v === v ? [0n, 1n] : null;
+  if (a.t === 'neg') { const p = smallIntegerPoly(a.v, v, depth + 1); return p?.map(c => -c) ?? null; }
+  if (a.t !== 'bin') return null;
+  const l = smallIntegerPoly(a.l, v, depth + 1), r = smallIntegerPoly(a.r, v, depth + 1);
+  if (!l || !r) return null;
+  const mul = (p, q) => {
+    if (p.length + q.length > 8) return null;
+    const out = Array(p.length + q.length - 1).fill(0n);
+    p.forEach((c, i) => q.forEach((d, j) => { out[i + j] += c * d; }));
+    return out;
+  };
+  if (a.op === '*') return mul(l, r);
+  if (a.op === '+' || a.op === '-') return Array.from({length: Math.max(l.length, r.length)}, (_, i) => (l[i] ?? 0n) + (a.op === '+' ? 1n : -1n) * (r[i] ?? 0n));
+  if (a.op === '^' && r.length === 1 && r[0] >= 0n && r[0] <= 6n) {
+    let out = [1n];
+    for (let j = 0n; j < r[0]; j++) { out = mul(out, l); if (!out) return null; }
+    return out;
+  }
+  return null;
+}
+const equalIntegerPoly = (a, b) => !!a && !!b && Array.from({length: Math.max(a.length, b.length)}, (_, i) => (a[i] ?? 0n) === (b[i] ?? 0n)).every(Boolean);
+
+/** Prompt-only proof for explicitly labelled e^u times a polynomial.
+ * No answer key, no method-credit evidence, no inference from a bare continuation.
+ */
+export function exponentialPageContext(prompt) {
+  const text = String(prompt ?? '');
+  if (ASKS_MORE.test(text) || !/differentiat/i.test(text)) return null;
+  const spans = [...text.matchAll(TEX_SPAN)];
+  if (spans.length !== 1) return null;
+  const eq = texToPlain(spans[0][1])?.split('=');
+  if (!eq || eq.length !== 2 || eq[0].trim() !== 'y') return null;
+  const a = ungroup(tryParse(eq[1]));
+  if (a?.t !== 'bin' || a.op !== '^' || ungroup(a.l)?.v !== 'e' || ungroup(a.l)?.t !== 'var') return null;
+  const vars = [...variablesOf(a.r)];
+  if (vars.length !== 1 || vars[0] !== 'x') return null;
+  const exponent = smallIntegerPoly(a.r, 'x');
+  if (!exponent || exponent.length < 2) return null;
+  return { exponent, derivative: exponent.slice(1).map((c, i) => c * BigInt(i + 1)) };
+}
+export function exponentialPageClaim(line, ctx, previousTexts) {
+  if (!ctx || String(line).length > MAX_LINE_CHARS) return null;
+  const m = /^\s*dy\s*\/\s*dx\s*=\s*e\s*\^\s*([uvw])\s*[×*]\s*([+\-−0-9x^()\s]+)$/u.exec(String(line));
+  if (!m || spacedExponent(m[2]) || /\d\s+\d/.test(m[2])) return null;
+  const [, u, factor] = m;
+  const definitions = previousTexts.flatMap(clausesOf).filter(c => new RegExp('^' + u + '\\s*=').test(c));
+  if (definitions.length !== 1 || previousTexts.some(t => /(?:\b(?:at|when|put|substitute)\s+x\b|(?:^|[,;:])\s*x\s*=)/i.test(t))) return null;
+  const def = definitions[0].replace(/^[uvw]\s*=\s*/, '');
+  if (spacedExponent(def) || /\d\s+\d/.test(def)) return null;
+  const exponent = smallIntegerPoly(tryParse(def), 'x');
+  if (!equalIntegerPoly(exponent, ctx.exponent)) return null;
+  // The explicit times sign binds to a monomial or an explicitly grouped
+  // polynomial, not to the sum in a line like e^u × 2 + 3.
+  const written = factor.trim();
+  const factorAst = tryParse(written);
+  if (!/^[+−-]?\s*(?:\d+\s*)?(?:x(?:\s*\^\s*\d+)?)?$/.test(written) && factorAst?.t !== 'group') return null;
+  const coefficient = smallIntegerPoly(factorAst, 'x');
+  if (!coefficient) return null;
+  if (equalIntegerPoly(coefficient, ctx.derivative)) return { status: 'ok', says: 'With ' + u + ' = ' + def + ', this line equals dy/dx' };
+  return { status: 'break', proven: true, note: 'With ' + u + ' = ' + def + ', the factor multiplying e^' + u + ' must be du/dx. The written factor is not that derivative.' };
+}
+
 // ── Lines about the page's OWN functions and letters: f′(x) = 2 after Let f(x) = 2x + 6, and At x = 1: u = 1, v = 6, u′ = 3, v′ = 1 ───────────────────────
 //
 // Such a line is not a claim about the question's derivative. Each clause `name = value` is compared with the page's own definition: the value of a
