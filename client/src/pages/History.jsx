@@ -48,7 +48,6 @@ function SavedHistoryFeedback({ data }) {
       {data.feedback && <p><MathText text={data.feedback} /></p>}
       {data.lines.length > 0 && (
         <>
-          <p className="muted" style={{ fontSize: 12 }}>{t('history.savedFeedbackTextOnly')}</p>
           <ul style={{ listStyle: 'none', paddingLeft: 0 }}>
             {data.lines.map((line, i) => (
               <li key={i} data-saved-line-status={line.kind} style={{ margin: '8px 0' }}>
@@ -65,6 +64,8 @@ function SavedHistoryFeedback({ data }) {
     </section>
   );
 }
+
+const SavedOriginal = React.lazy(() => import('../components/OriginalWork.jsx').then(m => ({ default: m.MarkedOriginal })).catch(() => ({ default: ({ fallback }) => fallback || null })));
 
 const FILTERS = [
   ['all', 'history.filterAll'],
@@ -251,6 +252,24 @@ function HistoryForProfile() {
     );
   }
 
+  function localWork(item) {
+    return (
+      <>
+                {open.detail.ink?.strokes?.length > 0 && <InkReplay strokes={open.detail.ink.strokes}
+                  label={open.detail.ink.recognized
+                    ? t(item.viaInk && item.answerGiven !== '' && !transcriptIsAnswer(open.detail.ink.recognized, item.answerGiven) ? 'history.readAsNotAnswer' : 'history.readAs', { text: open.detail.ink.recognized })
+                    : t('history.yourHandwriting')} />}
+                {open.detail.ink?.scribble?.length > 0 && <InkReplay strokes={open.detail.ink.scribble} label={t('history.scribblePad')} height={120} />}
+                {open.detail.ink?.photo && (
+                  <div style={{ marginTop: 8 }}>
+                    <div className="muted" style={{ fontSize: 12, marginBottom: 4 }}>{t('history.attachedWorking')}</div>
+                    <img src={open.detail.ink.photo} alt={t('history.paperWorking')} style={{ maxWidth: '100%', borderRadius: 10, border: '1px solid var(--hairline)' }} />
+                  </div>
+                )}
+      </>
+    );
+  }
+
   function renderDetail(item) {
     if (open?.id !== item.id || !open.detail) return null;
     return (
@@ -261,6 +280,11 @@ function HistoryForProfile() {
                   <p style={{ marginBottom: 8 }}>{t('history.correctAnswerWas')} <b><MathText text={answerToTex(open.detail.solution.answerText)} /></b></p>
                 )}
                 {open.detail.savedFeedback && <SavedHistoryFeedback data={open.detail.savedFeedback} />}
+                {open.detail.savedFeedback?.lines?.length > 0 && !open.detail.savedOriginal?.photoMarkers?.length && <p className="muted" style={{ fontSize: 12 }}>{t('history.savedFeedbackTextOnly')}</p>}
+                {open.detail.savedOriginal && <React.Suspense fallback={localWork(item)}>
+                  <SavedOriginal key={`${open.detail.savedOriginal.id}:${open.detail.savedOriginal.attemptId}:${open.detail.savedOriginal.submissionId}`} originalId={open.detail.savedOriginal.id} sha256={open.detail.savedOriginal.sha256}
+                    expectedIdentity={open.detail.savedOriginal} photoMarkers={open.detail.savedOriginal.photoMarkers} showReading={false} fallback={localWork(item)} />
+                </React.Suspense>}
                 {open.detail.question?.figure && <div className="q-figure" dangerouslySetInnerHTML={{ __html: open.detail.question.figure }} />}
                 {open.detail.solution?.steps && (
                   <div className="steps" style={{ marginTop: 4 }}>
@@ -275,17 +299,7 @@ function HistoryForProfile() {
                     ))}
                   </div>
                 )}
-                {open.detail.ink?.strokes?.length > 0 && <InkReplay strokes={open.detail.ink.strokes}
-                  label={open.detail.ink.recognized
-                    ? t(item.viaInk && item.answerGiven !== '' && !transcriptIsAnswer(open.detail.ink.recognized, item.answerGiven) ? 'history.readAsNotAnswer' : 'history.readAs', { text: open.detail.ink.recognized })
-                    : t('history.yourHandwriting')} />}
-                {open.detail.ink?.scribble?.length > 0 && <InkReplay strokes={open.detail.ink.scribble} label={t('history.scribblePad')} height={120} />}
-                {open.detail.ink?.photo && (
-                  <div style={{ marginTop: 8 }}>
-                    <div className="muted" style={{ fontSize: 12, marginBottom: 4 }}>{t('history.attachedWorking')}</div>
-                    <img src={open.detail.ink.photo} alt={t('history.paperWorking')} style={{ maxWidth: '100%', borderRadius: 10, border: '1px solid var(--hairline)' }} />
-                  </div>
-                )}
+                {!open.detail.savedOriginal && localWork(item)}
               </div>
     );
   }
