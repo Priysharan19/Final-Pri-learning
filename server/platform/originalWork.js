@@ -53,6 +53,7 @@ import { asStore } from './store.js';
 import { rateLimit, requireRole, requireSession, requireVerifiedEmail } from './security.js';
 import { serverEdition } from './edition.js';
 import { validateImage } from './handwritingProvider.js';
+import { boundOriginalAnnotation } from './photoAnnotation.js';
 import { consentBlockerCode, consentState } from './guardianConsent.js';
 import { INK_FORMAT, INK_LIMITS, InkFormatError, cleanLineRegions, decodeInk } from '../../client/src/engine/originalInk.js';
 
@@ -167,15 +168,21 @@ export const originalProof = row => ({ id: row.id, kind: row.kind, origin: row.o
  * Over quota: nothing is written; { saved: false, reason: 'quota' } — the mark
  * still commits, and the device keeps its copy.
  */
-export async function keepOriginal(db, { accountId, edition, questionId, submissionId, attemptId, parsed, reading, now }) {
-  const prior = await db.get('SELECT id,kind,origin,format,sha256 FROM attempt_originals WHERE account_id=? AND question_id=? AND submission_id=?',
+export async function keepOriginal(db, { accountId, edition, questionId, submissionId, attemptId, parsed, reading, annotation = null, now }) {
+  const prior = await db.get('SELECT id,kind,origin,format,sha256,question_id,submission_id,attempt_id,reading_json FROM attempt_originals WHERE account_id=? AND question_id=? AND submission_id=?',
     [accountId, questionId, submissionId]);
-  if (prior) return prior.sha256 === parsed.sha256 ? { saved: true, row: prior } : { saved: false, reason: 'conflict' };
+  if (prior) {
+    if (prior.sha256 !== parsed.sha256) return { saved:false, reason:'conflict' };
+    let previous = null;
+    try { previous = JSON.parse(prior.reading_json)?.annotation; } catch {}
+    return { saved:true, row:prior, annotation:prior.attempt_id === attemptId ? boundOriginalAnnotation(prior, previous) : null };
+  }
   const usage = await db.get('SELECT COALESCE(SUM(byte_length),0) AS used FROM attempt_originals WHERE account_id=? AND kind=?', [accountId, parsed.kind]);
   const quota = parsed.kind === 'strokes' ? ORIGINAL_QUOTA.strokesBytes : ORIGINAL_QUOTA.imageBytes;
   if (Number(usage?.used || 0) + parsed.stored.byteLength > quota) return { saved: false, reason: 'quota' };
   const retention = ORIGINAL_RETENTION_MS[edition] ?? ORIGINAL_RETENTION_MS.priyabhata;
   const row = { id: randomUUID(), kind: parsed.kind, origin: parsed.origin, format: parsed.format, sha256: parsed.sha256 };
+  const keptAnnotation = boundOriginalAnnotation({ ...row, question_id:questionId, submission_id:submissionId, attempt_id:attemptId }, annotation);
   const readingJson = JSON.stringify({
     // What Pri read, as the server's own record of the read has it (null when
     // the server no longer holds that text), and the confirmed text the mark
@@ -190,13 +197,14 @@ export async function keepOriginal(db, { accountId, edition, questionId, submiss
     ...(reading?.studentConfirmed === false ? { studentConfirmed: false,
       excludedLines: Array.isArray(reading.excludedLines) ? reading.excludedLines : [],
       readLines: Array.isArray(reading.readLines) ? reading.readLines : [] } : {}),
-    edits: parsed.edits
+    edits: parsed.edits,
+    ...(keptAnnotation ? { annotation: keptAnnotation } : {})
   });
   await db.run(`INSERT INTO attempt_originals(id,account_id,edition,question_id,submission_id,attempt_id,kind,origin,format,encoding,sha256,byte_length,canonical_bytes,content,lines_json,reading_json,created_at,expires_at)
     VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
   [row.id, accountId, edition, questionId, submissionId, attemptId, row.kind, row.origin, row.format, parsed.encoding, row.sha256,
     parsed.stored.byteLength, parsed.canonicalBytes, parsed.stored, JSON.stringify(parsed.lines), readingJson, now, now + retention]);
-  return { saved: true, row };
+  return { saved: true, row, annotation: keptAnnotation };
 }
 
 /** The canonical bytes of a stored original (gunzipped strokes; an image as is), checked against its digest. */
@@ -217,11 +225,13 @@ export function originalView(row, { withBytes = true, stored = false } = {}) {
   let reading = null, lines = [];
   try { reading = JSON.parse(row.reading_json); } catch { reading = null; }
   try { lines = JSON.parse(row.lines_json); } catch { lines = []; }
+  const annotation = boundOriginalAnnotation(row, reading?.annotation);
+  if (reading && Object.hasOwn(reading, 'annotation')) { const { annotation: _separate, ...remaining } = reading; reading = remaining; }
   return {
     id: row.id, kind: row.kind, origin: row.origin, format: row.format, sha256: row.sha256,
     questionId: row.question_id, submissionId: row.submission_id, attemptId: row.attempt_id,
     createdAt: Number(row.created_at), expiresAt: Number(row.expires_at), byteLength: Number(row.canonical_bytes),
-    lines, reading,
+    lines, reading, ...(annotation ? { annotation } : {}),
     ...(withBytes && stored ? { encoding: row.encoding, data: Buffer.from(row.content).toString('base64') } : {}),
     ...(withBytes && !stored ? { data: row.kind === 'image' ? `data:${row.format};base64,${originalBytes(row).toString('base64')}` : originalBytes(row).toString('base64') } : {})
   };

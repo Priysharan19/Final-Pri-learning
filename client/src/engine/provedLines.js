@@ -23,6 +23,7 @@
 import { normalize, parse, evaluate, variablesOf } from './expr.js';
 import { texToPlain } from './texToPlain.js';
 import { questionFacts } from './questionFacts.js';
+import { exactDisplayWitness } from './exactPageFeedback.js';
 import { pageProofs } from './pageProofs.js';
 import { pageProofs3 } from './pageProofs3.js';
 import { pageProofs2, NEUTRAL as NEUTRAL_CLASSES2 } from './pageProofs2.js';
@@ -520,11 +521,26 @@ const DISPLAY_FIELDS = ['tickClass', 'notRequired', 'reasonId', 'correctedLine',
 export function adoptProved(displayed, shown) {
   if (!displayed || !shown || !Array.isArray(displayed.lines) || !Array.isArray(shown.lines) || displayed.lines.length !== shown.lines.length) return displayed;
   const brk = displayed.lines.findIndex(l => l?.status === 'break');
-  let n = 0;
+  let n = 0, targetedBreak = -1, targetedThrough = -1, exactScopeUnknown = false;
   const lines = displayed.lines.map((l, i) => {
     const w = shown.lines[i];
-    if (!l || !w || String(w.text ?? '') !== String(l.text ?? '')) return l;
+    const sameText = !!l && !!w && String(w.text ?? '') === String(l.text ?? '');
+    if (!sameText || l.state === 'unread' || l.unread || l.unreadable || l.ambiguous || l.read === 'conventional' || l.candidate || l.pageClaimHeld) exactScopeUnknown = true;
+    if (!sameText) return l;
     if (brk < 0 || i < brk) {
+      // The final-answer-only exact display guard is the only pass that may
+      // retract a contradicted displayed tick. Text identity is mandatory.
+      // Its proof is supplied by the server after all mark decisions.
+      if (exactDisplayWitness(w) && (exactScopeUnknown || l.context)) return l;
+      if (exactDisplayWitness(w) && w.fact?.targeted === true) {
+        if (w.status === 'break' && !l.slipFollow && (l.status === 'ok' || openNote(l))) { targetedBreak = targetedThrough = i; n++; return w; }
+        if (w.status === 'note' && w.followsFromError === true && w.followsFrom === targetedBreak + 1 && targetedBreak >= 0 && i === targetedThrough + 1 && (l.status === 'ok' || openNote(l) || (l.status === 'note' && l.slipFollow === true))) { targetedThrough = i; n++; return w; }
+        return l;
+      }
+      if (exactDisplayWitness(w)) {
+        if ((w.status === 'break' || w.status === 'note') && !l.slipFollow && (l.status === 'ok' || openNote(l))) { n++; return w; }
+        return l;
+      }
       // a heading is context, never a tick; a page-proved tick may replace any open note, an older proved tick only an unjudged one
       if (w.context === true && (['heading', 'restated', 'substitution-defined', 'method-stated', 'defines'].includes(w.tickClass) || NEUTRAL_CLASSES.has(w.tickClass)) && openNote(l)) { n++; return w; }
       // a line of integration working (integrationLines.js) that is provably false is crossed on the displayed page, and only on it (no mark reads the shown report)
@@ -539,5 +555,12 @@ export function adoptProved(displayed, shown) {
   });
   if (!n) return displayed;
   const out = withLines(displayed, lines);
+  if (lines.some(exactDisplayWitness)) {
+    const first=lines.findIndex(l=>l?.status==='break');
+    out.firstBreak=first;
+    out.diagnosis=first>=0?lines[first].diagnosis??null:null;
+    if (Number.isInteger(out.answerLine) && lines[out.answerLine]?.status!=='ok') delete out.answerLine;
+    return shown.answerLine !== undefined && lines[shown.answerLine]?.status==='ok' ? { ...out, answerLine: shown.answerLine } : out;
+  }
   return shown.answerLine !== undefined ? { ...out, answerLine: shown.answerLine } : out;
 }

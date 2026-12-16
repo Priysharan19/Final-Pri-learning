@@ -19,15 +19,15 @@ const GLYPH_H = 84;
 const ADVANCE = 66;
 
 /** Write one line of glyphs onto the canvas with the mouse, stroke by stroke. */
-export async function handwrite(page, box, text, { x = 40, y = 34 } = {}) {
+export async function handwrite(page, box, text, { x = 40, y = 34, glyphVariant = 0, glyphHeight = GLYPH_H } = {}) {
   let ox = box.x + x;
   for (const ch of text) {
-    const variant = TEMPLATES[ch]?.[0];
+    const variant = TEMPLATES[ch]?.[glyphVariant];
     if (!variant) throw new Error(`no template for ${JSON.stringify(ch)}`);
     for (const stroke of variant) {
       const pts = stroke.map(([px, py]) => [
         ox + (px / 100) * GLYPH_W,
-        box.y + y + (py / 100) * GLYPH_H
+        box.y + y + (py / 100) * glyphHeight
       ]);
       await page.mouse.move(pts[0][0], pts[0][1]);
       await page.mouse.down();

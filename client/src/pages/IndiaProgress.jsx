@@ -5,6 +5,7 @@ import { useApp } from '../App.jsx';
 import { tLater, useT } from '../i18n/index.js';
 import PageLink from '../components/PageLink.jsx';
 import EvidenceProgress from '../progress/EvidenceProgress.jsx';
+import { reviewCurriculumRows } from '../progress/reviewLabels.js';
 import SyllabusBoard from '../progress/SyllabusBoard.jsx';
 import { indiaProgressPracticeHref } from '../lib/practiceLinks.js';
 import { featureEnabled } from '../platform/features.js';
@@ -40,7 +41,8 @@ export default function IndiaProgress() {
   }, [t]);
 
   const scope = useMemo(() => scopeFor(curriculum, user), [curriculum, user]);
-  const rows = useMemo(() => rowsFor(scope).map(r => ({ id: r.id, name: r.name || r.title, strand: r.strand })), [scope]);
+  const rows = useMemo(() => rowsFor(scope).map(r => ({ id: r.id, name: r.name || r.title, strand: r.strand, requestable: r.requestable })), [scope]);
+  const reviewRows = useMemo(() => reviewCurriculumRows(curriculum), [curriculum]);
   // "JEE Main" and "JEE Advanced" are the examining bodies' own names and stay untranslated.
   const trackName = user.indiaTrack === 'jee-main' ? 'JEE Main'
     : user.indiaTrack === 'jee-advanced' ? 'JEE Advanced'
@@ -63,6 +65,8 @@ export default function IndiaProgress() {
       <EvidenceProgress
         evidence={evidence}
         rows={rows}
+        reviewRows={reviewRows}
+        allowOutsideScopeReview={false}
         scope={scope?.title || trackName}
         practiseTo={row => indiaProgressPracticeHref(row, user.indiaTrack)}
         teacher={user.role === 'teacher'}
