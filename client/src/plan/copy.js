@@ -37,6 +37,6 @@ export function plannedMinutesPercent(progress) {
 // Local presentation copy, separate from the marking engine's catalogues.
 export function weekBudgetNote(language, planned, goal, minimum) {
   return language === 'hi'
-    ? `इस सप्ताह ${goal} मिनट के लक्ष्य के लिए ${planned} मिनट निर्धारित हैं। दैनिक सीमा और कम से कम ${minimum} मिनट के सत्र के कारण समय बदल सकता है।`
-    : `Scheduled ${planned} min this week for a goal of ${goal} min. Daily limits and the minimum session of ${minimum} min can change the total.`;
+    ? `चुने गए सप्ताह में ${goal} मिनट के लक्ष्य के लिए ${planned} मिनट निर्धारित हैं। दैनिक सीमा और कम से कम ${minimum} मिनट के सत्र के कारण समय बदल सकता है।`
+    : `Scheduled ${planned} min for the selected week against a goal of ${goal} min. Daily limits and the minimum session of ${minimum} min can change the total.`;
 }

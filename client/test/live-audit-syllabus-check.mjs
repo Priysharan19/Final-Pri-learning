@@ -77,6 +77,7 @@ for (const lang of ['en','hi']) {
   assert.equal(new Set([labels.summary, labels.original, labels.details].filter(Boolean)).size, 3);
   for (const [planned, goal] of [[111,150],[70,60]]) {
     const message = weekBudgetNote(lang, planned, goal, 10);
+    assert.match(message, lang === 'hi' ? /चुने गए सप्ताह/ : /selected week/);
     for (const n of [planned, goal, 10]) assert.ok(message.includes(String(n)));
   }
 }
