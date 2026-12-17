@@ -29,7 +29,7 @@ export function rememberChoice(edition, choice, scope = '') {
  * `forms` lists the types offered (the guest offers all three; Home offers none,
  * because the practice page itself lets a student type or write).
  */
-export default function QuestionPicker({ edition, defaultYear = 9, defaultCourse = null, rememberScope = '', forms = PICKER_FORMS, onStart, busy = false, idPrefix = 'qp', startLabel = null }) {
+export default function QuestionPicker({ edition, defaultYear = 9, defaultCourse = null, rememberScope = '', forms = PICKER_FORMS, onStart, busy = false, idPrefix = 'qp', startLabel = null, secondary = false }) {
   const t = useT();
   const [choice, setChoice] = useState(() => settleChoice(edition, rememberedChoice(edition, rememberScope), { defaultYear, defaultCourse }));
 
@@ -106,7 +106,7 @@ export default function QuestionPicker({ edition, defaultYear = 9, defaultCourse
       )}
 
       {forms.includes('written') && choice.form === 'written' && <p className="qp-note" role="status">{t('guest.signupWritten')}</p>}
-      <button type="submit" className="btn btn-primary qp-start" disabled={!ready} data-picker-start>{startLabel || t('picker.start')}</button>
+      <button type="submit" className={`btn ${secondary ? 'btn-ghost' : 'btn-primary'} qp-start`} disabled={!ready} data-picker-start>{startLabel || t('picker.start')}</button>
     </form>
   );
 }

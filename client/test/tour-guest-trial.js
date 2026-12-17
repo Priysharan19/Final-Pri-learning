@@ -488,7 +488,36 @@ for (const edition of editions) {
     await page.screenshot({ path: join(SHOTS, `${edition}-09-home-quick-start.png`) });
     await page.setViewportSize({ width: 390, height: 844 });
     await quick.scrollIntoViewIfNeeded();
-    check(`${edition}: 390px Home: no sideways scroll`, await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth));
+    // A keyboard focus traversal must not secretly change the selected chapter.
+    // The selected chapter has a contextual action after the list as well as
+    // the preview's action, with the same explicit question destination.
+    const chapterButtons = page.locator('.in-ch');
+    await chapterButtons.nth(1).focus();
+    await page.keyboard.press('Enter');
+    const selectedChapter = await chapterButtons.nth(1).getAttribute('data-chapter');
+    await page.keyboard.press('Shift+Tab');
+    const focusedSelection = await chapterButtons.nth(1).getAttribute('aria-pressed');
+    const previewHref = await page.locator('[data-instrument-practise]').getAttribute('href');
+    const contextualHref = await page.locator('[data-mobile-chapter-practise]').getAttribute('href');
+    const stableChapter = focusedSelection === 'true' && previewHref === contextualHref &&
+      new URL(previewHref, page.url()).searchParams.get('subtopic') === selectedChapter;
+    check(`${edition}: 390px Home: no sideways scroll, recommendation first and stable keyboard chapter selection`, stableChapter && await page.evaluate(() => {
+      const next = document.querySelector('[data-home-primary]');
+      const picker = document.querySelector('[data-instrument-quickstart]');
+      const chapter = document.querySelector('[data-instrument-next]');
+      const chapterAction = document.querySelector('[data-instrument-practise]');
+      const list = document.querySelector('.in-chs');
+      return !!(next && picker && chapter && chapterAction && list &&
+        chapter.getBoundingClientRect().width >= 280 &&
+        document.documentElement.scrollWidth <= document.documentElement.clientWidth &&
+        next.getBoundingClientRect().bottom <= picker.getBoundingClientRect().top &&
+        picker.getBoundingClientRect().bottom <= chapter.getBoundingClientRect().top &&
+        chapterAction.getBoundingClientRect().bottom <= list.getBoundingClientRect().top &&
+        [next, picker, chapter, chapterAction, list].every(el => {
+          const r = el.getBoundingClientRect();
+          return r.left >= 0 && r.right <= document.documentElement.clientWidth + 1;
+        }));
+    }));
     await page.screenshot({ path: join(SHOTS, `${edition}-10-home-quick-start-390.png`) });
     await page.setViewportSize({ width: 1180, height: 820 });
     const wantChapter = await quick.locator('[data-picker-topic]').inputValue();

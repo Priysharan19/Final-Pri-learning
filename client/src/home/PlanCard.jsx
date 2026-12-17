@@ -26,7 +26,7 @@ export default function PlanCard({ user, stats }) {
   const examIn = plan.summary.daysToExam;
 
   return (
-    <article className="home-card plan-card" data-plan-card aria-labelledby="plan-card-title" style={{ maxWidth: 420 }}>
+    <article className="home-card plan-card" data-plan-card aria-labelledby="plan-card-title">
       <span className="sc-label" style={{ margin: 0 }}>{t('plan.thisWeek')}</span>
       <h3 id="plan-card-title" style={{ margin: '6px 0 4px', fontSize: 20 }}>
         {plan.today.rest ? t('plan.restDay') : plan.today.examDay ? t('plan.examDay') : todayLabel}

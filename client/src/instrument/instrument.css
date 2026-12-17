@@ -1545,3 +1545,79 @@ html.ui-instrument[data-theme="dark"] .ws-actions .btn-primary:disabled {
   cursor: not-allowed;
 }
 html.ui-instrument .btn-primary:disabled[aria-busy="true"] { cursor: progress; }
+
+/* Home: keep the decision and the start controls first, then the curriculum,
+   then supporting detail. Use one consistent gutter and quiet, flat rows. */
+html.ui-instrument .in-index {
+  max-width: 1440px;
+  margin-inline: auto;
+  grid-template-columns: minmax(280px, 340px) minmax(0, 1fr);
+  align-items: start;
+}
+.in-index > .in-quick {
+  grid-column: 1 / -1;
+  margin: 0;
+  padding: 18px 24px 22px;
+  min-width: 0;
+  border-bottom: 1px solid var(--in-edge);
+}
+.in-index > .in-quick .qp { gap: 12px; }
+.in-index > .in-quick .qp-row { min-width: 0; }
+.in-index > .in-quick .qp-start { align-self: end; min-width: 0; }
+html.ui-instrument .in-index .in-spine { padding: 20px 18px; }
+.in-index .in-ch { grid-template-columns: 30px minmax(0, 1fr) auto auto; gap: 8px; }
+html.ui-instrument .in-index .in-plate {
+  padding: 20px 24px;
+  grid-template-rows: auto auto minmax(240px, 300px) auto;
+  align-content: start;
+  gap: 16px;
+}
+.in-index .in-plate-head h2 { font-size: clamp(26px, 3vw, 34px); max-width: none; }
+.in-index .in-plate-acts { justify-content: flex-start; }
+.in-index .in-plate-acts .in-btn { min-height: 44px; }
+.in-index .in-exs { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.in-index .in-ex { background: transparent; box-shadow: inset 0 0 0 1px var(--in-edge); }
+.in-index .in-also { padding: 20px 24px 28px; }
+.in-index .in-also > h2 { font: 600 18px/1.3 var(--in-ui); text-transform: none; letter-spacing: 0; color: var(--in-tx); }
+.in-index .in-also-list { gap: 0; border-block: 1px solid var(--in-edge); }
+.in-index .in-also-link { background: transparent; box-shadow: none; border-radius: 0; }
+.in-index .in-also-link:hover { background: var(--in-l1); box-shadow: none; }
+.in-index .in-also-link:focus-visible { outline: 2px solid var(--in-tx); outline-offset: -2px; }
+.in-index .in-study-details { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 300px), 1fr)); gap: 16px; align-items: start; margin: 16px 0; }
+.in-index .in-study-details > .home-card { min-width: 0; max-width: none; width: auto; margin: 0; box-shadow: inset 0 0 0 1px var(--in-edge); }
+.in-index .in-study-details:empty { display: none; }
+.in-index .in-also-gen { margin-top: 16px; }
+@media (min-width: 981px) {
+  .in-index > .in-quick .qp { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto; align-items: end; }
+  .in-index > .in-quick .qp-set { grid-column: 1 / 3; }
+  .in-index > .in-quick .qp-start { grid-column: 3; grid-row: 1 / 3; min-width: 132px; }
+  .in-index .in-also-list:not(.in-alts) > li + li { border-left: 1px solid var(--in-edge); }
+}
+@media (max-width: 980px) {
+  html.ui-instrument .in-index { grid-template-columns: minmax(0, 1fr); }
+  .in-index > .in-quick { padding-inline: 16px; }
+  html.ui-instrument .in-index .in-plate { padding: 20px 16px; grid-template-rows: auto auto auto auto; }
+  html.ui-instrument .in-index .in-spine { border-right: 0; }
+  .in-index .in-plate .in-scope { height: clamp(240px, 32vh, 300px); }
+  .in-index .in-also { padding-inline: 16px; }
+}
+@media (max-width: 760px) {
+  html.ui-instrument .in-index { align-items: stretch; }
+  .in-index > .in-quick { order: 2; padding: 18px 0; }
+  .in-index > .in-quick .qp-start { justify-self: stretch; }
+  .in-index .in-next { order: 3; height: 240px; }
+  .in-index .in-pager { order: 4; }
+  .in-index .in-mobile-chapter-action { order: 4; display: grid; margin-top: 8px; }
+  .in-index .in-mobile-chapter-action .in-btn { min-height: 44px; }
+  .in-index .in-spine > nav { order: 5; }
+  html.ui-instrument .in-index .in-plate { order: 6; padding-inline: 0; }
+  .in-index .in-plate .in-scope { display: none; }
+  .in-index .in-also { order: 7; padding-inline: 0; }
+  .in-index .in-also-list > li + li { border-top: 1px solid var(--in-edge); }
+}
+@media (max-width: 420px) {
+  .in-index .in-exs { grid-template-columns: minmax(0, 1fr); }
+  .in-index .in-ch { grid-template-columns: 28px minmax(0, 1fr) auto; }
+  .in-index .in-ch-t { overflow-wrap: anywhere; }
+  .in-index .in-ch .in-ring { display: none; }
+}

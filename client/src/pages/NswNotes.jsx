@@ -77,7 +77,7 @@ function NotesIndex() {
   const root = useRef(null);
   const topics = useMemo(() => topicsFor(year, course), [year, course]);
   const stage = topics[0]?.stage;
-  const [{ notes, failed }, retry] = useStageNotes(stage ?? 0, topics[0]?.course ?? null);
+  const [{ notes, failed, done }, retry] = useStageNotes(stage ?? 0, topics[0]?.course ?? null);
   const needle = query.trim().toLowerCase();
   const shown = needle.length >= 2 ? topics.filter(x => topicSearchText(x).includes(needle)) : topics;
   const hasNotes = topic => !!notes && Object.hasOwn(notes, topic.id);
@@ -131,7 +131,8 @@ function NotesIndex() {
       )}
 
       {failed && <LoadFailed retry={retry} t={t} />}
-      <section className="nt-index" aria-labelledby="nt-index-h">
+      {!done && <p className="nt-status" role="status">{t('notes.loading')}</p>}
+      {done && !failed && <section className="nt-index" aria-labelledby="nt-index-h">
         <div className="nt-index-head">
           <h2 id="nt-index-h">{t('notes.nsw.topics')}</h2>
           <p className="nt-quiet" role="status">{t('notes.nsw.readyCount', { count: ready, n: ready })}</p>
@@ -163,7 +164,7 @@ function NotesIndex() {
           })}
         </ol>
         {ready < topics.length && !failed && <p className="nt-quiet">{t('notes.nsw.comingSoonList')}</p>}
-      </section>
+      </section>}
     </div>
   );
 }

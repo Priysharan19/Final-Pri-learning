@@ -13,7 +13,7 @@
 // Younger students see the words. A teacher (user.role === 'teacher') also sees
 // the counts behind each word.
 // ─────────────────────────────────────────────────────────────────────────────
-import React from 'react';
+import React, { useLayoutEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useLanguage } from '../i18n/index.js';
 import TermGloss from '../components/TermGloss.jsx';
@@ -29,6 +29,26 @@ const REASON = { slipping: 'progressEv.why.slipping', shaky: 'progressEv.why.sha
 
 function Word({ band, map, t }) {
   return <span className={band === 'thin' ? 'muted' : undefined} data-band={band}>{t(map[band] || map.thin)}</span>;
+}
+
+// A scroll surface is a keyboard action only while it actually overflows.
+function ProgressTableScroll({ children }) {
+  const ref = useRef(null);
+  const [scrollable, setScrollable] = useState(false);
+  useLayoutEffect(() => {
+    const el = ref.current;
+    if (!el) return undefined;
+    const measure = () => setScrollable(el.scrollWidth > el.clientWidth + 1);
+    measure();
+    const observer = typeof ResizeObserver === 'function' ? new ResizeObserver(measure) : null;
+    observer?.observe(el);
+    if (el.firstElementChild) observer?.observe(el.firstElementChild);
+    window.addEventListener('resize', measure);
+    return () => { observer?.disconnect(); window.removeEventListener('resize', measure); };
+  }, []);
+  return <div ref={ref} className="table-scroll pg-table-scroll"
+    role={scrollable ? 'region' : undefined} aria-labelledby={scrollable ? 'pg-topics' : undefined}
+    tabIndex={scrollable ? 0 : undefined}>{children}</div>;
 }
 
 /**
@@ -72,8 +92,6 @@ export default function EvidenceProgress({ evidence, rows, reviewRows = [], know
         </div>
       </div>
 
-      {children}
-
       <section aria-labelledby="pg-first" data-review-first>
         <h2 className="sc-label" id="pg-first">{t('progressEv.lookFirst')}</h2>
         {evidence.review.length ? evidence.review.map(item => {
@@ -98,7 +116,7 @@ export default function EvidenceProgress({ evidence, rows, reviewRows = [], know
           <span className="muted">{t('progress.rowCount', { count: rows.length, n: rows.length })}</span>
         </div>
         {!rows.length ? <p className="muted" style={{ marginTop: 16 }}>{t('progress.noRows')}</p> : (
-          <div className="table-scroll">
+          <ProgressTableScroll>
             <table className="syl-table pg-table">
               <caption className="sr-only">{t('progressEv.caption')}</caption>
               <thead>
@@ -140,9 +158,11 @@ export default function EvidenceProgress({ evidence, rows, reviewRows = [], know
                 })}
               </tbody>
             </table>
-          </div>
+          </ProgressTableScroll>
         )}
       </section>
+
+      {children}
 
       <footer className="pg-notes">
         <h2 className="sc-label">{t('progress.howToRead')}</h2>

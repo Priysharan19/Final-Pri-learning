@@ -181,7 +181,7 @@ export default function MapPage() {
     if (node.evidence.attempts === 0) return t('inst.mapMetaNew');
     const dps = Array.isArray(node.row.dotpoints) ? node.row.dotpoints : [];
     const practised = dps.filter(d => Number(d.attempts) > 0).length;
-    return dps.length ? t('inst.mapMetaTopics', { n: practised, total: dps.length }) : t('inst.mapMetaAnswers', { count: node.evidence.attempts, n: node.evidence.attempts });
+    return practised > 0 ? t('inst.mapMetaTopics', { n: practised, total: dps.length }) : t('inst.mapMetaAnswers', { count: node.evidence.attempts, n: node.evidence.attempts });
   };
   const H = layout.height;
   // Only a chapter the student points at or focuses lights its links; at rest the map is even.

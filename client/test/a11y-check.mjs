@@ -223,6 +223,14 @@ function auditPage() {
       const activeOk = !active || !!el.querySelector(`[id="${CSS.escape(active)}"][role="option"]`);
       return named && options.length > 0 && keyed && activeOk;
     }
+    // Native keyboard scrolling is an action, but only on a labelled,
+    // genuinely overflowing region. A static tabindex or role is not enough.
+    if (role === 'region' && el.getAttribute('tabindex') === '0') {
+      const ids = (el.getAttribute('aria-labelledby') || '').trim().split(/\s+/).filter(Boolean);
+      const named = !!(el.getAttribute('aria-label') || '').trim() || ids.some(id => !!document.getElementById(id)?.textContent?.trim());
+      const cs = getComputedStyle(el);
+      return named && /^(auto|scroll)$/.test(cs.overflowX) && el.scrollWidth > el.clientWidth + 1;
+    }
     if (el.matches(NATIVELY_FOCUSABLE)) return !(el.tagName === 'A' && !el.hasAttribute('href'));
     return el.isContentEditable;
   };
@@ -459,6 +467,9 @@ function plantBrokenControls() {
     <button id="st-symbol">✱</button>
     <div id="st-positive" tabindex="4">positive tabindex</div>
     <div id="st-inert" tabindex="0">focusable, does nothing</div>
+    <div id="st-static-region" role="region" aria-label="Static region" tabindex="0" style="width:100px;overflow-x:auto">static</div>
+    <div id="st-unnamed-scroll" role="region" tabindex="0" style="width:100px;overflow-x:auto"><div style="width:400px">unnamed scroll</div></div>
+    <div id="st-valid-scroll" role="region" aria-label="Scrollable example" tabindex="0" style="width:100px;overflow-x:auto"><div style="width:400px">named scroll</div></div>
     <input id="st-field" type="text" placeholder="unlabelled">
     <span id="st-colour" style="color: var(--bad)">7</span>
     <div id="st-click">clickable div</div>
@@ -1225,6 +1236,34 @@ async function run() {
       // topic table is the page's content; the skeleton alone is not.
       await page.waitForSelector('.pg-table', { timeout: 20000 });
       await wait(page, 900);
+      // The real shared progress table must expose a keyboard scroll action
+      // exactly when needed, including after a viewport resize.
+      const full = page.viewportSize();
+      const tableRegion = page.locator('.pg-table-scroll');
+      const scrollStateMatches = () => {
+        const el = document.querySelector('.pg-table-scroll');
+        if (!el) return false;
+        const overflowing = el.scrollWidth > el.clientWidth + 1;
+        return overflowing
+          ? el.getAttribute('tabindex') === '0' && el.getAttribute('role') === 'region' && el.getAttribute('aria-labelledby') === 'pg-topics'
+          : el.getAttribute('tabindex') === null && el.getAttribute('role') === null;
+      };
+      await page.waitForFunction(scrollStateMatches, undefined, { timeout: 5000 });
+      try {
+        await page.setViewportSize({ width: 390, height: 844 });
+        await page.waitForFunction(() => {
+          const el = document.querySelector('.pg-table-scroll');
+          return el?.scrollWidth > el?.clientWidth + 1 && el.getAttribute('tabindex') === '0';
+        }, undefined, { timeout: 5000 });
+        await page.waitForFunction(scrollStateMatches, undefined, { timeout: 5000 });
+        await tableRegion.evaluate(el => { el.scrollLeft = 0; });
+        await tableRegion.focus();
+        await page.keyboard.press('ArrowRight');
+        await page.waitForFunction(() => document.querySelector('.pg-table-scroll').scrollLeft > 0, undefined, { timeout: 2000 });
+      } finally {
+        await page.setViewportSize(full);
+      }
+      await page.waitForFunction(scrollStateMatches, undefined, { timeout: 5000 });
     });
 
     // Both editions' Progress is the shared evidence page (progress/EvidenceProgress.jsx):
@@ -1588,13 +1627,19 @@ async function run() {
       await wait(page, 120);
       const { res, named } = await inspect();
       const caught = (list, id) => list.some(f => f.el.includes(`#${id}`));
+      // This is a real browser key action, not a role-only exemption.
+      const validScroll = page.locator('#st-valid-scroll');
+      await validScroll.focus();
+      await page.keyboard.press('ArrowRight');
+      await page.waitForFunction(() => document.getElementById('st-valid-scroll').scrollLeft > 0, undefined, { timeout: 2000 });
+
       selfTest = {
         headings: res.headings.length > 1,
         nameless: named.some(c => c.sig.includes('#st-nameless') && nameFault(c)?.includes('no accessible name')),
         title: named.some(c => c.sig.includes('#st-title') && nameFault(c)?.includes('title attribute alone')),
         symbol: named.some(c => c.sig.includes('#st-symbol') && nameFault(c)?.includes('a symbol is not a name')),
         positive: caught(res.positiveTabindex, 'st-positive'),
-        inert: caught(res.inertFocusable, 'st-inert'),
+        inert: caught(res.inertFocusable, 'st-inert') && caught(res.inertFocusable, 'st-static-region') && caught(res.inertFocusable, 'st-unnamed-scroll') && !caught(res.inertFocusable, 'st-valid-scroll'),
         field: caught(res.unnamedFields, 'st-field'),
         colour: caught(res.colourOnly, 'st-colour'),
         click: caught(res.unreachable, 'st-click'),

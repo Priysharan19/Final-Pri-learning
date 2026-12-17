@@ -289,6 +289,12 @@ function ProfilePractice() {
               difficulty: chosenLevel ?? assignmentDifficulty ?? undefined
             }
           : practiceRequestFromQuery(params);
+      if (replacing && !taskId && options.draft?.id === replacing && options.draft.subtopic && options.draft.subtopic !== 'custom' && body.mode === 'smart') {
+        body.mode = 'topic';
+        body.subtopic = options.draft.subtopic;
+        body.track = options.draft.indiaTrack || body.track;
+        body.difficulty = options.draft.difficulty ?? body.difficulty;
+      }
       // Real local practice resumes the exact unresolved question after reload,
       // background termination or a duplicate Next request. Cloud assignments
       // manage their own session contract and are intentionally left alone.
@@ -778,7 +784,7 @@ function ProfilePractice() {
             why={serve.why}
             onResolved={onResolved}
             onNext={() => load({ fresh: true })}
-            onReplace={assignmentMode ? null : () => load({ fresh: true, replaceUnmarkable: true })}
+            onReplace={assignmentMode ? null : () => load({ fresh: true, replaceUnmarkable: true, draft: serve.question })}
             onRedo={redo}
             belowWork={assignmentMode ? null : <RecentAttempts subtopic={serve.question.subtopic} onServe={setServe} />}
           />

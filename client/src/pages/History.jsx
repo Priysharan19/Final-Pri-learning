@@ -292,7 +292,7 @@ function HistoryForProfile() {
                 )}
                 {open.detail.savedFeedback && <SavedHistoryFeedback data={open.detail.savedFeedback} />}
                 {open.detail.savedFeedback?.lines?.length > 0 && !open.detail.savedOriginal?.photoMarkers?.length && <p className="muted" style={{ fontSize: 12 }}>{historyCopy.savedFeedbackTextOnly}</p>}
-                {open.detail.savedOriginal && <React.Suspense fallback={localWork(item)}>
+                {open.detail.savedOriginal && <React.Suspense fallback={<span role="status">{t('ow.opening')}</span>}>
                   <SavedOriginal key={`${open.detail.savedOriginal.id}:${open.detail.savedOriginal.attemptId}:${open.detail.savedOriginal.submissionId}`} originalId={open.detail.savedOriginal.id} sha256={open.detail.savedOriginal.sha256}
                     expectedIdentity={open.detail.savedOriginal} photoMarkers={open.detail.savedOriginal.photoMarkers} useStoredAnnotations={true} showReading={false} fallback={localWork(item)} />
                 </React.Suspense>}
@@ -362,7 +362,7 @@ function HistoryForProfile() {
                   onFocus={() => setActiveRow(item.id)} onClick={() => openDetail(item.id)}>
                   <i className="in-led-cc" aria-hidden="true" />
                   <span className="in-led-id">{difficultyLabel(item.difficulty, t)}</span>
-                  <span className="in-led-q"><MathText text={item.prompt} /></span>
+                  <span className="in-led-q">{item.prompt?.trim() ? <MathText text={item.prompt} /> : item.savedOriginal ? historyCopy.original : item.fromAnotherDevice ? historyCopy.summary : historyCopy.details}</span>
                   <span className="hist-name in-led-ch"><span lang="en"><TermGloss text={item.subtopicName} /></span>{item.repeat && <span className="muted" style={{ display: 'block', fontSize: 11 }} title={t('verdict.repeatNote')}>{historyCopy.repeatPractice}</span>}</span>
                   <span className="in-led-res">
                     {/* The certified marks when the server gave them; the
@@ -513,7 +513,7 @@ function HistoryForProfile() {
                   {formatDate(item.answeredAt, user)}
                 </span>
               </div>
-              <div className="hist-prompt"><MathText text={item.prompt} /></div>
+              <div className="hist-prompt">{item.prompt?.trim() ? <MathText text={item.prompt} /> : item.savedOriginal ? historyCopy.original : item.fromAnotherDevice ? historyCopy.summary : historyCopy.details}</div>
             </button>
             {renderActions(item)}
             {renderDetail(item)}
