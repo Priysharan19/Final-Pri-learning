@@ -110,6 +110,9 @@ try {
   await file.setInputFiles({name:'partial.pdf',mimeType:'application/pdf',buffer:pdf(true)});
   await page.locator('[data-batch-error]').waitFor({timeout:30000});
   check('partial PDF refuses the whole batch before any reading or grading',/whole PDF could not be opened/.test(await page.locator('[data-batch-error]').innerText())&&wire.length===0&&await page.locator('[data-batch-page]').count()===0);
+  await file.setInputFiles([{name:'one.png',mimeType:'image/png',buffer:png(640,360)},{name:'two.png',mimeType:'image/png',buffer:png(600,380)}]);
+  await page.waitForFunction(()=>document.querySelectorAll('[data-batch-page]').length===2);
+  check('multiple photos use the same local-only page mapper',await page.locator('[data-batch-page] img').count()===2&&wire.length===0);
   await file.setInputFiles({name:'work.pdf',mimeType:'application/pdf',buffer:pdf()});
   await page.waitForFunction(()=>document.querySelectorAll('[data-batch-page]').length===2);
   const p1=page.locator('[data-batch-page="1"]'), p2=page.locator('[data-batch-page="2"]');
@@ -120,7 +123,11 @@ try {
   check('already answered and multiple-choice parts are excluded',await m1.locator('option[value="q11a-iii"],option[value="q1"]').count()===0);
   check('empty mapping and ordinary paper submission disabled',await confirm.isDisabled()&&await page.locator('[data-paper-submit]').isDisabled());
   await m1.selectOption('q12b-iii');
-  check('duplicate assignment disabled and incomplete mapping cannot confirm',await m2.locator('option[value="q12b-iii"]').isDisabled()&&await confirm.isDisabled());
+  // React state commits after selectOption's input event; inspect the actual
+  // option property (Playwright's isDisabled is defined for interactive
+  // elements and does not consistently report the disabled OPTION property).
+  await page.waitForFunction(()=>document.querySelector('[data-batch-map="2"] option[value="q12b-iii"]')?.disabled===true);
+  check('duplicate assignment disabled and incomplete mapping cannot confirm',await m2.locator('option[value="q12b-iii"]').evaluate(o=>o.disabled)&&await confirm.isDisabled());
   await m2.selectOption('q14b-ii');
   check('complete distinct mapping may confirm without reading',await confirm.isEnabled()&&wire.length===0);
   await confirm.click();
