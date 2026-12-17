@@ -134,7 +134,7 @@ function NotesIndex() {
       <section className="nt-index" aria-labelledby="nt-index-h">
         <div className="nt-index-head">
           <h2 id="nt-index-h">{t('notes.nsw.topics')}</h2>
-          <p className="nt-quiet" role="status">{!done ? t('notes.loading') : t('notes.nsw.readyCount', { count: ready, n: ready })}</p>
+          <p className="nt-quiet" role="status">{!done ? t('notes.loading') : failed ? null : t('notes.nsw.readyCount', { count: ready, n: ready })}</p>
         </div>
         {!topics.length && <p className="nt-quiet" role="status" data-no-topics>{t('notes.nsw.noTopics', { n: year })}</p>}
         {needle.length >= 2 && topics.length > 0 && !shown.length && <p className="nt-quiet">{t('notes.nsw.searchEmpty', { q: query.trim() })}</p>}

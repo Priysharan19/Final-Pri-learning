@@ -56,3 +56,36 @@ const hi = (await import('../src/i18n/strings.hi.js')).default;
 assert.match(en['settings.cloudHandwritingCopy'], /A photograph can include whatever is in the frame/);
 assert.match(hi['settings.cloudHandwritingCopy'], /फ़ोटो में फ़्रेम की कोई भी चीज़/);
 console.log('LIVE AUDIT SYLLABUS: PASS — 8 NSW profiles, India tracks, availability, induction search scope, normal curve, induction captions and profile-specific picker wiring');
+
+import { scopeDraftReplacement, practiceRequestFromQuery } from '../src/lib/practiceLinks.js';
+import { historyText } from '../src/pages/historyText.js';
+import { weekBudgetNote } from '../src/plan/copy.js';
+const draft = { id: 'sample', subtopic: 'y12-stats', difficulty: 1 };
+const smart = practiceRequestFromQuery(new URLSearchParams());
+scopeDraftReplacement(smart, draft.id, draft);
+assert.equal(smart.mode, 'topic');
+assert.equal(smart.subtopic, draft.subtopic);
+assert.equal(smart.difficulty, 1);
+for (const [query, id] of [['subtopic=y12-diff&dotpoint=1',draft.id],['','other']]) {
+  const body = practiceRequestFromQuery(new URLSearchParams(query));
+  const before = {...body};
+  scopeDraftReplacement(body, id, draft);
+  assert.deepEqual(body, before);
+}
+for (const lang of ['en','hi']) {
+  const labels = historyText(lang);
+  assert.equal(new Set([labels.summary, labels.original, labels.details].filter(Boolean)).size, 3);
+  for (const [planned, goal] of [[111,150],[70,60]]) {
+    const message = weekBudgetNote(lang, planned, goal, 10);
+    for (const n of [planned, goal, 10]) assert.ok(message.includes(String(n)));
+  }
+}
+assert.equal(source('plan/PlanPage.jsx').split('weekBudgetNote(').length, 2);
+assert.equal(source('pages/History.jsx').split('historyCopy.summary').length, 3);
+assert.ok(source('instrument/IndexPage.jsx').includes("if (!c.evidence.attempts) return t('inst.notStarted')"));
+assert.ok(source('instrument/MapPage.jsx').includes('return practised > 0 ?'));
+assert.ok(source('pages/NswNotes.jsx').includes("!done ? t('notes.loading') : failed ? null"));
+assert.ok(source('components/CloudAccountPanel.jsx').includes('saleAvailable !== null && sellsPremium(saleAvailable)'));
+assert.ok(source('pages/SettingsLegacy.jsx').includes('saleAvailable === true && sellsPremium(saleAvailable)'));
+assert.ok(source('theme.css').includes('.mcq-opt .mcq-text { flex: 1 1 0%'));
+console.log('AU recovery, history, loading, progress and planner regressions passed');

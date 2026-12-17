@@ -2953,7 +2953,6 @@ export default {
   'plan.hourLabel': '{hour}:00',
   'plan.dailyBudget': { one: '{n} minute a day', other: '{n} minutes a day' },
   'plan.carried': { one: '{n} review carried to a later day', other: '{n} reviews carried to later days' },
-  'plan.weekBudgetNote': 'Scheduled {planned} min this week for a goal of {goal} min. Daily limits and the minimum session of {minimum} min can change the total.',
   'plan.how': 'Reviews that fall due come first. The rest of each day goes to the heaviest chapters you know least, in syllabus order, rotating so nothing goes stale. The plan is recomputed from your practice every time you open it. Nothing is stored but your settings.',
   'plan.saved': 'Plan updated',
 

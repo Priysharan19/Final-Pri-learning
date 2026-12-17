@@ -33,3 +33,10 @@ export function plannedMinutesPercent(progress) {
   return Number.isFinite(planned) && planned > 0 && Number.isFinite(done)
     ? Math.round(100 * Math.max(0, Math.min(planned, done)) / planned) : 0;
 }
+
+// Local presentation copy, separate from the marking engine's catalogues.
+export function weekBudgetNote(language, planned, goal, minimum) {
+  return language === 'hi'
+    ? `इस सप्ताह ${goal} मिनट के लक्ष्य के लिए ${planned} मिनट निर्धारित हैं। दैनिक सीमा और कम से कम ${minimum} मिनट के सत्र के कारण समय बदल सकता है।`
+    : `Scheduled ${planned} min this week for a goal of ${goal} min. Daily limits and the minimum session of ${minimum} min can change the total.`;
+}
