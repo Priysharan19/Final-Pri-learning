@@ -739,6 +739,7 @@ export default function QuestionCard({ question, why, reason, reasonTag = null, 
   const decodePhoto = useCallback(async (dataURL) => {
     if (!dataURL) return;
     pendingPdf.current = null;
+    setHeldPdf(false);
     // A new single photo must also clear an earlier multi-page PDF warning.
     setPdfUnread(null);
     setPdfPageCount(0);
@@ -831,6 +832,7 @@ export default function QuestionCard({ question, why, reason, reasonTag = null, 
     setPdfPageCount(coverage.total);
     if (!pages.length) {
       pendingPdf.current = null;
+      setHeldPdf(false);
       setPhotoOCR({
         phase: 'failed', text: '', confidence: 0, engine: null,
         // The real reason, never a guess: too large, too many pages, locked,
@@ -1514,7 +1516,7 @@ export default function QuestionCard({ question, why, reason, reasonTag = null, 
     }
     if (m === 'type') setTimeout(() => inputRef.current?.focus(), 60);
     if (m === 'write') setTimeout(() => revealWritingArea(), 60);
-    if (m === 'photo' && !photo) setTimeout(() => photoInputRef.current?.click(), 120);
+    if (m === 'photo' && !photo && !heldPdf) setTimeout(() => photoInputRef.current?.click(), 120);
   };
 
   const insertSym = (s) => {

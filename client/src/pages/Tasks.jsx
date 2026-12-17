@@ -13,10 +13,18 @@ import { useT } from '../i18n/index.js';
 import Working from '../instrument/Working.jsx';
 import { scopeFor } from '../instrument/chapters.js';
 import { difficultyLabel } from '../lib/difficultyText.js';
+import { useKitText } from '../diagrams/kitText.js';
+
+// Task-specific presentation copy; not part of the examiner's marking catalogue.
+const TASK_COPY = Object.freeze({
+  en: { createFailed: 'Task creation could not be confirmed. Check your task list before trying again.' },
+  hi: { createFailed: 'कार्य बनाने की पुष्टि नहीं हो सकी। फिर कोशिश करने से पहले अपनी कार्य सूची देखें।' }
+});
 
 export default function Tasks() {
   const { user, toast } = useApp();
   const t = useT();
+  const taskCopy = useKitText(TASK_COPY);
   const india = user?.course === 'in';
   const [tasks, setTasks] = useState(null);
   const [curriculum, setCurriculum] = useState(null);
@@ -77,6 +85,7 @@ export default function Tasks() {
       load();
     } catch {
       setCreateError(true);
+      load(); // A lost reply may have followed a committed creation.
     } finally {
       submitLock.current = false;
       setSubmitting(false);
@@ -170,7 +179,7 @@ export default function Tasks() {
             <input type="range" id="task-count" min="5" max="30" step="5" value={form.count} style={{ width: '100%', accentColor: 'var(--brand-1)' }}
               onChange={e => setForm(f => ({ ...f, count: Number(e.target.value) }))} />
           </div>
-          {createError && <p role="alert" className="muted">{t('common.tryAgain')}</p>}
+          {createError && <p role="alert" className="muted">{taskCopy('createFailed')}</p>}
           <button className="btn btn-primary" disabled={!canCreate} aria-busy={submitting} onClick={create}>{t('tasks.create')}</button>
         </div>
       )}

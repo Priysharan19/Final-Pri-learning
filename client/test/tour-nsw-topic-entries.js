@@ -227,6 +227,24 @@ try {
     await inductionTask.click();
     check(`${label}: clearing the selection disables task creation`, await inductionTask.getAttribute('aria-pressed') === 'false' && await page.getByRole('button', { name: 'Create task', exact: true }).isDisabled());
     await shot(`entries-${label}-task-scope.png`);
+    if (label === 'desktop') {
+      await page.locator('#task-title').fill('Parity scope fixture');
+      await inductionTask.click();
+      await page.getByRole('button', { name: 'Create task', exact: true }).click();
+      const taskRow = page.locator('.task-row', { hasText: 'Parity scope fixture' });
+      await taskRow.waitFor({ timeout: 15000 });
+      const savedTasks = await page.evaluate(async () => {
+        const db = await new Promise((res, rej) => { const r = indexedDB.open('pri-learning'); r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error); });
+        try { return await new Promise((res, rej) => { const r = db.transaction('tasks').objectStore('tasks').getAll(); r.onsuccess = () => res(r.result.filter(t => t.title === 'Parity scope fixture').map(t => ({id:t.id, ownerPid:t.ownerPid,subtopics:t.subtopics,count:t.count}))); r.onerror = () => rej(r.error); }); }
+        finally { db.close(); }
+      });
+      check('desktop: task creation persists one original in-scope topic and count', savedTasks.length === 1 && savedTasks[0].ownerPid === seeded && JSON.stringify(savedTasks[0].subtopics) === JSON.stringify(['me12-induction']) && savedTasks[0].count === 10, JSON.stringify(savedTasks));
+      await taskRow.getByRole('button', { name: 'Continue', exact: true }).click();
+      await page.waitForSelector('.qpage[data-question-id] .q-prompt', { timeout: 30000 });
+      await online.settled();
+      check('desktop: continuing the new task preserves its ID and actual induction topic', new URL(page.url()).searchParams.get('task') === savedTasks[0]?.id && (await page.locator('.qpage').innerText()).includes('Induction'), page.url());
+    }
+
 
     stage = `${label}: pages with seeded companion rows`;
     await pageChecks(label, '/paper-generator', rowsNamed('.pg-topics li'));
