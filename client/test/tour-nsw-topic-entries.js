@@ -135,6 +135,31 @@ try {
     await page.waitForSelector('[data-testid="choose-topic"]', { timeout: 30000 });
     await online.settled();
     await skipTour();
+    // Home's compact chapter plate exposes every syllabus topic without
+    // sending a student to an unavailable practice target. Use the real
+    // merged registry and the issued forms, not the component's own logic.
+    stage = `${label}: chapter topics disclosure`;
+    await page.locator(`[data-chapter="${PAIR.base}"]`).click();
+    const topicSection = page.locator('[data-home-chapter-topics]');
+    const toggle = topicSection.locator('[data-topic-toggle]');
+    const expectedTopics = T.entryDotpoints(PAIR.base);
+    const list = topicSection.locator('[data-topic-ordinal]');
+    check(`${label}: compact preview shows four of ${expectedTopics.length} topics`, await list.count() === 4 && await toggle.getAttribute('aria-expanded') === 'false');
+    await toggle.focus();
+    await page.keyboard.press('Enter');
+    check(`${label}: keyboard expansion reveals all syllabus topics`, await list.count() === expectedTopics.length && await toggle.getAttribute('aria-expanded') === 'true');
+    const actualTopics = await list.evaluateAll(els => els.map(e => ({ ordinal: Number(e.dataset.topicOrdinal), text: e.querySelector('b')?.textContent, link: e.querySelector('a')?.getAttribute('href') || null, unavailable: !!e.querySelector('[data-topic-unavailable]'), clipped: getComputedStyle(e.querySelector('b')).overflow === 'hidden' })));
+    check(`${label}: full topic text is readable and only available topics link to their exact ordinal`, actualTopics.length === expectedTopics.length && actualTopics.every((r,i) => r.ordinal === i && r.text?.includes(expectedTopics[i].text) && !r.clipped && (offered(expectedTopics[i]) ? r.link && new URL(r.link, platform.origin).searchParams.get('subtopic') === PAIR.base && new URL(r.link, platform.origin).searchParams.get('dotpoint') === String(i) : !r.link && r.unavailable)), JSON.stringify(actualTopics).slice(0,500));
+    check(`${label}: unavailable topics are shown in words with no dead link`, actualTopics.some(r => r.unavailable) && await topicSection.locator('[data-topic-unavailable]').first().innerText().then(t => /no questions yet/i.test(t)));
+    check(`${label}: expanded chapter does not scroll sideways`, await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth));
+    await shot(`entries-${label}-home-topics.png`);
+    await page.keyboard.press('Enter');
+    check(`${label}: collapse restores preview and keyboard focus`, await list.count() === 4 && await toggle.getAttribute('aria-expanded') === 'false' && await toggle.evaluate(e => e === document.activeElement));
+    await toggle.click();
+    await page.locator('[data-chapter]').filter({hasNotText: NAME}).first().click();
+    await page.locator(`[data-chapter="${PAIR.base}"]`).click();
+    check(`${label}: a chapter change resets expansion`, await list.count() === 4 && await toggle.getAttribute('aria-expanded') === 'false');
+    stage = `${label}: the chooser`;
     await page.getByTestId('choose-topic').click();
     await page.getByRole('tab', { name: /^course/i }).click();   // the chooser reopens where it was left
     const course = page.locator('.gen-opt', { hasText: /^Extension 1/ }).first();

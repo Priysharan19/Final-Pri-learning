@@ -7,6 +7,7 @@ import { useApp } from '../App.jsx';
 import { useT, tLater } from '../i18n/index.js';
 import { PROGRESS_THRESHOLDS, accuracyClaim } from '../engine/progressTruth.js';
 import { practiceHref } from '../lib/practiceLinks.js';
+import { dotpointAvailable } from '../engine/curriculumAvailability.js';
 import ChapterScope from './ChapterScope.jsx';
 import TermGloss from '../components/TermGloss.jsx';
 import Glyph from './Glyph.jsx';
@@ -99,6 +100,45 @@ function NextAction({ action, copy, online, nav, lang }) {
       <button type="button" className="in-btn is-primary" data-home-primary-cta aria-describedby={reasonId}
         disabled={!openable} onClick={() => nav(action.destination)}>{copy.cta}</button>
     </div>
+  );
+}
+
+// Keep the chapter overview compact without making the remaining syllabus
+// invisible. The component is keyed by chapter so an expanded list does not
+// carry across to a different chapter or profile.
+function ChapterTopics({ current, track }) {
+  const t = useT();
+  const [expanded, setExpanded] = useState(false);
+  const topics = Array.isArray(current.row.dotpoints) ? current.row.dotpoints : [];
+  if (!topics.length) return null;
+  const preview = 4;
+  return (
+    <section className="in-topic-section" aria-labelledby="in-topics-title" data-home-chapter-topics>
+      <div className="in-topic-head">
+        <h3 id="in-topics-title">{t('inst.dotpoints')} <small>{topics.length}</small></h3>
+        {topics.length > preview && <button type="button" className="in-topic-toggle" aria-expanded={expanded} aria-controls="in-topic-list" data-topic-toggle onClick={() => setExpanded(value => !value)}>
+          {expanded ? t('inst.topicsFewer') : t('inst.topicsMore', { n: topics.length - preview })}
+        </button>}
+      </div>
+      <ul id="in-topic-list" className="in-exs" aria-labelledby="in-topics-title">
+        {(expanded ? topics : topics.slice(0, preview)).map((dp, i) => {
+          const text = typeof dp === 'string' ? dp : String(dp?.text || '');
+          const ev = typeof dp === 'object' && dp ? chapterEvidence(dp, accuracyClaim, PROGRESS_THRESHOLDS.chapterAccuracy) : null;
+          const figure = ev?.accuracy != null ? `${ev.accuracy}%` : ev?.attempts ? t('inst.answered', { n: ev.attempts }) : t('inst.noneYet');
+          const available = dotpointAvailable(dp) && (!Array.isArray(dp?.requestable) || dp.requestable.length > 0);
+          const content = <>
+            <span className="in-ex-h"><span>{`${current.index + 1}.${i + 1}`}</span><span>{figure}</span></span>
+            <b lang="en"><TermGloss text={text} /></b>
+            <span className="in-ex-bar" aria-hidden="true"><i style={{ width: `${ev?.accuracy != null ? ev.mastery : 0}%` }} /></span>
+          </>;
+          return <li key={i} data-topic-ordinal={i}>
+            {available
+              ? <PageLink className="in-ex" to={practiceHref({ subtopic: current.row.id, dotpoint: i, track })} data-plate-dotpoint={i}>{content}</PageLink>
+              : <div className="in-ex in-ex-unavailable" data-topic-unavailable>{content}<small>{t('practice.dotpointNone')}</small></div>}
+          </li>;
+        })}
+      </ul>
+    </section>
   );
 }
 
@@ -341,25 +381,7 @@ export default function IndexPage() {
             {current.evidence.attempts > 0 && current.evidence.accuracy == null && <p className="in-note" style={{ marginTop: 10 }}>{t('inst.accuracyHeld')}</p>}
           </div>
           {!phone && <ChapterScope figure={current.figure} colourVar={current.colour} label={t('inst.scopeLabel', { name: current.row.name })} tracerHint={t('inst.scopeTracer')} probeHint={t('inst.scopeProbe')} />}
-          {Array.isArray(current.row.dotpoints) && current.row.dotpoints.length > 0 && (
-            <ul className="in-exs" aria-label={t('inst.dotpoints')}>
-              {current.row.dotpoints.slice(0, 4).map((dp, i) => {
-                // A dot point is a string (India) or a row with its own evidence.
-                const text = typeof dp === 'string' ? dp : String(dp?.text || '');
-                const ev = typeof dp === 'object' && dp ? chapterEvidence(dp, accuracyClaim, PROGRESS_THRESHOLDS.chapterAccuracy) : null;
-                const figure = ev?.accuracy != null ? `${ev.accuracy}%` : ev?.attempts ? t('inst.answered', { n: ev.attempts }) : t('inst.noneYet');
-                return (
-                  <li key={i}>
-                    <PageLink className="in-ex" to={practiceHref({ subtopic: current.row.id, dotpoint: i, track })} data-plate-dotpoint={i}>
-                      <span className="in-ex-h"><span>{`${current.index + 1}.${i + 1}`}</span><span>{figure}</span></span>
-                      <b lang="en"><TermGloss text={text} /></b>
-                      <span className="in-ex-bar" aria-hidden="true"><i style={{ width: `${ev?.accuracy != null ? ev.mastery : 0}%` }} /></span>
-                    </PageLink>
-                  </li>
-                );
-              })}
-            </ul>
-          )}
+          <ChapterTopics key={`${user.id}:${current.row.id}`} current={current} track={track} />
 
         </section>
       )}

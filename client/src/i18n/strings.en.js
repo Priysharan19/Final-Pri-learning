@@ -3567,6 +3567,8 @@ export default {
   "inst.plotTitle": "Your lines, drawn",
   "inst.plotNote": "A drawing of what Pri read from your writing. It never sets a mark.",
   "inst.dotpoints": "Topics in this chapter",
+  "inst.topicsMore": "Show {n} more",
+  "inst.topicsFewer": "Show fewer",
   "inst.cmdScripts": "Your scripts",
   "inst.resumeMarks": "{earned} of {possible} marks last time",
   "inst.scopeTracer": "tracer · move to probe",

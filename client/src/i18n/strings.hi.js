@@ -3617,6 +3617,8 @@ export default {
   "inst.plotTitle": "आपकी पंक्तियाँ, आलेख में",
   "inst.plotNote": "आपकी लिखावट से Pri ने जो पढ़ा, उसका चित्र। इससे कभी अंक तय नहीं होते।",
   "inst.dotpoints": "इस अध्याय के विषय",
+  "inst.topicsMore": "{n} और दिखाएँ",
+  "inst.topicsFewer": "कम दिखाएँ",
   "inst.cmdScripts": "आपकी उत्तर-पुस्तिकाएँ",
   "inst.resumeMarks": "पिछली बार {possible} में से {earned} अंक",
   "inst.scopeTracer": "ट्रेसर · जाँचने के लिए पॉइंटर घुमाएँ",

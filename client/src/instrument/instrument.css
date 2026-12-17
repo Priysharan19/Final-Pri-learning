@@ -1621,3 +1621,16 @@ html.ui-instrument .in-index .in-plate {
   .in-index .in-ch-t { overflow-wrap: anywhere; }
   .in-index .in-ch .in-ring { display: none; }
 }
+
+/* Chapter topics: full text and explicit availability, with a quiet disclosure
+   above the list so newly revealed links follow it in the keyboard order. */
+.in-topic-section { min-width: 0; }
+.in-topic-head { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 8px 16px; margin-bottom: 10px; }
+.in-topic-head h3 { margin: 0; font: 600 16px/1.35 var(--in-ui); }
+.in-topic-head h3 small { color: var(--in-tx-3); font: 500 12px var(--in-mono); margin-inline-start: 6px; }
+.in-topic-toggle { min-height: 44px; padding: 6px 10px; border: 1px solid var(--in-edge-3); border-radius: 4px; background: transparent; color: var(--in-tx); font: 500 13px var(--in-ui); cursor: pointer; }
+.in-topic-toggle:hover { background: var(--in-l3); }
+.in-topic-section .in-ex b { display: block; overflow: visible; overflow-wrap: anywhere; }
+.in-topic-section .in-ex-h { flex-wrap: wrap; gap: 4px 10px; }
+.in-topic-section .in-ex-unavailable { box-shadow: inset 0 0 0 1px var(--in-edge); cursor: default; }
+.in-ex-unavailable > small { color: var(--in-tx-3); font-size: 12px; line-height: 1.4; }
