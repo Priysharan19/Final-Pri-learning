@@ -184,7 +184,17 @@ try {
     await pageChecks(label, '/paper-generator', rowsNamed('.pg-topics li'));
     await pageChecks(label, '/progress', async name => (await page.locator('body').innerText()).split('\n').filter(l => l.trim() === name).length);
     await pageChecks(label, '/plan', async name => page.locator('[data-plan-day]').evaluateAll((days, n) => Math.max(0, ...days.map(d => [...d.querySelectorAll('[data-plan-session]')].filter(s => s.innerText.includes(n)).length)), name));
-    await pageChecks(label, '/review', async name => (await page.locator('body').innerText()).split('\n').filter(l => l.trim() === name).length);
+    // A chapter filter and a saved attempt legitimately repeat the same name.
+    // Check uniqueness within each collection, not across the entire page.
+    await pageChecks(label, '/review', async name => page.locator('[data-history-chapter] option').evaluateAll((els, n) => els.filter(e => e.textContent.trim() === n).length, name));
+    for (const [i, { base }] of T.entryPairs().entries()) {
+      const name = SUBTOPIC_BY_ID[base].name;
+      const options = await page.locator('[data-history-chapter] option').evaluateAll((els, n) => els.filter(e => e.textContent.trim() === n).map(e => e.value), name);
+      const ids = await page.locator('#in-hist-ledger .hist-row').evaluateAll((els, n) => els.filter(e => e.querySelector('.hist-name')?.innerText.trim() === n).map(e => e.dataset.questionId), name);
+      const notebook = await page.locator('[data-notebook-topic]').evaluateAll((els, n) => els.filter(e => e.querySelector('.notebook-chapter')?.innerText.trim() === n).map(e => e.dataset.notebookTopic), name);
+      check(`${label} /review: ${name} has one canonical filter and retains its distinct restored attempt`, options.length === 1 && options[0] === base && ids.length === 1 && ids[0] === `seed-q-${i}`, JSON.stringify({ options, ids }));
+      check(`${label} /review: ${name} has no duplicate notebook topic`, notebook.length <= 1 && notebook.every(id => id === base), JSON.stringify(notebook));
+    }
   }
 } catch (err) {
   failures.push(`the tour stopped at "${stage}": ${err.stack || err.message}`);
