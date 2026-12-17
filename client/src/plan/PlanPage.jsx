@@ -2,7 +2,7 @@ import React, { useState } from 'react';
 import { displayName, oneSessionPerTopic } from '../engine/curriculum.js';
 import { useNavigate } from 'react-router-dom';
 import { useApp } from '../App.jsx';
-import { useLanguage } from '../i18n/index.js';
+import { useT } from '../i18n/index.js';
 import { formatDate, formatWeekday } from '../lib/locale.js';
 import { usePlan } from './usePlan.js';
 import { PLAN_LIMITS } from './studyPlan.js';
@@ -19,7 +19,7 @@ const WEEKDAYS = [0, 1, 2, 3, 4, 5, 6];
 
 export default function PlanPage() {
   const { user } = useApp();
-  const { t, language } = useLanguage();
+  const t = useT();
   const nav = useNavigate();
   const { plan, progress, settings, update, loading } = usePlan(user);
   const [week, setWeek] = useState(0);
@@ -35,11 +35,6 @@ export default function PlanPage() {
       <h1 style={{ marginBottom: 6 }}>{t('plan.title')}</h1>
       <p className="muted" style={{ margin: '0 0 18px', maxWidth: 680, lineHeight: 1.5 }}>{t('plan.how')}</p>
 
-      {current && current.minutes !== settings.weeklyMinutes && (
-        <p className="muted" role="status">{language === 'hi'
-          ? `इस सप्ताह ${current.minutes} मिनट की योजना है। लक्ष्य ${settings.weeklyMinutes} मिनट है। दैनिक सीमा और कम से कम 10 मिनट के सत्र के कारण समय बदल सकता है।`
-          : `This week has ${current.minutes} minutes scheduled against a goal of ${settings.weeklyMinutes}. Daily limits and the 10-minute minimum session can change the total.`}</p>
-      )}
       {plan && (
         <div className="row" style={{ gap: 10, flexWrap: 'wrap', alignItems: 'center', marginBottom: 14 }}>
           <span className="chip">{t('plan.dailyBudget', { n: plan.summary.dailyBudget, count: plan.summary.dailyBudget })}</span>
@@ -49,9 +44,7 @@ export default function PlanPage() {
       )}
 
       {current && current.minutes !== settings.weeklyMinutes && (
-        <p className="muted" role="status">{language === 'hi'
-          ? `इस सप्ताह ${current.minutes} मिनट की योजना है। लक्ष्य ${settings.weeklyMinutes} मिनट है। दैनिक सीमा और कम से कम 10 मिनट के सत्र के कारण समय बदल सकता है।`
-          : `This week has ${current.minutes} minutes scheduled against a goal of ${settings.weeklyMinutes}. Daily limits and the 10-minute minimum session can change the total.`}</p>
+        <p className="muted" role="status">{t('plan.weekBudgetNote', { planned: current.minutes, goal: settings.weeklyMinutes, minimum: PLAN_LIMITS.minSession })}</p>
       )}
       {plan && (
         <div role="tablist" aria-label={t('nav.plan')} className="row" style={{ gap: 6, flexWrap: 'wrap', marginBottom: 14 }}>

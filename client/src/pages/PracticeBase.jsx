@@ -21,7 +21,7 @@ import { clearInkDraft, clearPendingSubmission, pendingSubmissionQuestionId, rea
 import { tLater, useT, useTx } from '../i18n/index.js';
 import Icon from '../components/Icon.jsx';
 import { isContentEmpty, servable, contentEmptySignal } from '../lib/contentServe.js';
-import { practiceHref, practiceRequestFromQuery } from '../lib/practiceLinks.js';
+import { practiceHref, practiceRequestFromQuery, scopeDraftReplacement } from '../lib/practiceLinks.js';
 import { queueTelemetry } from '../platform/telemetry.js';
 import { consumeSessionReceipt } from './practiceSessionReceipt.js';
 import { shouldReloadPracticeOnCloudSignIn } from './practiceCloudRecovery.js';
@@ -133,6 +133,7 @@ function ProfilePractice() {
   // (each distinct question shown counts once). Display only.
   const shownCount = useRef({ id: null, n: 0 });
   const currentQuestionRef = useRef(null);
+  const currentDraftRef = useRef(null);
   const handedRef = useRef(location.state?.serve || null);   // a retry handed over from History
   const [error, setError] = useState('');
   const [errorCode, setErrorCode] = useState('');
@@ -232,7 +233,7 @@ function ProfilePractice() {
     return () => { live = false; };
   }, [assignmentMode, assignmentClassId, assignmentId, replaceSession]);
 
-  useEffect(() => { currentQuestionRef.current = serve?.question?.id || null; }, [serve]);
+  useEffect(() => { currentQuestionRef.current = serve?.question?.id || null; currentDraftRef.current = serve?.question || null; }, [serve]);
 
   const load = useCallback(async (options = null) => {
     if (loading.current) return;
@@ -289,12 +290,7 @@ function ProfilePractice() {
               difficulty: chosenLevel ?? assignmentDifficulty ?? undefined
             }
           : practiceRequestFromQuery(params);
-      if (replacing && !taskId && options.draft?.id === replacing && options.draft.subtopic && options.draft.subtopic !== 'custom' && body.mode === 'smart') {
-        body.mode = 'topic';
-        body.subtopic = options.draft.subtopic;
-        body.track = options.draft.indiaTrack || body.track;
-        body.difficulty = options.draft.difficulty ?? body.difficulty;
-      }
+      if (replacing && !taskId) scopeDraftReplacement(body, replacing, currentDraftRef.current);
       // Real local practice resumes the exact unresolved question after reload,
       // background termination or a duplicate Next request. Cloud assignments
       // manage their own session contract and are intentionally left alone.
@@ -784,7 +780,7 @@ function ProfilePractice() {
             why={serve.why}
             onResolved={onResolved}
             onNext={() => load({ fresh: true })}
-            onReplace={assignmentMode ? null : () => load({ fresh: true, replaceUnmarkable: true, draft: serve.question })}
+            onReplace={assignmentMode ? null : () => load({ fresh: true, replaceUnmarkable: true })}
             onRedo={redo}
             belowWork={assignmentMode ? null : <RecentAttempts subtopic={serve.question.subtopic} onServe={setServe} />}
           />

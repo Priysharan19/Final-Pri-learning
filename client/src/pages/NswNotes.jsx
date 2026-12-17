@@ -131,11 +131,10 @@ function NotesIndex() {
       )}
 
       {failed && <LoadFailed retry={retry} t={t} />}
-      {!done && <p className="nt-status" role="status">{t('notes.loading')}</p>}
-      {done && !failed && <section className="nt-index" aria-labelledby="nt-index-h">
+      <section className="nt-index" aria-labelledby="nt-index-h">
         <div className="nt-index-head">
           <h2 id="nt-index-h">{t('notes.nsw.topics')}</h2>
-          <p className="nt-quiet" role="status">{t('notes.nsw.readyCount', { count: ready, n: ready })}</p>
+          <p className="nt-quiet" role="status">{!done ? t('notes.loading') : t('notes.nsw.readyCount', { count: ready, n: ready })}</p>
         </div>
         {!topics.length && <p className="nt-quiet" role="status" data-no-topics>{t('notes.nsw.noTopics', { n: year })}</p>}
         {needle.length >= 2 && topics.length > 0 && !shown.length && <p className="nt-quiet">{t('notes.nsw.searchEmpty', { q: query.trim() })}</p>}
@@ -151,7 +150,7 @@ function NotesIndex() {
                     {t('notes.nsw.stage', { n: topic.stage })}{topic.strandKey ? ` · ${t(topic.strandKey)}` : ''}{topic.path ? ` · ${t('notes.nsw.pathTag')}` : ''}
                   </span>
                 </span>
-                {has ? <span className="nt-chapter-go" aria-hidden="true">→</span> : <span className="nt-chapter-meta" data-coming-soon>{t('notes.nsw.comingSoon')}</span>}
+                {has ? <span className="nt-chapter-go" aria-hidden="true">→</span> : <span className="nt-chapter-meta" data-coming-soon>{done && !failed ? t('notes.nsw.comingSoon') : null}</span>}
               </>
             );
             return (
@@ -163,8 +162,8 @@ function NotesIndex() {
             );
           })}
         </ol>
-        {ready < topics.length && !failed && <p className="nt-quiet">{t('notes.nsw.comingSoonList')}</p>}
-      </section>}
+        {done && ready < topics.length && !failed && <p className="nt-quiet">{t('notes.nsw.comingSoonList')}</p>}
+      </section>
     </div>
   );
 }
