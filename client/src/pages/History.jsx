@@ -149,7 +149,7 @@ function HistoryForProfile() {
   const [loaded, setLoaded] = useState(null);   // { key, rows }: rows answer that request
   const [failedKey, setFailedKey] = useState(null);
   const [refresh, setRefresh] = useState(0);
-  const [open, setOpen] = useState(null);       // {id, detail}
+  const [open, setOpen] = useState(null);       // {id, status, detail?}
   const detailGate = useRef(null);
   const nav = useNavigate();
 
@@ -198,7 +198,7 @@ function HistoryForProfile() {
       rows => { if (gate.current()) setLoaded({ key: listKey, rows }); },
       () => { if (gate.current()) setFailedKey(listKey); }
     );
-    return () => gate.cancel();
+    return () => { gate.cancel(); detailGate.current?.cancel(); };
     // listBody is fully described by listKey.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [listKey, refresh]);
@@ -228,24 +228,26 @@ function HistoryForProfile() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [data]);
 
-  async function openDetail(id) {
+  async function openDetail(id, retry = false) {
     const item = data?.items?.find(row => row.id === id);
     if (item?.fromAnotherDevice && !item.savedOriginal) return;
     detailGate.current?.cancel();
-    if (open?.id === id) { setOpen(null); return; }
+    if (open?.id === id && !retry) { setOpen(null); return; }
     const gate = createHistoryLoadGate();
     detailGate.current = gate;
-    setOpen(null);
+    setOpen({ id, status: 'loading' });
     if (item?.fromAnotherDevice) {
       // The restored question/answer were never synced. Only the proof that
       // the server grader already named can open an original-only view.
-      if (item.savedOriginal && gate.current()) setOpen({ id, detail: { savedOriginal: item.savedOriginal } });
+      if (item.savedOriginal && gate.current()) setOpen({ id, status: 'ready', detail: { savedOriginal: item.savedOriginal } });
       return;
     }
     try {
       const detail = await api.get(`/history/${id}/detail`);
-      if (gate.current()) setOpen({ id, detail });
-    } catch { /* The student's previous attempt remains available for retry. */ }
+      if (gate.current()) setOpen(detail ? { id, status: 'ready', detail } : { id, status: 'error' });
+    } catch {
+      if (gate.current()) setOpen({ id, status: 'error' });
+    }
   }
 
   function renderActions(item) {
@@ -282,9 +284,20 @@ function HistoryForProfile() {
   }
 
   function renderDetail(item) {
-    if (open?.id !== item.id || !open.detail) return null;
+    if (open?.id !== item.id) return null;
+    if (open.status === 'loading') return <div className="hist-detail hist-detail-status" role="status" aria-busy="true" data-history-detail-state="loading">{historyCopy.loadingDetails}</div>;
+    if (open.status === 'error') return (
+      <div className="hist-detail hist-detail-status" data-history-detail-state="error">
+        <p role="alert">{historyCopy.detailUnavailable}</p>
+        <button type="button" className="btn btn-secondary btn-sm" data-history-detail-retry onClick={event => {
+          event.currentTarget.closest('.hist-row')?.querySelector('.hist-main')?.focus();
+          openDetail(item.id, true);
+        }}>{t('common.tryAgain')}</button>
+      </div>
+    );
+    if (!open.detail) return null;
     return (
-              <div className="hist-detail">
+              <div className="hist-detail" data-history-detail-state="ready">
                 {item.repeat && <p className="muted" style={{ marginBottom: 8 }}>{t('verdict.repeatNote')}</p>}
                 {item.answerGiven !== '' && <p style={{ marginBottom: 8 }}>{t('history.yourAnswerWas')} <b>{item.answerGiven}</b></p>}
                 {open.detail.solution?.answerText !== undefined && (
@@ -496,7 +509,7 @@ function HistoryForProfile() {
               aria-label={t(item.bookmarked ? 'history.removeBookmarkOn' : 'history.addBookmarkOn', { topic: item.subtopicName })}
               aria-pressed={!!item.bookmarked}
               onClick={() => toggleBookmark(item.id)}><Icon name="bookmark" size={17} /></button>
-            <button className="hist-main" aria-disabled={item.fromAnotherDevice && !item.savedOriginal || undefined} onClick={() => openDetail(item.id)}>
+            <button className="hist-main" aria-expanded={open?.id === item.id} aria-disabled={item.fromAnotherDevice && !item.savedOriginal || undefined} onClick={() => openDetail(item.id)}>
               <div className="hist-top">
                 <span className={`hist-verdict ${item.correct ? 'good' : item.correct === false ? 'bad' : ''}`}>
                   {item.correct ? <Icon name="check" size={15} /> : item.correct === false ? <Icon name="correction" size={15} /> : '·'}

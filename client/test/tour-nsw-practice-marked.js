@@ -175,6 +175,57 @@ try {
       .filter(el => el.getClientRects().length > 0).map(el => `${el.className}: ${el.innerText}`).join(' | ').replace(/\s+/g, ' '));
     check('the card shows the server\'s verdict: correct', /correct/i.test(verdict) && !/incorrect|not quite/i.test(verdict), verdict.slice(0, 160));
   }
+  // A marked script should open, give a clear failure if the local record
+  // temporarily cannot be read, then recover without changing its mark.
+  // This is the isolated synthetic browser/database above, never staging.
+  if (known) {
+    stage = 'history detail and recovery';
+    await page.goto(`${platform.origin}/review`, { waitUntil: 'domcontentloaded' });
+    await page.waitForSelector('.hist-row', { timeout: 30000 });
+    const row = page.locator('.hist-row').first();
+    const id = await row.getAttribute('data-question-id');
+    const main = row.locator('.hist-main');
+    const marks = await row.locator('[data-mark-strip]').getAttribute('data-mark-strip');
+    await main.click();
+    await row.locator('[data-history-detail-state="ready"]').waitFor({ timeout: 15000 });
+    check('the marked script opens with its recorded detail and mark', await main.getAttribute('aria-expanded') === 'true' && !!marks && await row.locator('[data-mark-strip]').getAttribute('data-mark-strip') === marks);
+    await main.click();
+    // Remove only the synthetic question between the list read and detail read;
+    // restore the exact same record in finally, including if an assertion fails.
+    const saved = await page.evaluate(async id => {
+      const db = await new Promise((resolve, reject) => { const r = indexedDB.open('pri-learning'); r.onsuccess = () => resolve(r.result); r.onerror = () => reject(r.error); });
+      try {
+        const tx = db.transaction('questions', 'readwrite');
+        const store = tx.objectStore('questions');
+        return await new Promise((resolve, reject) => {
+          const r = store.get(id); let record;
+          r.onsuccess = () => { record = r.result; if (record) store.delete(id); };
+          tx.oncomplete = () => resolve(record || null);
+          tx.onerror = () => reject(tx.error); tx.onabort = () => reject(tx.error);
+        });
+      } finally { db.close(); }
+    }, id);
+    if (!saved) throw new Error('the synthetic local question was not available to test recovery');
+    try {
+      await page.setViewportSize({ width: 375, height: 812 });
+      await main.click();
+      await row.locator('[data-history-detail-state="error"]').waitFor({ timeout: 15000 });
+      check('the missing detail has a visible explanation and a retry control, not a dead click', await row.getByRole('alert').isVisible() && await row.locator('[data-history-detail-retry]').isVisible() && await main.getAttribute('aria-expanded') === 'true');
+      check('the detail error leaves the certified mark visible and the mobile page within its width', await row.locator('[data-mark-strip]').getAttribute('data-mark-strip') === marks && await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth));
+    } finally {
+      await page.evaluate(async record => {
+        const db = await new Promise((resolve, reject) => { const r = indexedDB.open('pri-learning'); r.onsuccess = () => resolve(r.result); r.onerror = () => reject(r.error); });
+        try { await new Promise((resolve, reject) => { const tx = db.transaction('questions', 'readwrite'); tx.objectStore('questions').put(record); tx.oncomplete = resolve; tx.onerror = () => reject(tx.error); tx.onabort = () => reject(tx.error); }); }
+        finally { db.close(); }
+      }, saved);
+    }
+    await row.locator('[data-history-detail-retry]').click();
+    await row.locator('[data-history-detail-state="ready"]').waitFor({ timeout: 15000 });
+    check('retry reopens the restored detail without changing marks and retains row focus', await row.locator('[data-mark-strip]').getAttribute('data-mark-strip') === marks && await main.evaluate(e => e === document.activeElement));
+    await main.click();
+    check('the recovered detail can close normally', await main.getAttribute('aria-expanded') === 'false' && await row.locator('[data-history-detail-state]').count() === 0);
+    await page.setViewportSize({ width: 1180, height: 820 });
+  }
   // The Exams page for this NSW Year 11 student, nswExams off (this build has no PRI_FEATURE_NSW_EXAMS): it offers the generator and the
   // practice sets, and not the generic "Sit a practice paper" card, whose Start the Prithagoras server refuses (QA sweep, 22 Nov 2026).
   stage = 'the Exams page';
