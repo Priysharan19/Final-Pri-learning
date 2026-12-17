@@ -22,6 +22,7 @@ const FIGURES = [
   [/circle/i, 'circle'],
   [/triangle|similar|congruen|pythagor|geometr|quadrilateral|construction/i, 'triangle'],
   [/coordinate|section formula|distance formula/i, 'coordinate'],
+  [/random variable|normal (?:distribution|curve)|probability density/i, 'normal'],
   [/statistic|data|mean|median|mode|probability|chance/i, 'bars'],
   [/real number|rational|irrational|integer|number system|exponent|power|ratio|percent/i, 'numberLine'],
   [/area|volume|surface|mensuration|measure/i, 'area'],
@@ -69,8 +70,27 @@ function offeredScope(scope) {
 }
 export function scopeFor(curriculum, user) {
   if (!curriculum || !user) return null;
-  const track = user.indiaTrack || (isIndian(user) ? 'cbse' : null);
-  if (!track || track === 'cbse') return offeredScope((curriculum.years || []).find(s => Number(s.year) === Number(user.year)) || null);
+  const year = Number(user.year);
+  const core = (curriculum.years || []).find(s => Number(s.year) === year) || null;
+  if (!isIndian(user)) {
+    // Mirror engine/curriculum.js scopeForYear, retaining the actual decorated
+    // response rows (availability and evidence), not introducing a second bank.
+    const streams = curriculum.streams || [];
+    const stream = key => streams.find(s => s.key === key) || null;
+    if (year >= 11 && user.pathway === 'standard') return offeredScope(stream(`standard-${year}`));
+    if (year >= 11 && (user.pathway === 'ext1' || user.pathway === 'ext2')) {
+      const sections = [core, stream(`ext1-${year}`), ...(user.pathway === 'ext2' && year === 12 ? [stream('ext2-12')] : [])].filter(Boolean);
+      if (!sections.length) return null;
+      const byId = new Map();
+      for (const section of sections) for (const row of offeredScope(section).subtopics || []) {
+        if (!byId.has(row.id)) byId.set(row.id, row);
+      }
+      return { ...sections[0], year, subtopics: [...byId.values()] };
+    }
+    return offeredScope(core);
+  }
+  const track = user.indiaTrack || 'cbse';
+  if (track === 'cbse') return offeredScope(core);
   return offeredScope((curriculum.streams || []).find(s => s.track === track && (s.year == null || Number(s.year) === Number(user.year)))
     || (curriculum.streams || []).find(s => s.track === track)
     || null);

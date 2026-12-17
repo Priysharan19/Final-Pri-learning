@@ -97,7 +97,7 @@ function NextAction({ action, copy, online, nav, lang }) {
         <NextMeta action={action} />
       </div>
       <button type="button" className="in-btn is-primary" data-home-primary-cta aria-describedby={reasonId}
-        disabled={!openable} onClick={() => nav(action.destination)}>{copy.cta} <span className="in-kbd" aria-hidden="true">↵</span></button>
+        disabled={!openable} onClick={() => nav(action.destination)}>{copy.cta}</button>
     </div>
   );
 }
@@ -249,7 +249,7 @@ export default function IndexPage() {
                 <b id="home-next-title">{t('inst.resumePrefix')} · <span lang="en"><TermGloss text={recent.subtopicName || ''} /></span></b>
                 <small>{resumeMarks ? t('inst.resumeMarks', { earned: resumeMarks.earned, possible: resumeMarks.possible }) : t('inst.resumeSub')}</small>
               </div>
-              <PageLink into className="in-btn is-primary" to={practiceHref({ subtopic: recent.subtopic, track })} data-home-primary-cta>{t('inst.resume')} <span className="in-kbd" aria-hidden="true">↵</span></PageLink>
+              <PageLink into className="in-btn is-primary" to={practiceHref({ subtopic: recent.subtopic, track })} data-home-primary-cta>{t('inst.resume')}</PageLink>
               {resumeMarks && resumeMarks.possible <= 10 && (
                 <div className="in-seg10" aria-hidden="true">
                   {Array.from({ length: 10 }, (_, i) => <i key={i} className={i < resumeMarks.earned ? 'd' : i < resumeMarks.possible ? 'x' : undefined} />)}
@@ -264,6 +264,19 @@ export default function IndexPage() {
           action={homeDecision.primary && (homeDecision.primary.priority >= URGENT || recent === null) ? homeDecision.primary : null}
           showMarked={!(recent && !(homeDecision.primary && homeDecision.primary.priority >= URGENT))} />
       </div>
+      {/* The one question picker, as the quick start (ADR-0003): the same
+          control a visitor meets first, listing only what has questions. The
+          type of answer is the practice page's own choice, so it is not asked
+          here. */}
+      {user.role !== 'teacher' && (
+        <section className="in-quick qp-home" aria-labelledby="in-quick-title" data-instrument-quickstart>
+          <h2 id="in-quick-title">{t('picker.homeTitle')}</h2>
+          <p className="in-note">{t('picker.homeHint')}</p>
+          <QuestionPicker key={`${user.id}:${user.year}:${user.pathway || user.indiaTrack || ''}`} rememberScope={`profile.${user.id}.${user.year}.${user.pathway || user.indiaTrack || 'core'}`} edition={EDITION} defaultYear={user.year} defaultCourse={user.course === 'in' ? user.indiaTrack : user.year >= 11 ? user.pathway || null : null} forms={[]} idPrefix="hq" secondary
+            onStart={choice => nav(practiceHref({ subtopic: choice.chapter, difficulty: choice.difficulty, track: EDITION === 'priyabhata' ? choice.course : null }))} />
+        </section>
+      )}
+
       <div className="in-spine">
         {phone && current && (
           <>
@@ -288,6 +301,9 @@ export default function IndexPage() {
               <span className="in-pager-n" aria-live="polite">{t('inst.chapterOf', { n: current.index + 1, total: chapters.length })}</span>
               <button type="button" className="in-pager-b" aria-label={t('inst.chapterNext')} onClick={() => step(1)}>›</button>
             </div>
+            <div className="in-mobile-chapter-action">
+              <PageLink into className="in-btn" to={practiceHref({ subtopic: current.row.id, track })} data-instrument-practise>{t('inst.practise')}</PageLink>
+            </div>
           </>
         )}
 
@@ -303,7 +319,7 @@ export default function IndexPage() {
                   <li key={c.row.id}>
                     <button type="button" className="in-ch" style={{ '--cc': `var(${c.colour})` }}
                       aria-pressed={on} data-current={on ? 'true' : undefined} data-chapter={c.row.id}
-                      onClick={() => setPick(c.row.id)} onFocus={() => setPick(c.row.id)}>
+                      onClick={() => setPick(c.row.id)}>
                       <span className="in-ch-n">{String(c.index + 1).padStart(2, '0')}</span>
                       <span className="in-ch-t"><span lang="en"><TermGloss text={c.row.name} /></span>
                         <small className="in-ch-sub">{chapterSub(c, ticks)}</small>
@@ -337,6 +353,13 @@ export default function IndexPage() {
               <div data-plate-covered><b>{coveredOf(current)}</b><small>{t('inst.kpiCovered')}</small></div>
             </div>
           </div>
+          <div>
+            <div className="in-plate-acts">
+              <PageLink into className="in-btn" to={practiceHref({ subtopic: current.row.id, track })}
+                data-instrument-practise={phone ? undefined : ''} data-mobile-chapter-practise={phone ? '' : undefined}>{t('inst.practise')}</PageLink>
+            </div>
+            {current.evidence.attempts > 0 && current.evidence.accuracy == null && <p className="in-note" style={{ marginTop: 10 }}>{t('inst.accuracyHeld')}</p>}
+          </div>
           {!phone && <ChapterScope figure={current.figure} colourVar={current.colour} label={t('inst.scopeLabel', { name: current.row.name })} tracerHint={t('inst.scopeTracer')} probeHint={t('inst.scopeProbe')} />}
           {Array.isArray(current.row.dotpoints) && current.row.dotpoints.length > 0 && (
             <ul className="in-exs" aria-label={t('inst.dotpoints')}>
@@ -357,12 +380,7 @@ export default function IndexPage() {
               })}
             </ul>
           )}
-          <div>
-            <div className="in-plate-acts">
-              <PageLink into className="in-btn" to={practiceHref({ subtopic: current.row.id, track })} data-instrument-practise>{t('inst.practise')}</PageLink>
-            </div>
-            {current.evidence.attempts > 0 && current.evidence.accuracy == null && <p className="in-note" style={{ marginTop: 10 }}>{t('inst.accuracyHeld')}</p>}
-          </div>
+
         </section>
       )}
       {curriculum && !chapters.length && <p className="in-empty">{t('inst.noChapters')}</p>}
@@ -372,19 +390,6 @@ export default function IndexPage() {
           queue (dot points due, from the server's own evidence), the study
           plan, photo practice and the exact-topic generator. The due figure is
           the shell's, from GET /reviews. */}
-      {/* The one question picker, as the quick start (ADR-0003): the same
-          control a visitor meets first, listing only what has questions. The
-          type of answer is the practice page's own choice, so it is not asked
-          here. */}
-      {user.role !== 'teacher' && (
-        <section className="in-quick qp-home" aria-labelledby="in-quick-title" data-instrument-quickstart>
-          <h2 id="in-quick-title">{t('picker.homeTitle')}</h2>
-          <p className="in-note">{t('picker.homeHint')}</p>
-          <QuestionPicker edition={EDITION} defaultYear={user.year} defaultCourse={user.year >= 11 ? user.pathway || null : null} forms={[]} idPrefix="hq"
-            onStart={choice => nav(practiceHref({ subtopic: choice.chapter, difficulty: choice.difficulty, track: EDITION === 'priyabhata' ? choice.course : null }))} />
-        </section>
-      )}
-
       <section className="in-also" aria-labelledby="in-also-title" data-instrument-also>
         <h2 id="in-also-title">{t('inst.alsoTitle')}</h2>
         <ul className="in-also-list">
@@ -428,11 +433,13 @@ export default function IndexPage() {
           </ul>
         )}
         <PlacementCard placement={placement} onGo={path => nav(path)} onSkip={skipPlacement} />
-        <LazyTodayCard user={user} />
-        <LazyReviewQueueCard user={user} />
-        <LazyPlanCard user={user} stats={stats} />
         <div className="in-week" data-instrument-week>
           <GoalCard user={user} activity={(homeStats || stats)?.activity || []} />
+        </div>
+        <div className="in-study-details" data-home-study-details>
+          <LazyTodayCard user={user} />
+          <LazyReviewQueueCard user={user} />
+          <LazyPlanCard user={user} stats={stats} />
         </div>
         <div className="in-also-gen" data-instrument-generator>
           <TopicGenerator user={user} curriculum={curriculum} />

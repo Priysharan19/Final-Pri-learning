@@ -13,11 +13,12 @@
 // Younger students see the words. A teacher (user.role === 'teacher') also sees
 // the counts behind each word.
 // ─────────────────────────────────────────────────────────────────────────────
-import React from 'react';
+import React, { useLayoutEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { useT } from '../i18n/index.js';
+import { useLanguage } from '../i18n/index.js';
 import TermGloss from '../components/TermGloss.jsx';
 import { INSTRUMENT_UI } from '../platform/features.js';
+import { reviewTopicRow, reviewCanPractise, unknownTopicLabel } from './reviewLabels.js';
 
 // Explicit maps (not template keys) so the catalogue check can see every string used.
 const ACCURACY = { strong: 'progressEv.acc.strong', building: 'progressEv.acc.building', early: 'progressEv.acc.early', thin: 'progressEv.thin' };
@@ -30,17 +31,37 @@ function Word({ band, map, t }) {
   return <span className={band === 'thin' ? 'muted' : undefined} data-band={band}>{t(map[band] || map.thin)}</span>;
 }
 
+// A scroll surface is a keyboard action only while it actually overflows.
+function ProgressTableScroll({ children }) {
+  const ref = useRef(null);
+  const [scrollable, setScrollable] = useState(false);
+  useLayoutEffect(() => {
+    const el = ref.current;
+    if (!el) return undefined;
+    const measure = () => setScrollable(el.scrollWidth > el.clientWidth + 1);
+    measure();
+    const observer = typeof ResizeObserver === 'function' ? new ResizeObserver(measure) : null;
+    observer?.observe(el);
+    if (el.firstElementChild) observer?.observe(el.firstElementChild);
+    window.addEventListener('resize', measure);
+    return () => { observer?.disconnect(); window.removeEventListener('resize', measure); };
+  }, []);
+  return <div ref={ref} className="table-scroll pg-table-scroll"
+    role={scrollable ? 'region' : undefined} aria-labelledby={scrollable ? 'pg-topics' : undefined}
+    tabIndex={scrollable ? 0 : undefined}>{children}</div>;
+}
+
 /**
  * @param {{ evidence: object, rows: {id:string,name:string,strand?:string}[], scope: string,
- *           practiseTo: (row) => string, teacher?: boolean, ownHeading?: boolean,
+ *           reviewRows?: {id:string,name:string}[], knownTopicName?: (id:string) => string, allowOutsideScopeReview?: boolean, practiseTo: (row) => string, teacher?: boolean, ownHeading?: boolean,
  *           children?: React.ReactNode }} props
  *   children  drawn under the headline facts (the syllabus board, when on).
  */
-export default function EvidenceProgress({ evidence, rows, scope, practiseTo, teacher = false, ownHeading = false, children = null }) {
-  const t = useT();
+export default function EvidenceProgress({ evidence, rows, reviewRows = [], knownTopicName = null, allowOutsideScopeReview = true, scope, practiseTo, teacher = false, ownHeading = false, children = null }) {
+  const { t, language } = useLanguage();
   const nav = useNavigate();
   const byId = new Map(evidence.topics.map(x => [x.id, x]));
-  const nameOf = id => rows.find(r => r.id === id)?.name || id;
+  const topicOf = id => reviewTopicRow(id, rows, reviewRows);
   const started = rows.filter(r => byId.has(r.id)).length;
   const { overall } = evidence;
   // The page's own h1 is spoken, not drawn, where no Report above carries one (ownHeading).
@@ -71,19 +92,22 @@ export default function EvidenceProgress({ evidence, rows, scope, practiseTo, te
         </div>
       </div>
 
-      {children}
-
       <section aria-labelledby="pg-first" data-review-first>
         <h2 className="sc-label" id="pg-first">{t('progressEv.lookFirst')}</h2>
-        {evidence.review.length ? evidence.review.map(item => (
-          <div key={item.id} className="set-row" data-review-topic={item.id} data-review-reason={item.reason}>
-            <span className="set-k">
-              <span lang="en"><TermGloss text={nameOf(item.id)} /></span>
-              <span className="muted" style={{ display: 'block', fontSize: 13, marginTop: 2 }}>{t(REASON[item.reason])}</span>
-            </span>
-            <button className="btn btn-quiet btn-sm" style={{ marginLeft: 'auto', flexShrink: 0 }} onClick={() => nav(practiseTo({ id: item.id, name: nameOf(item.id) }))}>{t('progress.practise')}</button>
-          </div>
-        )) : <p className="muted">{t('progressEv.lookNone')}</p>}
+        {evidence.review.length ? evidence.review.map(item => {
+          const topic = topicOf(item.id);
+          const canonicalName = knownTopicName?.(item.id);
+          const name = topic?.name || (canonicalName && canonicalName !== item.id ? canonicalName : null);
+          return (
+            <div key={item.id} className="set-row" data-review-topic={item.id} data-review-reason={item.reason}>
+              <span className="set-k">
+                {name ? <span lang="en"><TermGloss text={name} /></span> : <span>{unknownTopicLabel(language)}</span>}
+                <span className="muted" style={{ display: 'block', fontSize: 13, marginTop: 2 }}>{t(REASON[item.reason])}</span>
+              </span>
+              {reviewCanPractise(topic, rows, allowOutsideScopeReview) && <button className="btn btn-quiet btn-sm" style={{ marginLeft: 'auto', flexShrink: 0 }} onClick={() => nav(practiseTo(topic))}>{t('progress.practise')}</button>}
+            </div>
+          );
+        }) : <p className="muted">{t('progressEv.lookNone')}</p>}
       </section>
 
       <section aria-labelledby="pg-topics">
@@ -92,7 +116,7 @@ export default function EvidenceProgress({ evidence, rows, scope, practiseTo, te
           <span className="muted">{t('progress.rowCount', { count: rows.length, n: rows.length })}</span>
         </div>
         {!rows.length ? <p className="muted" style={{ marginTop: 16 }}>{t('progress.noRows')}</p> : (
-          <div className="table-scroll">
+          <ProgressTableScroll>
             <table className="syl-table pg-table">
               <caption className="sr-only">{t('progressEv.caption')}</caption>
               <thead>
@@ -134,9 +158,11 @@ export default function EvidenceProgress({ evidence, rows, scope, practiseTo, te
                 })}
               </tbody>
             </table>
-          </div>
+          </ProgressTableScroll>
         )}
       </section>
+
+      {children}
 
       <footer className="pg-notes">
         <h2 className="sc-label">{t('progress.howToRead')}</h2>

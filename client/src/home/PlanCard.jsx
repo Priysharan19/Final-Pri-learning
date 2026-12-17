@@ -5,7 +5,7 @@ import { useT } from '../i18n/index.js';
 import { formatDate, formatWeekday } from '../lib/locale.js';
 import { usePlan } from '../plan/usePlan.js';
 import { nextSession } from '../plan/studyPlan.js';
-import { SESSION_TYPE_KEYS, reasonText, sessionHref } from '../plan/copy.js';
+import { SESSION_TYPE_KEYS, reasonText, sessionHref, plannedMinutesPercent } from '../plan/copy.js';
 import Icon from '../components/Icon.jsx';
 
 // The "This week" card on Home: today's sessions, how far through them the
@@ -21,12 +21,12 @@ export default function PlanCard({ user, stats }) {
 
   const next = nextSession(progress);
   const days = plan.weeks[0]?.days || [];
-  const fraction = Math.round(progress.fraction * 100);
+  const fraction = plannedMinutesPercent(progress);
   const todayLabel = t('plan.todayHeading');
   const examIn = plan.summary.daysToExam;
 
   return (
-    <article className="home-card plan-card" data-plan-card aria-labelledby="plan-card-title" style={{ maxWidth: 420 }}>
+    <article className="home-card plan-card" data-plan-card aria-labelledby="plan-card-title">
       <span className="sc-label" style={{ margin: 0 }}>{t('plan.thisWeek')}</span>
       <h3 id="plan-card-title" style={{ margin: '6px 0 4px', fontSize: 20 }}>
         {plan.today.rest ? t('plan.restDay') : plan.today.examDay ? t('plan.examDay') : todayLabel}
@@ -57,7 +57,7 @@ export default function PlanCard({ user, stats }) {
           {progress.total > 0 && (
             <>
               <div className="meter" role="progressbar" aria-valuemin={0} aria-valuemax={100} aria-valuenow={fraction}
-                aria-label={t('plan.todayProgress', progress)} style={{ margin: '0 0 6px' }}>
+                aria-label={t('plan.todayProgress', progress)} aria-valuetext={t('plan.todayProgress', progress)} style={{ margin: '0 0 6px' }}>
                 <i style={{ width: `${fraction}%` }} />
               </div>
               <div className="muted" style={{ fontSize: 12.5 }}>{t('plan.todayProgress', progress)}</div>

@@ -201,7 +201,12 @@ export const flow = {
     const gradesBeforeOffline = (await submitCalls()).length;
     await page.waitForTimeout(500);                         // the offline banner moves the canvas down
     second.b = await page.locator('.ink-canvas-live').boundingBox();
-    await handwrite(page, second.b, second.right);
+    // A fresh question can legitimately have the same numeric answer as the
+    // first. Cropping the ink removes its location on the canvas: simply
+    // drawing it elsewhere would still hit the account's completed-read cache.
+    // Use a second real glyph variant at a different height. Keep the cache,
+    // the original assertion and both real request/mark boundaries intact.
+    await handwrite(page, second.b, second.right, { glyphVariant: 1, glyphHeight: 120 });
     await page.waitForSelector('.ink-status', { timeout: 10000 }).catch(() => {});
     await page.waitForTimeout(700);
     const offlineNote = (await page.locator('.ink-status').innerText().catch(() => '')) || '';
