@@ -30,6 +30,9 @@ import { answerToTex } from '../engine/answerTex.js';
 import PaperNext from './PaperNext.jsx';
 import { failureKey, loadSitting, loadSolution, saveAnswers, submitSitting } from './paperApi.js';
 import './paper.css';
+import BatchWorking from './BatchWorking.jsx';
+import { useKitText } from '../diagrams/kitText.js';
+const BATCH_ACTION = { en:{open:'Upload PDF or multiple photos',waiting:'Finish or close the batch before submitting.'}, hi:{open:'PDF या कई फ़ोटो लगाएँ',waiting:'जमा करने से पहले बैच पूरा करें या बंद करें।'} };
 
 const AUTOSAVE_MS = 1500;
 const SAVE_KEY = Object.freeze({ saved: 'paper.save.saved', saving: 'paper.save.saving', pending: 'paper.save.pending', failed: 'paper.save.failed' });
@@ -116,6 +119,10 @@ export default function PaperSitting() {
   const { attemptId } = useParams();
   const t = useT();
   const nav = useNavigate();
+  const batchText = useKitText(BATCH_ACTION);
+  const [batch,setBatch] = useState(null);
+  const [batchOpening,setBatchOpening] = useState(false);
+  const submitLock = useRef(false);
   const [attempt, setAttempt] = useState(null);
   const [loadError, setLoadError] = useState(null);
   const [answers, setAnswers] = useState({});
@@ -180,7 +187,7 @@ export default function PaperSitting() {
   const flush = useCallback(() => {
     saving.current = saving.current.then(async () => {
       const ids = [...dirty.current];
-      if (!ids.length && timerRef.current === null) return;
+      if (!ids.length && timerRef.current === null) return true;
       const payload = {};
       for (const id of ids) {
         const a = answersRef.current[id];
@@ -192,9 +199,11 @@ export default function PaperSitting() {
         await saveAnswers(attemptId, { answers: payload, ms: Math.round(elapsedRef.current), ...(timerRef.current ? { timer: timerRef.current } : {}) });
         timerRef.current = null;
         setSave(dirty.current.size ? 'pending' : 'saved');
+        return true;
       } catch (e) {
         for (const id of ids) dirty.current.add(id);
         setSave(e?.code === 'PAPER_ATTEMPT_SUBMITTED' ? 'saved' : 'failed');
+        return false;
       }
     });
     return saving.current;
@@ -210,7 +219,7 @@ export default function PaperSitting() {
   useEffect(() => () => clearTimeout(saveTimer.current), []);
   // also when the page is left or hidden, and on a slow beat so the elapsed time is not lost
   useEffect(() => {
-    if (!attempt || submitted) return undefined;
+    if (!attempt || submitted || batch || batchOpening) return undefined;
     const hide = () => { if (document.visibilityState === 'hidden') flush(); };
     // A hard tab close or navigation away: the unsaved answers are sent at once, with keepalive, so the request outlives the page.
     const leave = () => {
@@ -224,7 +233,7 @@ export default function PaperSitting() {
     document.addEventListener('visibilitychange', hide);
     const beat = setInterval(() => { timerRef.current = timerRef.current ?? (timerOn ? 'paper' : 'off'); flush(); }, 30_000);
     return () => { document.removeEventListener('visibilitychange', hide); window.removeEventListener('pagehide', leave); clearInterval(beat); };
-  }, [attempt, submitted, flush, timerOn, attemptId]);
+  }, [attempt, submitted, flush, timerOn, attemptId, batch, batchOpening]);
 
   const change = useCallback((partId, next) => {
     // a kept flag is the server's word, set only by the Keep call; an edit clears it
@@ -239,11 +248,32 @@ export default function PaperSitting() {
 
   const register = useCallback((partId, fn) => { if (fn) keepers.current[partId] = fn; else delete keepers.current[partId]; }, []);
 
+  const batchDestinations = leaves.filter(l => l.part.answerType !== 'mcq' && !answered(answers[l.part.id])).map(l => ({id:l.part.id,label:String(l.question.number)+l.label,keyed:l.part.checks==='pri'}));
+  async function openBatch() {
+    if(batch || batchOpening || submitting || !batchDestinations.length) return;
+    setBatchOpening(true);setSubmitError(null);
+    clearTimeout(saveTimer.current);
+    try {
+      if(!await flush()) { setSubmitError({key:'paper.err.generic'});return; }
+      // Snapshot destinations at open. The paper is locked while mapping, and
+      // already answered parts are excluded from replacement.
+      setBatch(batchDestinations);
+    } finally { setBatchOpening(false); }
+  }
+  const recordKept = useCallback((id,value) => {
+    // Already saved with the server's original receipt; don't autosave a
+    // second copy of this reading or replace the kept original.
+    dirty.current.delete(id);
+    answersRef.current={...answersRef.current,[id]:value};
+    setAnswers(answersRef.current);
+  },[]);
   const toggleTimer = on => { setTimerOn(on); timerRef.current = on ? 'paper' : 'off'; touch(); };
 
   // Submit all
   const empty = useMemo(() => leaves.filter(l => !answered(answers[l.part.id])), [leaves, answers]);
   async function doSubmit() {
+    if (submitLock.current || batch || batchOpening) return;
+    submitLock.current = true;
     setSubmitting(true); setSubmitError(null); setConfirming(false);
     try {
       // handwritten parts still waiting are kept first
@@ -257,14 +287,14 @@ export default function PaperSitting() {
       clearTimeout(saveTimer.current);
       timerRef.current = timerOn ? 'paper' : 'off';
       for (const l of leaves) if (answersRef.current[l.part.id] && !answersRef.current[l.part.id].kept) dirty.current.add(l.part.id);
-      await flush();
+      if (!await flush()) { setSubmitError({ key: 'paper.err.generic' }); return; }
       const r = await submitSitting(attemptId, { submissionId: `sit-${attemptId.slice(0, 8)}-${Date.now().toString(36)}`, ms: Math.round(elapsedRef.current) });
       setAttempt(r.attempt);
       setSolutions({});
       window.scrollTo?.({ top: 0 });
     } catch (e) {
       setSubmitError({ key: failureKey(e), parts: e?.parts });
-    } finally { setSubmitting(false); }
+    } finally { submitLock.current = false; setSubmitting(false); }
   }
 
   const ask = useCallback(partId => {
@@ -298,6 +328,7 @@ export default function PaperSitting() {
         <p className="muted">{t('paper.meta', { marks: paper.totalMarks, time: paper.workingTime })}</p>
         {!submitted && <PaperTimer on={timerOn} onToggle={toggleTimer} elapsedMs={elapsed} readingMs={readingMs} workingMs={workingMs} />}
         {!submitted && <p className="muted pp-howto">{t(single ? 'paper.howtoQuestion' : 'paper.howto')}</p>}
+        {!submitted && !batch && batchDestinations.length > 0 && <button type="button" className="btn btn-ghost pp-batch-open" data-batch-open disabled={submitting||batchOpening} onClick={openBatch}>{batchText('open')}</button>}
       </header>
 
       {submitted && (
@@ -310,6 +341,7 @@ export default function PaperSitting() {
         </section>
       )}
 
+      {!submitted && batch && <BatchWorking key={attemptId} attemptId={attemptId} destinations={batch} onKept={recordKept} onClose={()=>setBatch(null)}/>}
       {paper.sections.map(section => (
         <section key={section.id} className="pp-section" aria-labelledby={`pp-s-${section.id}`}>
           <h2 id={`pp-s-${section.id}`} className="pp-h2">{section.title}</h2>
@@ -318,7 +350,7 @@ export default function PaperSitting() {
             <article key={q.id} className="pp-question" aria-labelledby={`pp-q-${q.id}`} data-paper-question={q.number}>
               <h3 id={`pp-q-${q.id}`} className="pp-h3">{t('paper.question', { n: q.number })}<span className="pp-marks"> {marksWord(t, q.marks)}</span></h3>
               {q.stem.length > 0 && <div className="pp-stem"><Blocks blocks={q.stem} attemptId={attemptId} /></div>}
-              <Parts parts={q.parts} depth={0} attemptId={attemptId} answers={answers} change={change} register={register} disabled={submitted || submitting}
+              <Parts parts={q.parts} depth={0} attemptId={attemptId} answers={answers} change={change} register={register} disabled={submitted || submitting || !!batch || batchOpening}
                 result={result} solutions={solutions} ask={ask} />
             </article>
           ))}
@@ -328,9 +360,9 @@ export default function PaperSitting() {
       {!submitted && (
         <div className="pp-bar" role="region" aria-label={t('paper.bar.label')}>
           <p className="pp-bar-status" role="status" aria-live="polite" data-paper-save={save}>
-            {t('paper.bar.progress', { done: doneCount, total: leaves.length })} · {t(SAVE_KEY[save])}
+            {t('paper.bar.progress', { done: doneCount, total: leaves.length })} · {t(SAVE_KEY[save])}{batch ? ' · '+batchText('waiting') : ''}
           </p>
-          <button type="button" className="btn btn-primary" onClick={() => (empty.length ? setConfirming(true) : doSubmit())} disabled={submitting} data-paper-submit>
+          <button type="button" className="btn btn-primary" onClick={() => (empty.length ? setConfirming(true) : doSubmit())} disabled={submitting || !!batch || batchOpening} data-paper-submit>
             {submitting ? t('paper.submitting') : t('paper.submit')}
           </button>
         </div>
