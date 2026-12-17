@@ -37,6 +37,25 @@ export function figureFor(name = '') {
   return 'wave';
 }
 
+// AU chapter previews are explicitly selected, not guessed from substrings
+// such as "ratio" in integration or "data" in a function-modelling title.
+// Where there is no suitable illustration, show a quiet syllabus overview.
+const AU_FIGURES = Object.freeze({
+  'y11-functions': 'cubic', 'y11-quadfunc': 'parabola', 'y11-polynomials': 'cubic',
+  'y11-lines': 'lines', 'ms11-linear': 'lines', 'me11-poly': 'cubic',
+  'y11-trigfunc': 'wave', 'y11-trig-ident': 'wave', 'y12-trig-model': 'wave', 'me12-trigeq': 'wave',
+  'y11-explog': 'exponential', 'y11-explog-more': 'exponential',
+  'y11-diff': 'derivative', 'y12-diff': 'derivative', 'y12-appdiff': 'derivative',
+  'y12-stats': 'normal', 'y12-random-var': 'normal', 'ms12-normal': 'normal', 'ms12-normal-exact': 'normal',
+  'me12-induction': 'induction', 'me12-binomial': 'binomial'
+});
+export const australianFigureFor = id => Object.hasOwn(AU_FIGURES, id) ? AU_FIGURES[id] : 'overview';
+
+// Exactly four nested squares: the nth layer contains 2n − 1 cells.
+export const inductionCells = Object.freeze(Array.from({ length: 16 }, (_, i) => Object.freeze({ x: i % 4, y: Math.floor(i / 4), layer: Math.max(i % 4, Math.floor(i / 4)) + 1 })));
+// Exact numerator counts for six independent fair Bernoulli trials.
+export const binomialWeights = Object.freeze([1, 6, 15, 20, 15, 6, 1]);
+
 /**
  * What the Index may say about a chapter, from the evidence the server gave.
  * Accuracy is only stated over enough answers (the same floor Progress uses),

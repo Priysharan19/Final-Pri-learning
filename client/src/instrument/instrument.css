@@ -1639,3 +1639,30 @@ html.ui-instrument .in-index .in-plate {
 .in-index .in-greet .in-greet-scope { line-height: 1.55; overflow-wrap: anywhere; letter-spacing: 0.045em; }
 .in-chapters-heading { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; margin: 0 0 10px; padding-inline: 10px; font: 600 16px/1.35 var(--in-ui); }
 .in-chapters-heading small { font: 500 12px var(--in-mono); color: var(--in-tx-3); }
+
+/* Static, syllabus-relevant examples use the chapter's existing colour.
+   Unsupported topics have a concise overview instead of an unrelated plot. */
+.in-scope-static { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); align-items: center; justify-items: center; gap: 20px; padding: 20px; cursor: default; color: var(--cc, var(--in-tx)); }
+.in-scope-static svg { width: 100%; max-height: 180px; }
+.in-scope-static .in-example-square { max-width: 180px; }
+.in-example-copy { display: grid; gap: 12px; min-width: 0; color: var(--in-tx); }
+.in-example-copy small { font: 400 13px/1.5 var(--in-ui); color: var(--in-tx-2); }
+.in-scope-summary { display: flex; flex-direction: column; justify-content: center; min-height: 96px; height: auto; gap: 6px; padding: 20px; cursor: default; }
+.in-scope-summary strong { font: 600 16px/1.4 var(--in-ui); }
+.in-scope-summary p { margin: 0; font: 400 13px/1.5 var(--in-ui); color: var(--in-tx-2); }
+html.ui-instrument .in-index .in-plate[data-scope-kind="overview"] { grid-template-rows: auto auto auto auto; }
+html.ui-instrument .in-index .in-plate .in-scope-summary { height: auto; }
+@media (max-width: 760px) {
+  .in-index .in-next .in-scope-static { align-items: start; align-content: start; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); padding: 12px; gap: 10px; }
+  .in-next .in-scope-static svg { max-height: 112px; }
+  .in-next .in-example-copy { gap: 6px; font-size: 12px; }
+  .in-next .in-example-copy small { font-size: 11.5px; line-height: 1.35; }
+  .in-next .in-scope-summary { justify-content: start; min-height: 0; padding: 16px; }
+  .in-index .in-next[data-scope-kind="overview"] { height: 176px; }
+}
+
+@media (max-width: 760px) {
+  .in-index .in-next .in-scope-static[data-instrument-scope="binomial"] { grid-template-columns: minmax(0, 1fr); gap: 4px; }
+  .in-next .in-scope-static[data-instrument-scope="binomial"] svg { max-height: 100px; }
+  .in-next .in-scope-static[data-instrument-scope="binomial"] .in-example-copy { display: flex; flex-wrap: wrap; justify-content: center; text-align: center; gap: 4px 8px; }
+}

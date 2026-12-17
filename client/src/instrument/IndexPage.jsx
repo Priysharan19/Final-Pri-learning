@@ -15,7 +15,7 @@ import TopicGenerator from '../home/TopicGenerator.jsx';
 import { actionOpenable } from '../home/recommendation.js';
 import { featureEnabled } from '../platform/features.js';
 import { useHomeDecision, usePlacement, actionCopy, PlacementCard, GoalCard } from '../pages/Home.jsx';
-import { chapterEvidence, chapterTopicActivity, colourFor, figureFor, practiceTrack, scopeFor } from './chapters.js';
+import { chapterEvidence, chapterTopicActivity, colourFor, figureFor, australianFigureFor, practiceTrack, scopeFor } from './chapters.js';
 import HomeAside, { NextMeta } from '../home/HomeVerified.jsx';
 import QuestionPicker from '../guest/QuestionPicker.jsx';
 import { EDITION } from '../platform/edition.js';
@@ -172,7 +172,7 @@ export default function IndexPage() {
     const scope = scopeFor(curriculum, user);
     const rows = scope?.chapters || scope?.subtopics || [];
     return rows.map((row, i) => ({
-      row, index: i, colour: colourFor(i), figure: figureFor(row.name),
+      row, index: i, colour: colourFor(i), figure: user.course === 'nsw' ? australianFigureFor(row.id) : figureFor(row.name),
       evidence: chapterEvidence(row, accuracyClaim, PROGRESS_THRESHOLDS.chapterAccuracy)
     }));
   }, [curriculum, user]);
@@ -303,7 +303,7 @@ export default function IndexPage() {
       <div className="in-spine">
         {phone && current && (
           <>
-            <div className="in-next" style={{ '--cc': `var(${current.colour})` }} data-instrument-next={current.row.id}
+            <div className="in-next" style={{ '--cc': `var(${current.colour})` }} data-instrument-next={current.row.id} data-scope-kind={current.figure}
               onTouchStart={e => { swipe.current = [e.touches[0].clientX, e.touches[0].clientY]; }}
               onTouchCancel={() => { swipe.current = null; }}
               onTouchEnd={e => {
@@ -313,7 +313,7 @@ export default function IndexPage() {
                 const dy = e.changedTouches[0].clientY - from[1];
                 if (Math.abs(dx) > 48 && Math.abs(dx) > 1.5 * Math.abs(dy)) step(dx < 0 ? 1 : -1);
               }}>
-              <ChapterScope figure={current.figure} colourVar={current.colour} label={t('inst.scopeLabel', { name: current.row.name })} tracerHint={t('inst.scopeTracer')} probeHint={t('inst.scopeProbe')} />
+              <ChapterScope figure={current.figure} topicCount={current.row.dotpoints?.length || 0} colourVar={current.colour} label={t('inst.scopeLabel', { name: current.row.name })} tracerHint={t('inst.scopeTracer')} probeHint={t('inst.scopeProbe')} />
               <div className="in-next-label">
                 <small>{t('inst.chapterN', { n: current.index + 1 })}{markOf(current.row.id) ? ` · ${markOf(current.row.id).earned}/${markOf(current.row.id).possible}` : ''}</small>
                 <b lang="en"><TermGloss text={current.row.name} /></b>
@@ -364,7 +364,7 @@ export default function IndexPage() {
       </div>
 
       {current && (
-        <section className="in-plate" style={{ '--cc': `var(${current.colour})` }} aria-labelledby="in-plate-title" data-instrument-plate={current.row.id}>
+        <section className="in-plate" style={{ '--cc': `var(${current.colour})` }} aria-labelledby="in-plate-title" data-instrument-plate={current.row.id} data-scope-kind={current.figure}>
           <div className="in-plate-head">
             <div>
               <small>{t('inst.chapterN', { n: current.index + 1 })}</small>
@@ -384,7 +384,7 @@ export default function IndexPage() {
             </div>
             {current.evidence.attempts > 0 && current.evidence.accuracy == null && <p className="in-note" style={{ marginTop: 10 }}>{t('inst.accuracyHeld')}</p>}
           </div>
-          {!phone && <ChapterScope figure={current.figure} colourVar={current.colour} label={t('inst.scopeLabel', { name: current.row.name })} tracerHint={t('inst.scopeTracer')} probeHint={t('inst.scopeProbe')} />}
+          {!phone && <ChapterScope figure={current.figure} topicCount={current.row.dotpoints?.length || 0} colourVar={current.colour} label={t('inst.scopeLabel', { name: current.row.name })} tracerHint={t('inst.scopeTracer')} probeHint={t('inst.scopeProbe')} />}
           <ChapterTopics key={`${user.id}:${current.row.id}`} current={current} track={track} />
 
         </section>

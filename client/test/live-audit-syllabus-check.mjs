@@ -1,7 +1,7 @@
 // SYNTHETIC regression for the live 16 Dec 2026 audit. No student data, no service calls.
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { scopeFor, figureFor, chapterTopicActivity } from '../src/instrument/chapters.js';
+import { scopeFor, figureFor, chapterTopicActivity, australianFigureFor, inductionCells, binomialWeights } from '../src/instrument/chapters.js';
 import { CURRICULUM, STREAM_CURRICULUM, streamSubtopics, scopeForYear, collapseList } from '../src/engine/curriculum.js';
 import { plannedMinutesPercent } from '../src/plan/copy.js';
 import { normalPdf } from '../src/diagrams/geometry.js';
@@ -27,6 +27,18 @@ const india = { years:[{year:12,subtopics:[{id:'cbse',requestable:[2]}]}],stream
 assert.deepEqual(scopeFor(india,{course:'in',year:12}).subtopics.map(r=>r.id), ['cbse']);
 assert.deepEqual(scopeFor(india,{course:'in',year:12,indiaTrack:'jee-main'}).subtopics.map(r=>r.id), ['jee']);
 for (const name of ['Random Variables: Practice','Random variables','Normal distribution','Probability density functions']) assert.equal(figureFor(name),'normal',name);
+// The Australian preview must use an explicit curricular example, not a
+// generic wave inferred from a substring in the chapter name.
+for (const [id, expected] of [['me12-induction','induction'],['me12-binomial','binomial'],['y11-explog','exponential'],['y11-quadfunc','parabola'],['y12-stats','normal'],['y12-integration','overview'],['mex-complex','overview'],['not-a-topic','overview'],['toString','overview']]) assert.equal(australianFigureFor(id), expected);
+assert.equal(new Set(inductionCells.map(c => `${c.x}:${c.y}`)).size,16);
+for (let n=1;n<=4;n++) {
+  assert.equal(inductionCells.filter(c => c.layer===n).length,2*n-1);
+  assert.equal(inductionCells.filter(c => c.layer<=n).length,n*n);
+}
+const choose = (n,k) => Array.from({length:k},(_,i)=>(n-i)/(i+1)).reduce((a,b)=>a*b,1);
+assert.deepEqual(binomialWeights,Array.from({length:7},(_,k)=>Math.round(choose(6,k))));
+assert.equal(binomialWeights.reduce((a,b)=>a+b,0),64);
+assert.match(source('instrument/ChapterScope.jsx'), /parabola: x => \(2 \* x \* x - 7 \* x \+ 3\) \/ 3,/);
 assert.ok(Math.abs(normalPdf(0) - 1/Math.sqrt(2*Math.PI)) < 1e-12);
 assert.ok(normalPdf(1) < normalPdf(0) && normalPdf(-1) === normalPdf(1));
 assert.match(source('instrument/ChapterScope.jsx'), /normal: x => Math\.exp\(-x \* x \/ 2\) \/ Math\.sqrt\(2 \* Math\.PI\)/);

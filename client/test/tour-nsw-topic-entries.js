@@ -142,6 +142,11 @@ try {
     check(`${label}: Home identifies the active NSW year and Extension 1 course`, /Year 12.*Mathematics Extension 1/i.test(await page.locator('[data-home-syllabus]').innerText()));
     check(`${label}: the chapter section has a visible heading and accurate chapter count`, await page.locator('#in-chapters-title').isVisible() && Number(await page.locator('[data-home-chapter-count]').innerText()) === await page.locator('[data-chapter]').count());
     await page.locator(`[data-chapter="${PAIR.base}"]`).click();
+    const scope = page.locator(label === 'desktop' ? '[data-instrument-plate] [data-instrument-scope]' : '[data-instrument-next] [data-instrument-scope]');
+    check(`${label}: ${NAME} has a relevant, named example, not a generic sine wave`, await scope.getAttribute('data-instrument-scope') === (label === 'desktop' ? 'induction' : 'binomial') && !!await scope.getAttribute('aria-label') && await scope.locator('canvas').count() === 0);
+    const diagramData = await scope.locator(label === 'desktop' ? '[data-proof-layer]' : '[data-binomial-weight]').evaluateAll((els, mode) => els.map(e => Number(e.getAttribute(mode))), label === 'desktop' ? 'data-proof-layer' : 'data-binomial-weight');
+    check(`${label}: the diagram uses the exact mathematical example`, label === 'desktop' ? diagramData.length === 16 && [1,2,3,4].every(n => diagramData.filter(k => k === n).length === 2*n-1) : JSON.stringify(diagramData) === JSON.stringify([1,6,15,20,15,6,1]), JSON.stringify(diagramData));
+    await shot(`entries-${label}-chapter-example.png`);
     const topicSection = page.locator('[data-home-chapter-topics]');
     const toggle = topicSection.locator('[data-topic-toggle]');
     const expectedTopics = T.entryDotpoints(PAIR.base);
@@ -158,7 +163,8 @@ try {
     await page.keyboard.press('Enter');
     check(`${label}: collapse restores preview and keyboard focus`, await list.count() === 4 && await toggle.getAttribute('aria-expanded') === 'false' && await toggle.evaluate(e => e === document.activeElement));
     await toggle.click();
-    await page.locator('[data-chapter]').filter({hasNotText: NAME}).first().click();
+    await page.locator('[data-chapter="y12-integration"]').click();
+    check(`${label}: a chapter without a suitable plot has an honest compact overview`, await scope.getAttribute('data-instrument-scope') === 'overview' && await scope.locator('canvas,svg').count() === 0 && /available practice/i.test(await scope.innerText()));
     await page.locator(`[data-chapter="${PAIR.base}"]`).click();
     check(`${label}: a chapter change resets expansion`, await list.count() === 4 && await toggle.getAttribute('aria-expanded') === 'false');
     stage = `${label}: the chooser`;
