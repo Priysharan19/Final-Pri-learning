@@ -16,11 +16,12 @@ import { coursesFor, chaptersFor, guestYears, settleChoice, PICKER_FORMS } from 
 const STORE = 'pri.picker.v1';
 const FORM_KEY = { typed: 'picker.typeTyped', choice: 'picker.typeChoice', written: 'picker.typeWritten' };
 
-export function rememberedChoice(edition) {
-  try { return JSON.parse(globalThis.localStorage?.getItem(`${STORE}.${edition}`) || '{}') || {}; } catch { return {}; }
+const storageKey = (edition, scope = '') => `${STORE}.${edition}${scope ? `.${scope}` : ''}`;
+export function rememberedChoice(edition, scope = '') {
+  try { return JSON.parse(globalThis.localStorage?.getItem(storageKey(edition, scope)) || '{}') || {}; } catch { return {}; }
 }
-export function rememberChoice(edition, choice) {
-  try { globalThis.localStorage?.setItem(`${STORE}.${edition}`, JSON.stringify(choice)); } catch { /* a convenience only */ }
+export function rememberChoice(edition, choice, scope = '') {
+  try { globalThis.localStorage?.setItem(storageKey(edition, scope), JSON.stringify(choice)); } catch { /* a convenience only */ }
 }
 
 /**
@@ -28,9 +29,9 @@ export function rememberChoice(edition, choice) {
  * `forms` lists the types offered (the guest offers all three; Home offers none,
  * because the practice page itself lets a student type or write).
  */
-export default function QuestionPicker({ edition, defaultYear = 9, defaultCourse = null, forms = PICKER_FORMS, onStart, busy = false, idPrefix = 'qp', startLabel = null }) {
+export default function QuestionPicker({ edition, defaultYear = 9, defaultCourse = null, rememberScope = '', forms = PICKER_FORMS, onStart, busy = false, idPrefix = 'qp', startLabel = null, secondary = false }) {
   const t = useT();
-  const [choice, setChoice] = useState(() => settleChoice(edition, rememberedChoice(edition), { defaultYear, defaultCourse }));
+  const [choice, setChoice] = useState(() => settleChoice(edition, rememberedChoice(edition, rememberScope), { defaultYear, defaultCourse }));
 
   const courses = useMemo(() => coursesFor(edition, choice.year, { mathsLabel: t('picker.maths') }), [edition, choice.year, t]);
   const chapters = useMemo(() => (choice.course ? chaptersFor(edition, choice.year, choice.course) : []), [edition, choice.year, choice.course]);
@@ -41,7 +42,7 @@ export default function QuestionPicker({ edition, defaultYear = 9, defaultCourse
     return [...map.entries()];
   }, [chapters]);
 
-  useEffect(() => { rememberChoice(edition, choice); }, [edition, choice]);
+  useEffect(() => { rememberChoice(edition, choice, rememberScope); }, [edition, choice, rememberScope]);
 
   // Any change settles to a choice that is still on offer (a new year may have no such course or chapter).
   const change = patch => setChoice(prev => settleChoice(edition, { ...prev, ...patch }, { defaultYear, defaultCourse }));
@@ -104,7 +105,8 @@ export default function QuestionPicker({ edition, defaultYear = 9, defaultCourse
         </fieldset>
       )}
 
-      <button type="submit" className="btn btn-primary qp-start" disabled={!ready} data-picker-start>{startLabel || t('picker.start')}</button>
+      {forms.includes('written') && choice.form === 'written' && <p className="qp-note" role="status">{t('guest.signupWritten')}</p>}
+      <button type="submit" className={`btn ${secondary ? 'btn-ghost' : 'btn-primary'} qp-start`} disabled={!ready} data-picker-start>{startLabel || t('picker.start')}</button>
     </form>
   );
 }

@@ -69,3 +69,13 @@ export function class10LibraryPracticeHref(chapter, difficulty) {
 export function indiaProgressPracticeHref(row, track) {
   return practiceHref({ subtopic: row?.id, track: track || 'cbse' });
 }
+
+// Smart practice has no topic in the URL. Recover within the displayed draft's
+// chapter without changing explicit requests, tasks or assignments.
+export function scopeDraftReplacement(body, replacing, draft) {
+  if (!replacing || draft?.id !== replacing || !draft.subtopic || draft.subtopic === 'custom' || body.mode !== 'smart') return;
+  body.mode = 'topic';
+  body.subtopic = draft.subtopic;
+  body.track = draft.indiaTrack || body.track;
+  body.difficulty = draft.difficulty ?? body.difficulty;
+}

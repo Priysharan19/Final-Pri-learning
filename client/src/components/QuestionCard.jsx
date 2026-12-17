@@ -2665,7 +2665,7 @@ export default function QuestionCard({ question, why, reason, reasonTag = null, 
           <tbody>
             {res.solution.criteria.map((c, i) => (
               <tr key={i}>
-                <td><span><span className="crit-bullet">•</span><MathText text={c.text} /></span></td>
+                <td><span><span className="crit-bullet">•</span><span lang="en"><MathText text={c.text} /></span></span></td>
                 <td>{c.mark}</td>
               </tr>
             ))}

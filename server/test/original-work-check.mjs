@@ -32,6 +32,8 @@
 // real student's handwriting or a physical device.
 // ─────────────────────────────────────────────────────────────────────────────
 import './support/hermetic.mjs';
+import './photo-annotation-provenance-check.mjs';
+import assert from 'node:assert/strict';
 import { createServer } from 'node:http';
 import { mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -56,8 +58,10 @@ const fake = createServer((req, res) => {
     const image = sent.input[1].content.find(part => part.type === 'input_image').image_url;
     const [, , label] = Buffer.from(image.split(',')[1], 'base64').toString('utf8').split('|');
     res.writeHead(200, { 'content-type': 'application/json' });
+    const lines = label?.includes('~') ? label.split('~').map((text,i) => ({ text, latex:'', confidence:.97, uncertain:false, doubt:'', gap_before:false,
+      box:{ x:.12,y:.15+i*.2,w:.6,h:.07 } })) : [{ text:label, latex:'', confidence:.97, uncertain:false, doubt:'', gap_before:false }];
     res.end(JSON.stringify({ model: sent.model,
-      output_text: JSON.stringify({ lines: [{ text: label, latex: '', confidence: 0.97, uncertain: false, doubt: '', gap_before: false }], confidence: 0.97, needs_confirmation: false }),
+      output_text: JSON.stringify({ lines, confidence: 0.97, needs_confirmation: false }),
       usage: { input_tokens: 10, output_tokens: 5, total_tokens: 15 } }));
   });
 });
@@ -88,7 +92,7 @@ async function person(role = 'student') {
   const verified = await verifyEmail(h, account.account.id);
   if (verified.status !== 200) throw new Error(`verify: ${verified.status}`);
   if (role !== 'student') await promoteRole(h, account.jar, account.account.id, role);
-  return { jar: account.jar, id: account.account.id };
+  return { jar: account.jar, id: account.account.id, email };
 }
 const issue = async (jar, seed = 104729) => {
   const r = await h.request('/v1/practice/issue', { method: 'POST', jar, body: { generator: 'c8-linear-equations-both-sides', difficulty: 2, seed, curriculum: 'in' } });
@@ -302,6 +306,51 @@ try {
     const unread = await submit(bob.jar, await issue(bob.jar, 104734), 'orig-photo-3', { answer: '9', mode: 'photo', image: photo,
       original: { kind: 'image', origin: 'photo', data: otherImage, sha256: sha(Buffer.from(otherImage.split(',')[1], 'base64')) } });
     c.eq(unread.data?.error?.code, 'ORIGINAL_INVALID', 'a photo original that is not the picture that was read is refused');
+  }
+
+  // A direct read's boxes, exact submitted lines and report are bound to the
+  // kept image inside the grade transaction; a second authenticated session
+  // retrieves that durable projection without another read or answer sync.
+  {
+    const eve = await person();
+    const q = await issue(eve.jar);
+    const photo = jpegDataUrl('PICTURE|ok|x=9~x+0=9|' + 'd'.repeat(400));
+    assert.equal((await readFirst(eve.jar, photo)).status,200);
+    const beforeRead = provider.bodies.length;
+    const sha256 = sha(Buffer.from(photo.split(',')[1], 'base64'));
+    const body = { answer:'9', mode:'photo', steps:'x=9\nx+0=9', image:photo,
+      original:{ kind:'image', origin:'photo', samePicture:true, sha256 } };
+    const grade = await submit(eve.jar,q,'durable-photo',body);
+    assert.equal(grade.status,200,grade.text);
+    assert.equal(grade.data.resolved,true,grade.text);
+    assert.equal(grade.data.original?.annotation?.version,2,JSON.stringify(grade.data));
+    const annotation = grade.data.original.annotation;
+    assert.equal(annotation.questionId,q);
+    assert.equal(annotation.sha256,sha256);
+    assert.ok(annotation.lines.length >= 1);
+    assert.equal(provider.bodies.length,beforeRead,'submit reuses the already-read picture');
+    const again = await submit(eve.jar,q,'durable-photo',body);
+    assert.deepEqual(again.data.original.annotation,annotation,'same submission never changes its annotation');
+    const newJar = {};
+    const login = await h.request('/v1/account/login',{ method:'POST',jar:newJar,body:{ email:eve.email,password:'correct-horse-battery',deviceId:'second-durable-photo' } });
+    assert.equal(login.status,200,login.text);
+    const restored = await h.request(`/v1/originals/${grade.data.original.id}`,{ jar:newJar });
+    assert.equal(restored.status,200,restored.text);
+    assert.deepEqual(restored.data.original.annotation,annotation,'the second device gets the committed annotation from the original row');
+    assert.equal(restored.data.original.sha256,sha256);
+    assert.equal(restored.data.original.reading.annotation,undefined,'not part of the raw reading layer');
+    const event = await graded(eve.id,q);
+    assert.deepEqual(Object.keys(event.original).sort(),['id','kind','sha256'],'only identity/digest enters generic sync');
+    assert.doesNotMatch(JSON.stringify(event),/\"annotation\"|\"box\"/,'no geometry enters sync');
+    const held = await db.get('SELECT reading_json FROM attempt_originals WHERE id=?',[grade.data.original.id]);
+    const altered = JSON.parse(held.reading_json); altered.annotation.questionId = 'another-question';
+    await db.run('UPDATE attempt_originals SET reading_json=? WHERE id=?',[JSON.stringify(altered),grade.data.original.id]);
+    const mismatchedView = await h.request(`/v1/originals/${grade.data.original.id}`,{ jar:newJar });
+    assert.equal(mismatchedView.data.original.annotation,undefined,'a corrupt row binding exposes no markers');
+    await db.run('UPDATE attempt_originals SET reading_json=? WHERE id=?',[held.reading_json,grade.data.original.id]);
+    assert.equal((await h.request(`/v1/originals/${grade.data.original.id}`,{ jar:bob.jar })).status,404);
+    assert.equal(provider.bodies.length,beforeRead,'retrieval is never a new reader call');
+    console.log('DURABLE PHOTO HTTP: PASS — exact original, committed receipt, second session, account isolation, no new read');
   }
 
   // ══ 9 · Account deletion removes the ink ══════════════════════════════════

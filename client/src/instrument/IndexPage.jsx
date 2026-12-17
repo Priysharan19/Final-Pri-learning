@@ -7,14 +7,17 @@ import { useApp } from '../App.jsx';
 import { useT, tLater } from '../i18n/index.js';
 import { PROGRESS_THRESHOLDS, accuracyClaim } from '../engine/progressTruth.js';
 import { practiceHref } from '../lib/practiceLinks.js';
+import { dotpointAvailable } from '../engine/curriculumAvailability.js';
 import ChapterScope from './ChapterScope.jsx';
+import { useKitText } from '../diagrams/kitText.js';
+import { CHAPTER_TEXT } from './chapterText.js';
 import TermGloss from '../components/TermGloss.jsx';
 import Glyph from './Glyph.jsx';
 import TopicGenerator from '../home/TopicGenerator.jsx';
 import { actionOpenable } from '../home/recommendation.js';
 import { featureEnabled } from '../platform/features.js';
 import { useHomeDecision, usePlacement, actionCopy, PlacementCard, GoalCard } from '../pages/Home.jsx';
-import { chapterEvidence, colourFor, figureFor, practiceTrack, scopeFor } from './chapters.js';
+import { chapterEvidence, chapterTopicActivity, colourFor, figureFor, australianFigureFor, practiceTrack, scopeFor } from './chapters.js';
 import HomeAside, { NextMeta } from '../home/HomeVerified.jsx';
 import QuestionPicker from '../guest/QuestionPicker.jsx';
 import { EDITION } from '../platform/edition.js';
@@ -97,8 +100,48 @@ function NextAction({ action, copy, online, nav, lang }) {
         <NextMeta action={action} />
       </div>
       <button type="button" className="in-btn is-primary" data-home-primary-cta aria-describedby={reasonId}
-        disabled={!openable} onClick={() => nav(action.destination)}>{copy.cta} <span className="in-kbd" aria-hidden="true">↵</span></button>
+        disabled={!openable} onClick={() => nav(action.destination)}>{copy.cta}</button>
     </div>
+  );
+}
+
+// Keep the chapter overview compact without making the remaining syllabus
+// invisible. The component is keyed by chapter so an expanded list does not
+// carry across to a different chapter or profile.
+function ChapterTopics({ current, track }) {
+  const t = useT();
+  const chapterText = useKitText(CHAPTER_TEXT);
+  const [expanded, setExpanded] = useState(false);
+  const topics = Array.isArray(current.row.dotpoints) ? current.row.dotpoints : [];
+  if (!topics.length) return null;
+  const preview = 4;
+  return (
+    <section className="in-topic-section" aria-labelledby="in-topics-title" data-home-chapter-topics>
+      <div className="in-topic-head">
+        <h3 id="in-topics-title">{t('inst.dotpoints')} <small>{topics.length}</small></h3>
+        {topics.length > preview && <button type="button" className="in-topic-toggle" aria-expanded={expanded} aria-controls="in-topic-list" data-topic-toggle onClick={() => setExpanded(value => !value)}>
+          {expanded ? chapterText('topicsFewer') : chapterText('topicsMore', { n: topics.length - preview })}
+        </button>}
+      </div>
+      <ul id="in-topic-list" className="in-exs" aria-labelledby="in-topics-title">
+        {(expanded ? topics : topics.slice(0, preview)).map((dp, i) => {
+          const text = typeof dp === 'string' ? dp : String(dp?.text || '');
+          const ev = typeof dp === 'object' && dp ? chapterEvidence(dp, accuracyClaim, PROGRESS_THRESHOLDS.chapterAccuracy) : null;
+          const figure = ev?.accuracy != null ? `${ev.accuracy}%` : ev?.attempts ? t('inst.answered', { n: ev.attempts }) : t('inst.noneYet');
+          const available = dotpointAvailable(dp) && (!Array.isArray(dp?.requestable) || dp.requestable.length > 0);
+          const content = <>
+            <span className="in-ex-h"><span>{`${current.index + 1}.${i + 1}`}</span><span>{figure}</span></span>
+            <b lang="en"><TermGloss text={text} /></b>
+            <span className="in-ex-bar" aria-hidden="true"><i style={{ width: `${ev?.accuracy != null ? ev.mastery : 0}%` }} /></span>
+          </>;
+          return <li key={i} data-topic-ordinal={i}>
+            {available
+              ? <PageLink className="in-ex" to={practiceHref({ subtopic: current.row.id, dotpoint: i, track })} data-plate-dotpoint={i}>{content}</PageLink>
+              : <div className="in-ex in-ex-unavailable" data-topic-unavailable>{content}<small>{t('practice.dotpointNone')}</small></div>}
+          </li>;
+        })}
+      </ul>
+    </section>
   );
 }
 
@@ -132,7 +175,7 @@ export default function IndexPage() {
     const scope = scopeFor(curriculum, user);
     const rows = scope?.chapters || scope?.subtopics || [];
     return rows.map((row, i) => ({
-      row, index: i, colour: colourFor(i), figure: figureFor(row.name),
+      row, index: i, colour: colourFor(i), figure: user.course === 'nsw' ? australianFigureFor(row.id) : figureFor(row.name),
       evidence: chapterEvidence(row, accuracyClaim, PROGRESS_THRESHOLDS.chapterAccuracy)
     }));
   }, [curriculum, user]);
@@ -154,22 +197,9 @@ export default function IndexPage() {
   // calls practised (a count of answers, not a judgement of how well they went), "started" with any answer
   // (its own evidence, or a server-certified answer filed under it), else empty.
   // No new measure: only the existing floors, applied per dot point.
-  const dotStates = c => {
-    const dps = Array.isArray(c.row.dotpoints) ? c.row.dotpoints : [];
-    const seen = marks[c.row.id]?.dotpoints || {};
-    return dps.map((dp, i) => {
-      const ev = typeof dp === 'object' && dp ? chapterEvidence(dp, accuracyClaim, PROGRESS_THRESHOLDS.chapterAccuracy) : null;
-      const key = typeof dp === 'object' && dp?.id ? String(dp.id) : String(i);
-      if (ev && ev.accuracy != null && ev.attempts >= PROGRESS_THRESHOLDS.chapterPractised) return 'practised';
-      const any = (ev?.attempts || 0) > 0 || Number(seen[key]?.questions) > 0 || Number(seen[String(i)]?.questions) > 0;
-      return any ? 'started' : 'empty';
-    });
-  };
+  const activityOf = c => chapterTopicActivity(c.row, marks[c.row.id]);
   const chapterTicks = c => {
-    const st = dotStates(c);
-    const n = st.length;
-    const secure = st.filter(x => x === 'practised').length;
-    const building = st.filter(x => x === 'started').length;
+    const { states: st, total: n, practised: secure, started: building } = activityOf(c);
     // One tick per topic up to 8; beyond that, 8 ticks in proportion (a tick is
     // secure when most of its share is, building when any of it has started).
     const cells = n <= 8 ? st : Array.from({ length: 8 }, (_, k) => {
@@ -183,7 +213,6 @@ export default function IndexPage() {
     if (ticks.n) {
       if (ticks.secure) return t('inst.tickPractised', { s: ticks.secure, n: ticks.n });
       if (ticks.building) return t('inst.tickStarted', { b: ticks.building, n: ticks.n });
-      return t('inst.notStarted');
     }
     const m = markOf(c.row.id);
     if (m) return `${m.earned}/${m.possible} ${t('inst.mapMarks')}`;
@@ -203,15 +232,9 @@ export default function IndexPage() {
   // (GET /marks/by-chapter dotpoints). A chapter with no dot point list has
   // nothing to cover against, so it says "—".
   const coveredOf = c => {
-    const dps = Array.isArray(c.row.dotpoints) ? c.row.dotpoints : [];
-    if (!dps.length) return t('inst.noneYet');
-    const seen = marks[c.row.id]?.dotpoints || {};
-    const n = dps.filter((dp, i) => {
-      const own = typeof dp === 'object' && dp ? chapterEvidence(dp, accuracyClaim, PROGRESS_THRESHOLDS.chapterAccuracy).attempts : 0;
-      const key = typeof dp === 'object' && dp?.id ? String(dp.id) : String(i);
-      return own > 0 || Number(seen[key]?.questions) > 0 || Number(seen[String(i)]?.questions) > 0;
-    }).length;
-    return `${Math.round((100 * n) / dps.length)}%`;
+    const { total, practised, started } = activityOf(c);
+    if (!total) return t('inst.noneYet');
+    return `${Math.round((100 * (practised + started)) / total)}%`;
   };
   // The resume card's ten segments: the last attempt's own marks, nothing more.
   const resumeMarks = recent && Number.isInteger(recent.marksPossible) && recent.marksPossible > 0 && !recent.repeat
@@ -221,13 +244,16 @@ export default function IndexPage() {
   if (error) return <div className="card" role="alert">{t('inst.indexError')} {error}</div>;
 
   return (
-    <div className="in-index" data-instrument-index>
+    <div className={`in-index${EDITION === 'prithagoras' ? ' in-au-home' : ''}`} data-instrument-index>
       {/* The verified page's Home (§5): the one next action, and beside it
           the papers trend and the latest marked work (home/HomeVerified.jsx). */}
       <div className="vp-home" data-verified-home>
         <div className="vp-next">
           <div className="in-greet">
-            <small>{user.year ? t('common.classNumber', { n: user.year }) : ''}</small>
+            <small className="in-greet-scope" data-home-syllabus>
+              {user.year ? t(user.course === 'nsw' ? 'common.yearNumber' : 'common.classNumber', { n: user.year }) : ''}
+              {user.course === 'nsw' && user.pathwayName && <span lang="en">{user.year ? ' · ' : ''}{user.pathwayName}</span>}
+            </small>
             <h1 className="home-greet">{t(greetingKey(hour), { name })}</h1>
           </div>
 
@@ -249,7 +275,7 @@ export default function IndexPage() {
                 <b id="home-next-title">{t('inst.resumePrefix')} · <span lang="en"><TermGloss text={recent.subtopicName || ''} /></span></b>
                 <small>{resumeMarks ? t('inst.resumeMarks', { earned: resumeMarks.earned, possible: resumeMarks.possible }) : t('inst.resumeSub')}</small>
               </div>
-              <PageLink into className="in-btn is-primary" to={practiceHref({ subtopic: recent.subtopic, track })} data-home-primary-cta>{t('inst.resume')} <span className="in-kbd" aria-hidden="true">↵</span></PageLink>
+              <PageLink into className="in-btn is-primary" to={practiceHref({ subtopic: recent.subtopic, track })} data-home-primary-cta>{t('inst.resume')}</PageLink>
               {resumeMarks && resumeMarks.possible <= 10 && (
                 <div className="in-seg10" aria-hidden="true">
                   {Array.from({ length: 10 }, (_, i) => <i key={i} className={i < resumeMarks.earned ? 'd' : i < resumeMarks.possible ? 'x' : undefined} />)}
@@ -263,11 +289,25 @@ export default function IndexPage() {
         <HomeAside exams={local?.exams} recent={recent}
           action={homeDecision.primary && (homeDecision.primary.priority >= URGENT || recent === null) ? homeDecision.primary : null}
           showMarked={!(recent && !(homeDecision.primary && homeDecision.primary.priority >= URGENT))} />
+        {EDITION === 'prithagoras' && <div className="in-week in-daily-goal" data-instrument-week><GoalCard user={user} activity={(homeStats || stats)?.activity || []} /></div>}
       </div>
+      {/* The one question picker, as the quick start (ADR-0003): the same
+          control a visitor meets first, listing only what has questions. The
+          type of answer is the practice page's own choice, so it is not asked
+          here. */}
+      {user.role !== 'teacher' && (
+        <section className="in-quick qp-home" aria-labelledby="in-quick-title" data-instrument-quickstart>
+          <h2 id="in-quick-title">{t('picker.homeTitle')}</h2>
+          <p className="in-note">{t('picker.homeHint')}</p>
+          <QuestionPicker key={`${user.id}:${user.year}:${user.pathway || user.indiaTrack || ''}`} rememberScope={`profile.${user.id}.${user.year}.${user.pathway || user.indiaTrack || 'core'}`} edition={EDITION} defaultYear={user.year} defaultCourse={user.course === 'in' ? user.indiaTrack : user.year >= 11 ? user.pathway || null : null} forms={[]} idPrefix="hq" secondary
+            onStart={choice => nav(practiceHref({ subtopic: choice.chapter, difficulty: choice.difficulty, track: EDITION === 'priyabhata' ? choice.course : null }))} />
+        </section>
+      )}
+
       <div className="in-spine">
         {phone && current && (
           <>
-            <div className="in-next" style={{ '--cc': `var(${current.colour})` }} data-instrument-next={current.row.id}
+            <div className="in-next" style={{ '--cc': `var(${current.colour})` }} data-instrument-next={current.row.id} data-scope-kind={current.figure}
               onTouchStart={e => { swipe.current = [e.touches[0].clientX, e.touches[0].clientY]; }}
               onTouchCancel={() => { swipe.current = null; }}
               onTouchEnd={e => {
@@ -277,7 +317,7 @@ export default function IndexPage() {
                 const dy = e.changedTouches[0].clientY - from[1];
                 if (Math.abs(dx) > 48 && Math.abs(dx) > 1.5 * Math.abs(dy)) step(dx < 0 ? 1 : -1);
               }}>
-              <ChapterScope figure={current.figure} colourVar={current.colour} label={t('inst.scopeLabel', { name: current.row.name })} tracerHint={t('inst.scopeTracer')} probeHint={t('inst.scopeProbe')} />
+              <ChapterScope figure={current.figure} topicCount={current.row.dotpoints?.length || 0} colourVar={current.colour} label={t('inst.scopeLabel', { name: current.row.name })} tracerHint={t('inst.scopeTracer')} probeHint={t('inst.scopeProbe')} />
               <div className="in-next-label">
                 <small>{t('inst.chapterN', { n: current.index + 1 })}{markOf(current.row.id) ? ` · ${markOf(current.row.id).earned}/${markOf(current.row.id).possible}` : ''}</small>
                 <b lang="en"><TermGloss text={current.row.name} /></b>
@@ -288,13 +328,17 @@ export default function IndexPage() {
               <span className="in-pager-n" aria-live="polite">{t('inst.chapterOf', { n: current.index + 1, total: chapters.length })}</span>
               <button type="button" className="in-pager-b" aria-label={t('inst.chapterNext')} onClick={() => step(1)}>›</button>
             </div>
+            <div className="in-mobile-chapter-action">
+              <PageLink into className="in-btn" to={practiceHref({ subtopic: current.row.id, track })} data-instrument-practise>{t('inst.practise')}</PageLink>
+            </div>
           </>
         )}
 
         {!curriculum && <div className="skeleton" style={{ height: 380, marginTop: 18 }} aria-hidden="true"><Working pending={!curriculum} size={24} /></div>}
 
         {curriculum && (
-          <nav aria-label={t('inst.chapters')}>
+          <nav aria-labelledby="in-chapters-title">
+            <h2 className="in-chapters-heading" id="in-chapters-title">{t('inst.chapters')} <small data-home-chapter-count>{chapters.length}</small></h2>
             <ul className="in-chs">
               {chapters.map(c => {
                 const on = current?.row.id === c.row.id;
@@ -303,7 +347,7 @@ export default function IndexPage() {
                   <li key={c.row.id}>
                     <button type="button" className="in-ch" style={{ '--cc': `var(${c.colour})` }}
                       aria-pressed={on} data-current={on ? 'true' : undefined} data-chapter={c.row.id}
-                      onClick={() => setPick(c.row.id)} onFocus={() => setPick(c.row.id)}>
+                      onClick={() => setPick(c.row.id)}>
                       <span className="in-ch-n">{String(c.index + 1).padStart(2, '0')}</span>
                       <span className="in-ch-t"><span lang="en"><TermGloss text={c.row.name} /></span>
                         <small className="in-ch-sub">{chapterSub(c, ticks)}</small>
@@ -324,7 +368,7 @@ export default function IndexPage() {
       </div>
 
       {current && (
-        <section className="in-plate" style={{ '--cc': `var(${current.colour})` }} aria-labelledby="in-plate-title" data-instrument-plate={current.row.id}>
+        <section className="in-plate" style={{ '--cc': `var(${current.colour})` }} aria-labelledby="in-plate-title" data-instrument-plate={current.row.id} data-scope-kind={current.figure}>
           <div className="in-plate-head">
             <div>
               <small>{t('inst.chapterN', { n: current.index + 1 })}</small>
@@ -337,32 +381,16 @@ export default function IndexPage() {
               <div data-plate-covered><b>{coveredOf(current)}</b><small>{t('inst.kpiCovered')}</small></div>
             </div>
           </div>
-          {!phone && <ChapterScope figure={current.figure} colourVar={current.colour} label={t('inst.scopeLabel', { name: current.row.name })} tracerHint={t('inst.scopeTracer')} probeHint={t('inst.scopeProbe')} />}
-          {Array.isArray(current.row.dotpoints) && current.row.dotpoints.length > 0 && (
-            <ul className="in-exs" aria-label={t('inst.dotpoints')}>
-              {current.row.dotpoints.slice(0, 4).map((dp, i) => {
-                // A dot point is a string (India) or a row with its own evidence.
-                const text = typeof dp === 'string' ? dp : String(dp?.text || '');
-                const ev = typeof dp === 'object' && dp ? chapterEvidence(dp, accuracyClaim, PROGRESS_THRESHOLDS.chapterAccuracy) : null;
-                const figure = ev?.accuracy != null ? `${ev.accuracy}%` : ev?.attempts ? t('inst.answered', { n: ev.attempts }) : t('inst.noneYet');
-                return (
-                  <li key={i}>
-                    <PageLink className="in-ex" to={practiceHref({ subtopic: current.row.id, dotpoint: i, track })} data-plate-dotpoint={i}>
-                      <span className="in-ex-h"><span>{`${current.index + 1}.${i + 1}`}</span><span>{figure}</span></span>
-                      <b lang="en"><TermGloss text={text} /></b>
-                      <span className="in-ex-bar" aria-hidden="true"><i style={{ width: `${ev?.accuracy != null ? ev.mastery : 0}%` }} /></span>
-                    </PageLink>
-                  </li>
-                );
-              })}
-            </ul>
-          )}
           <div>
             <div className="in-plate-acts">
-              <PageLink into className="in-btn" to={practiceHref({ subtopic: current.row.id, track })} data-instrument-practise>{t('inst.practise')}</PageLink>
+              <PageLink into className="in-btn" to={practiceHref({ subtopic: current.row.id, track })}
+                data-instrument-practise={phone ? undefined : ''} data-mobile-chapter-practise={phone ? '' : undefined}>{t('inst.practise')}</PageLink>
             </div>
             {current.evidence.attempts > 0 && current.evidence.accuracy == null && <p className="in-note" style={{ marginTop: 10 }}>{t('inst.accuracyHeld')}</p>}
           </div>
+          {!phone && <ChapterScope figure={current.figure} topicCount={current.row.dotpoints?.length || 0} colourVar={current.colour} label={t('inst.scopeLabel', { name: current.row.name })} tracerHint={t('inst.scopeTracer')} probeHint={t('inst.scopeProbe')} />}
+          <ChapterTopics key={`${user.id}:${current.row.id}`} current={current} track={track} />
+
         </section>
       )}
       {curriculum && !chapters.length && <p className="in-empty">{t('inst.noChapters')}</p>}
@@ -372,19 +400,6 @@ export default function IndexPage() {
           queue (dot points due, from the server's own evidence), the study
           plan, photo practice and the exact-topic generator. The due figure is
           the shell's, from GET /reviews. */}
-      {/* The one question picker, as the quick start (ADR-0003): the same
-          control a visitor meets first, listing only what has questions. The
-          type of answer is the practice page's own choice, so it is not asked
-          here. */}
-      {user.role !== 'teacher' && (
-        <section className="in-quick qp-home" aria-labelledby="in-quick-title" data-instrument-quickstart>
-          <h2 id="in-quick-title">{t('picker.homeTitle')}</h2>
-          <p className="in-note">{t('picker.homeHint')}</p>
-          <QuestionPicker edition={EDITION} defaultYear={user.year} defaultCourse={user.year >= 11 ? user.pathway || null : null} forms={[]} idPrefix="hq"
-            onStart={choice => nav(practiceHref({ subtopic: choice.chapter, difficulty: choice.difficulty, track: EDITION === 'priyabhata' ? choice.course : null }))} />
-        </section>
-      )}
-
       <section className="in-also" aria-labelledby="in-also-title" data-instrument-also>
         <h2 id="in-also-title">{t('inst.alsoTitle')}</h2>
         <ul className="in-also-list">
@@ -428,11 +443,19 @@ export default function IndexPage() {
           </ul>
         )}
         <PlacementCard placement={placement} onGo={path => nav(path)} onSkip={skipPlacement} />
-        <LazyTodayCard user={user} />
-        <LazyReviewQueueCard user={user} />
-        <LazyPlanCard user={user} stats={stats} />
-        <div className="in-week" data-instrument-week>
+        {EDITION !== 'prithagoras' && <div className="in-week" data-instrument-week>
           <GoalCard user={user} activity={(homeStats || stats)?.activity || []} />
+        </div>}
+        <div className="in-study-details" data-home-study-details>
+          {EDITION === 'prithagoras' ? <>
+            <LazyPlanCard key={`plan:${user.id}`} user={user} stats={stats} compact />
+            <LazyReviewQueueCard key={`review:${user.id}`} user={user} compact />
+            <LazyTodayCard key={`today:${user.id}`} user={user} />
+          </> : <>
+            <LazyTodayCard user={user} />
+            <LazyReviewQueueCard user={user} />
+            <LazyPlanCard user={user} stats={stats} />
+          </>}
         </div>
         <div className="in-also-gen" data-instrument-generator>
           <TopicGenerator user={user} curriculum={curriculum} />

@@ -579,11 +579,13 @@ export function loadBaseline(file = BASELINE_FILE) {
   return b;
 }
 const CODE = { t: STATUS.trueOnly, u: STATUS.uncovered };
+const baselineCause = (baseline, rec) => rec === undefined ? null : baseline.causes[Number(rec.slice(1))];
 /**
  * What the measured records say against the committed baseline. Violations (each { kind, id, message }):
  *   new-uncovered   a unit not on the baseline that is not fully covered (the message carries its first unchecked line)
  *   now-covered     a baseline id that is fully covered now: it must be removed, so the ratchet is exact
  *   status-moved    a baseline id whose status is not the one recorded (it improved or worsened: refresh the baseline)
+ *   new-true-cross  an already-uncovered unit now crosses genuinely correct working
  *   gone            a baseline id the measure no longer finds (a removed question): it must leave the list
  */
 export function compareToBaseline(records, baseline) {
@@ -600,13 +602,18 @@ export function compareToBaseline(records, baseline) {
       }
     } else if (r.status === STATUS.full) violations.push({ kind: 'now-covered', id: r.id, message: `${r.id} is fully covered now: remove it from the baseline (node tools/annotation-coverage.mjs --write)` });
     else if (CODE[rec[0]] !== r.status) violations.push({ kind: 'status-moved', id: r.id, message: `${r.id} is ${r.status}, the baseline says ${CODE[rec[0]]}: refresh the baseline (node tools/annotation-coverage.mjs --write)` });
+    else if (causeOf(r) === 'true line crossed' && baselineCause(baseline, rec) !== 'true line crossed') violations.push({ kind: 'new-true-cross', id: r.id, message: `${r.id} now crosses genuinely correct working; an existing uncovered status does not admit this regression` });
   }
   for (const id of Object.keys(baseline.ids)) if (!seen.has(id)) violations.push({ kind: 'gone', id, message: `${id} is on the baseline and no longer exists: remove it` });
   return violations;
 }
 /** The baseline may only shrink: ids in `now` that are not in `base` (the branch it merges into). */
 export function ratchetViolations(now, base) {
-  return Object.keys(now.ids).filter(id => base.ids[id] === undefined).map(id => ({ kind: 'baseline-grew', id, message: `${id} was added to the annotation baseline; the baseline may only shrink` }));
+  return Object.keys(now.ids).flatMap(id => {
+    if(base.ids[id] === undefined)return [{ kind: 'baseline-grew', id, message: `${id} was added to the annotation baseline; the baseline may only shrink` }];
+    if(baselineCause(now,now.ids[id]) === 'true line crossed' && baselineCause(base,base.ids[id]) !== 'true line crossed')return [{kind:'new-true-cross',id,message:`${id} newly crosses genuinely correct working; refreshing the baseline cannot admit that regression`}];
+    return [];
+  });
 }
 
 export const SHORT = { [STATUS.trueOnly]: 't', [STATUS.uncovered]: 'u' };
