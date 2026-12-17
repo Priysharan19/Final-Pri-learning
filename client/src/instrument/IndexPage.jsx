@@ -244,7 +244,7 @@ export default function IndexPage() {
   if (error) return <div className="card" role="alert">{t('inst.indexError')} {error}</div>;
 
   return (
-    <div className="in-index" data-instrument-index>
+    <div className={`in-index${EDITION === 'prithagoras' ? ' in-au-home' : ''}`} data-instrument-index>
       {/* The verified page's Home (§5): the one next action, and beside it
           the papers trend and the latest marked work (home/HomeVerified.jsx). */}
       <div className="vp-home" data-verified-home>
@@ -289,6 +289,7 @@ export default function IndexPage() {
         <HomeAside exams={local?.exams} recent={recent}
           action={homeDecision.primary && (homeDecision.primary.priority >= URGENT || recent === null) ? homeDecision.primary : null}
           showMarked={!(recent && !(homeDecision.primary && homeDecision.primary.priority >= URGENT))} />
+        {EDITION === 'prithagoras' && <div className="in-week in-daily-goal" data-instrument-week><GoalCard user={user} activity={(homeStats || stats)?.activity || []} /></div>}
       </div>
       {/* The one question picker, as the quick start (ADR-0003): the same
           control a visitor meets first, listing only what has questions. The
@@ -442,13 +443,19 @@ export default function IndexPage() {
           </ul>
         )}
         <PlacementCard placement={placement} onGo={path => nav(path)} onSkip={skipPlacement} />
-        <div className="in-week" data-instrument-week>
+        {EDITION !== 'prithagoras' && <div className="in-week" data-instrument-week>
           <GoalCard user={user} activity={(homeStats || stats)?.activity || []} />
-        </div>
+        </div>}
         <div className="in-study-details" data-home-study-details>
-          <LazyTodayCard user={user} />
-          <LazyReviewQueueCard user={user} />
-          <LazyPlanCard user={user} stats={stats} />
+          {EDITION === 'prithagoras' ? <>
+            <LazyPlanCard key={`plan:${user.id}`} user={user} stats={stats} compact />
+            <LazyReviewQueueCard key={`review:${user.id}`} user={user} compact />
+            <LazyTodayCard key={`today:${user.id}`} user={user} />
+          </> : <>
+            <LazyTodayCard user={user} />
+            <LazyReviewQueueCard user={user} />
+            <LazyPlanCard user={user} stats={stats} />
+          </>}
         </div>
         <div className="in-also-gen" data-instrument-generator>
           <TopicGenerator user={user} curriculum={curriculum} />

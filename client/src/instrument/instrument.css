@@ -1666,3 +1666,27 @@ html.ui-instrument .in-index .in-plate .in-scope-summary { height: auto; }
   .in-next .in-scope-static[data-instrument-scope="binomial"] svg { max-height: 100px; }
   .in-next .in-scope-static[data-instrument-scope="binomial"] .in-example-copy { display: flex; flex-wrap: wrap; justify-content: center; text-align: center; gap: 4px 8px; }
 }
+
+/* AU Home: one daily status near the recommendation, and a balanced study
+   workspace below the syllabus. No narrow cards stranded in empty columns. */
+.in-au-home .vp-home { gap: 16px 24px; }
+.in-au-home .in-daily-goal { grid-column: 1 / -1; margin: 0; min-width: 0; }
+.in-au-home .in-daily-goal .home-week { background: transparent; box-shadow: none; padding: 12px 0 0; border-top: 1px solid var(--in-edge); border-radius: 0; }
+.in-au-home .in-study-details { grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: stretch; gap: 16px; }
+.in-au-home .in-study-details > .home-card { padding: 18px 20px; border: 0; background: var(--in-l1); min-width: 0; overflow-wrap: anywhere; }
+.in-au-home .in-study-details > .home-card:last-child:nth-child(odd) { grid-column: 1 / -1; }
+.in-au-home .in-study-details > .home-card:hover { transform: none; box-shadow: inset 0 0 0 1px var(--in-edge); }
+.in-au-home .in-study-details .btn { min-height: 44px; white-space: normal; }
+.in-au-home .review-queue-list { gap: 0; }
+.in-au-home .review-queue-row { padding-block: 12px; align-items: center; border-top: 1px solid var(--in-edge); }
+.in-au-home .review-queue-name > span:first-child { font-weight: 600; line-height: 1.4; }
+.in-au-home .review-queue-text { margin-block: 4px; }
+.in-au-home .in-review-toggle { min-height: 44px; padding: 6px 0; color: var(--in-tx); background: none; border: none; text-decoration: underline; text-underline-offset: 3px; cursor: pointer; font: 500 13px var(--in-ui); }
+.in-au-home .in-also-gen { max-width: none; justify-items: stretch; }
+.in-au-home .in-also-gen > button { justify-self: start; min-height: 44px; }
+.in-au-home .in-also-gen .genbar { width: 100%; }
+@media (max-width: 680px) {
+  .in-au-home .in-study-details { grid-template-columns: minmax(0, 1fr); gap: 12px; }
+  .in-au-home .in-study-details > .home-card { padding: 14px 16px; }
+  .in-au-home .in-daily-goal .home-week { padding-top: 10px; }
+}

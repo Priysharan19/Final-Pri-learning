@@ -13,7 +13,7 @@ import Icon from '../components/Icon.jsx';
 // hook the Plan page uses, so the two never disagree. It never outranks the
 // command card above it: KALP-04's primary action decides what to do now; this
 // card says how today fits the weeks ahead.
-export default function PlanCard({ user, stats }) {
+export default function PlanCard({ user, stats, compact = false }) {
   const t = useT();
   const nav = useNavigate();
   const { plan, progress } = usePlan(user, { stats });
@@ -66,7 +66,7 @@ export default function PlanCard({ user, stats }) {
         </>
       )}
 
-      <div className="week-strip" aria-hidden="true" style={{ marginTop: 12 }}>
+      {!compact && <div className="week-strip" aria-hidden="true" style={{ marginTop: 12 }}>
         {days.map(d => (
           <div key={d.date} className="plan-week-day" title={d.date}>
             <div className={`week-dot ${d.minutes > 0 && d.date < plan.today.date ? 'hit' : ''} ${d.date === plan.today.date ? 'today' : ''}`}
@@ -76,7 +76,7 @@ export default function PlanCard({ user, stats }) {
             <div className="week-lbl">{formatWeekday(Date.parse(`${d.date}T12:00:00Z`), user)}</div>
           </div>
         ))}
-      </div>
+      </div>}
 
       <div className="row" style={{ gap: 8, flexWrap: 'wrap', marginTop: 12 }}>
         {next
