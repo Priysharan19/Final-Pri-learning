@@ -228,21 +228,28 @@ try {
     check(`${label}: clearing the selection disables task creation`, await inductionTask.getAttribute('aria-pressed') === 'false' && await page.getByRole('button', { name: 'Create task', exact: true }).isDisabled());
     await shot(`entries-${label}-task-scope.png`);
     if (label === 'desktop') {
+      // The storage layer seals task contents. Read only clear record IDs in
+      // this isolated fixture; verify its title and count through the real UI.
+      const taskIds = () => page.evaluate(async () => {
+        const db = await new Promise((res, rej) => { const r = indexedDB.open('pri-learning'); r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error); });
+        try { return await new Promise((res, rej) => { const r = db.transaction('tasks').objectStore('tasks').getAllKeys(); r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error); }); }
+        finally { db.close(); }
+      });
+      const before = await taskIds();
       await page.locator('#task-title').fill('Parity scope fixture');
       await inductionTask.click();
       await page.getByRole('button', { name: 'Create task', exact: true }).click();
       const taskRow = page.locator('.task-row', { hasText: 'Parity scope fixture' });
       await taskRow.waitFor({ timeout: 15000 });
-      const savedTasks = await page.evaluate(async () => {
-        const db = await new Promise((res, rej) => { const r = indexedDB.open('pri-learning'); r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error); });
-        try { return await new Promise((res, rej) => { const r = db.transaction('tasks').objectStore('tasks').getAll(); r.onsuccess = () => res(r.result.filter(t => t.title === 'Parity scope fixture').map(t => ({id:t.id, ownerPid:t.ownerPid,subtopics:t.subtopics,count:t.count}))); r.onerror = () => rej(r.error); }); }
-        finally { db.close(); }
-      });
-      check('desktop: task creation persists one original in-scope topic and count', savedTasks.length === 1 && savedTasks[0].ownerPid === seeded && JSON.stringify(savedTasks[0].subtopics) === JSON.stringify(['me12-induction']) && savedTasks[0].count === 10, JSON.stringify(savedTasks));
+      const newIds = (await taskIds()).filter(id => !before.includes(id));
+      await page.reload({ waitUntil: 'domcontentloaded' });
+      await taskRow.waitFor({ timeout: 15000 });
+      check('desktop: one personal task and its original ten-question count persist across reload', newIds.length === 1 && await taskRow.count() === 1 && /Personal.*0\/10 answered/.test((await taskRow.innerText()).replace(/\s+/g,' ')), JSON.stringify({newIds,text:await taskRow.innerText()}));
       await taskRow.getByRole('button', { name: 'Continue', exact: true }).click();
       await page.waitForSelector('.qpage[data-question-id] .q-prompt', { timeout: 30000 });
       await online.settled();
-      check('desktop: continuing the new task preserves its ID and actual induction topic', new URL(page.url()).searchParams.get('task') === savedTasks[0]?.id && (await page.locator('.qpage').innerText()).includes('Induction'), page.url());
+      const issuedTask = await online.issuedShown();
+      check('desktop: continuing the task preserves its ID and issues from the chosen induction topic', new URL(page.url()).searchParams.get('task') === newIds[0] && ['me12-induction','me12-induction-forms'].includes(issuedTask?.generator), JSON.stringify({url:page.url(),issued:issuedTask}));
     }
 
 
