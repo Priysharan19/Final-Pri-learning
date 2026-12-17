@@ -229,6 +229,37 @@ try {
       check(`${label} /review: ${name} has no duplicate notebook topic`, notebook.length <= 1 && notebook.every(id => id === base), JSON.stringify(notebook));
     }
   }
+  // Recreate the populated Home shown in the reported desktop screenshot.
+  // Only the review endpoint is a fixture; the rest is the real local platform.
+  stage = 'populated Home at split-window and phone widths';
+  const now = Date.now();
+  const fixtureRows = T.entryPairs().map(({base},i) => {
+    const dp = T.entryDotpoints(base).find(offered);
+    return {subtopic: dp.subtopic, dotpoint: dp.id, attempts: 3, correct: 2, lastAt: now - 28*86400000, recall: .4+i*.1, target: .9, dueAt: now-86400000, overdueDays: 1};
+  });
+  const reviewRoute = `${platform.origin}/v1/practice/review-queue`;
+  await page.route(reviewRoute, route => route.fulfill({json:{due:fixtureRows,upcoming:[],dueCount:fixtureRows.length,counted:fixtureRows.length,at:now,spaced:{today:[],todayCount:0}}}));
+  for (const width of [940, 375]) {
+    await page.setViewportSize({width,height:820});
+    await page.goto(platform.origin,{waitUntil:'domcontentloaded'});
+    await page.locator('[data-review-queue-card]').waitFor({timeout:30000});
+    await page.locator('[data-plan-card]').waitFor({timeout:30000});
+    await skipTour();
+    const queue = page.locator('[data-review-queue-card]');
+    const toggle = queue.locator('[data-review-expand]');
+    check(`${width}px: daily goal appears once near the main action`, await page.locator('[data-instrument-week]').count()===1 && await page.locator('.vp-home [data-instrument-week]').count()===1);
+    check(`${width}px: the compact review starts with two items and preserves the full due count`, await queue.locator('[data-review-dotpoint]').count()===2 && await toggle.getAttribute('aria-expanded')==='false' && (await queue.locator('h3').innerText()).includes(String(fixtureRows.length)));
+    check(`${width}px: plan and review fill the study workspace without sideways scrolling`, await page.evaluate(w=>{const box=document.querySelector('[data-home-study-details]').getBoundingClientRect();const p=document.querySelector('[data-plan-card]').getBoundingClientRect();const r=document.querySelector('[data-review-queue-card]').getBoundingClientRect();return document.documentElement.scrollWidth<=innerWidth && (w>680? Math.abs(p.top-r.top)<2 && p.left<r.left && Math.abs(p.width+r.width+16-box.width)<3 : Math.abs(p.width-box.width)<3 && Math.abs(r.width-box.width)<3 && p.bottom<=r.top);},width));
+    await queue.scrollIntoViewIfNeeded();
+    await shot(`entries-${width}-study-workspace.png`);
+    await toggle.focus(); await page.keyboard.press('Enter');
+    check(`${width}px: keyboard expansion preserves every review and its recorded history`, await queue.locator('[data-review-dotpoint]').count()===fixtureRows.length && await toggle.getAttribute('aria-expanded')==='true' && (await queue.innerText()).includes('2 of 3 right so far'));
+    await page.keyboard.press('Enter');
+    check(`${width}px: collapse returns to two items without losing keyboard focus`, await queue.locator('[data-review-dotpoint]').count()===2 && await toggle.evaluate(e=>e===document.activeElement));
+    check(`${width}px: detailed plan remains one click away`, await page.locator('[data-plan-open]').isVisible());
+    check(`${width}px: exact-topic generator uses the available workspace width`, await page.locator('[data-instrument-generator]').evaluate(el=>{const a=el.getBoundingClientRect();const b=el.querySelector('.genbar').getBoundingClientRect();return Math.abs(a.width-b.width)<3;}));
+  }
+  await page.unroute(reviewRoute);
 } catch (err) {
   failures.push(`the tour stopped at "${stage}": ${err.stack || err.message}`);
 } finally {
