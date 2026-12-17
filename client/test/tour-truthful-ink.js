@@ -213,8 +213,11 @@ export const flow = {
           await page.goto(`${base}/history`, { waitUntil: 'domcontentloaded' });
           await page.waitForSelector('.hist-row', { timeout: 30000 });
           await page.locator('.hist-row .hist-main').first().click();
-          await page.waitForSelector('.hist-detail', { timeout: 20000 }).catch(() => {});
-          return flat(await page.locator('.hist-detail').first().textContent().catch(() => ''));
+          // A loading or error panel is not a restored marked attempt.
+          // Wait for the settled detail and keep the original answer/evidence assertions.
+          const detail = page.locator('.hist-detail[data-history-detail-state="ready"]').first();
+          await detail.waitFor({ timeout: 20000 });
+          return flat(await detail.textContent());
         };
         const once = await historyShows();
         await check(`staging case, History: the attempt is kept with "Your answer: ${right.text}", never "+", and nothing is claimed as verified`,
