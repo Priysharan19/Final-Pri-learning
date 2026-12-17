@@ -139,6 +139,8 @@ try {
     // sending a student to an unavailable practice target. Use the real
     // merged registry and the issued forms, not the component's own logic.
     stage = `${label}: chapter topics disclosure`;
+    check(`${label}: Home identifies the active NSW year and Extension 1 course`, /Year 12.*Mathematics Extension 1/i.test(await page.locator('[data-home-syllabus]').innerText()));
+    check(`${label}: the chapter section has a visible heading and accurate chapter count`, await page.locator('#in-chapters-title').isVisible() && Number(await page.locator('[data-home-chapter-count]').innerText()) === await page.locator('[data-chapter]').count());
     await page.locator(`[data-chapter="${PAIR.base}"]`).click();
     const topicSection = page.locator('[data-home-chapter-topics]');
     const toggle = topicSection.locator('[data-topic-toggle]');

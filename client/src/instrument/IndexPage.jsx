@@ -247,7 +247,10 @@ export default function IndexPage() {
       <div className="vp-home" data-verified-home>
         <div className="vp-next">
           <div className="in-greet">
-            <small>{user.year ? t('common.classNumber', { n: user.year }) : ''}</small>
+            <small className="in-greet-scope" data-home-syllabus>
+              {user.year ? t(user.course === 'nsw' ? 'common.yearNumber' : 'common.classNumber', { n: user.year }) : ''}
+              {user.course === 'nsw' && user.pathwayName && <span lang="en">{user.year ? ' · ' : ''}{user.pathwayName}</span>}
+            </small>
             <h1 className="home-greet">{t(greetingKey(hour), { name })}</h1>
           </div>
 
@@ -330,7 +333,8 @@ export default function IndexPage() {
         {!curriculum && <div className="skeleton" style={{ height: 380, marginTop: 18 }} aria-hidden="true"><Working pending={!curriculum} size={24} /></div>}
 
         {curriculum && (
-          <nav aria-label={t('inst.chapters')}>
+          <nav aria-labelledby="in-chapters-title">
+            <h2 className="in-chapters-heading" id="in-chapters-title">{t('inst.chapters')} <small data-home-chapter-count>{chapters.length}</small></h2>
             <ul className="in-chs">
               {chapters.map(c => {
                 const on = current?.row.id === c.row.id;

@@ -1634,3 +1634,8 @@ html.ui-instrument .in-index .in-plate {
 .in-topic-section .in-ex-h { flex-wrap: wrap; gap: 4px 10px; }
 .in-topic-section .in-ex-unavailable { box-shadow: inset 0 0 0 1px var(--in-edge); cursor: default; }
 .in-ex-unavailable > small { color: var(--in-tx-3); font-size: 12px; line-height: 1.4; }
+
+/* Make the active course visible without another card or selector. */
+.in-index .in-greet .in-greet-scope { line-height: 1.55; overflow-wrap: anywhere; letter-spacing: 0.045em; }
+.in-chapters-heading { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; margin: 0 0 10px; padding-inline: 10px; font: 600 16px/1.35 var(--in-ui); }
+.in-chapters-heading small { font: 500 12px var(--in-mono); color: var(--in-tx-3); }
