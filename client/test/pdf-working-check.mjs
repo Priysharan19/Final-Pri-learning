@@ -12,7 +12,7 @@
 //
 // pdf.js itself is stubbed. This runs in bare Node with no renderer.
 // ─────────────────────────────────────────────────────────────────────────────
-import { MAX_PDF_PAGES, dataUrlToBytes, isPdf, renderPdfPages } from '../src/ink/pdfPage.js';
+import { MAX_PDF_PAGES, dataUrlToBytes, isPdf, pdfPageCoverage, renderPdfPages } from '../src/ink/pdfPage.js';
 import { MAX_PHOTO_BYTES } from '../src/ink/photoRaster.js';
 
 let pass = 0;
@@ -114,4 +114,21 @@ eq(halfway.reason, null, 'and is not reported as a total failure');
 console.log(failures.length
   ? `PDF WORKING: FAIL — ${failures.length} of ${pass + failures.length} checks failed\n  · ${failures.join('\n  · ')}`
   : `PDF WORKING: PASS — ${pass}/${pass} checks — loaded only when needed, bounded pages, untrusted document, and failures that name themselves.`);
-process.exit(failures.length ? 1 : 0);
+if (failures.length) process.exit(1);
+// Independent coverage cases: retain the historic 25 renderer checks and add
+// a separate fail-closed gate for incomplete, missing and duplicate pages.
+const coverageCases = [
+  [one, { total: 1, rendered: 1, complete: true, singlePage: true }],
+  [halfway, { total: 3, rendered: 1, complete: false, singlePage: false }],
+  [long, { total: 50, rendered: MAX_PDF_PAGES, complete: false, singlePage: false }],
+  [{pages: one.pages}, { total: 0, rendered: 0, complete: false, singlePage: false }],
+  [{totalPages: 2, pages: [...one.pages, ...one.pages]}, { total: 2, rendered: 1, complete: false, singlePage: false }],
+  [{totalPages: 1, pages: [{page: 1, dataUrl: ''}]}, { total: 1, rendered: 0, complete: false, singlePage: false }],
+  [{totalPages: 2, pages: [{...one.pages[0],page:2},one.pages[0]]}, { total: 2, rendered: 2, complete: false, singlePage: false }],
+  [{totalPages: 2, pages: [one.pages[0],{...one.pages[0],page:2}]}, { total: 2, rendered: 2, complete: true, singlePage: false }],
+  [{totalPages: 1, pages: one.pages, reason:'timeout'}, { total: 1, rendered: 1, complete: false, singlePage: false }]
+];
+for (const [input, expected] of coverageCases) {
+  if (JSON.stringify(pdfPageCoverage(input)) !== JSON.stringify(expected)) throw new Error('PDF page coverage mismatch: '+JSON.stringify(expected));
+}
+console.log(`PDF DOCUMENT COVERAGE: PASS ${coverageCases.length}/${coverageCases.length}`);

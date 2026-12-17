@@ -38,12 +38,12 @@ import { clearPhotoDraft, confirmPhotoDraftSaved, readPhotoDraft, savePhotoDraft
 import { onCloudSessionChange } from '../platform/cloudSession.js';
 import QuestionReport from './QuestionReport.jsx';
 import BankFigure from './BankFigure.jsx';
-import { renderPdfPages, MAX_PDF_INPUT_BYTES } from '../ink/pdfPage.js';
+import { renderPdfPages, pdfPageCoverage, MAX_PDF_INPUT_BYTES } from '../ink/pdfPage.js';
 import { intakeImageFile, intakeMessageKey, isPdfFile, claimsHeic, PHOTO_OR_PDF_ACCEPT } from '../ink/photoIntake.js';
 import useFileDrop from '../lib/useFileDrop.js';
 import { PhotoEmpty, PhotoBusy, PhotoPreview, PhotoFailure, rotateDataUrl } from './PhotoFrame.jsx';
 import PriPlot from './PriPlot.jsx';
-import { canRetryPhotoReading, readerRefusalAtSubmit, definitiveSubmissionRefusal, draftPersistenceWarning, earlierSubmissionNotice, pdfReceiptWarning, photoEligibleForGrading, photoReadFailure, photoAwaitingOnlineReader, pdfReaderNeedsOnlineDownload } from './photoSubmissionGuard.js';
+import { canRetryPhotoReading, readerRefusalAtSubmit, definitiveSubmissionRefusal, draftPersistenceWarning, earlierSubmissionNotice, pdfReceiptWarning, pdfIncompleteWarning, photoEligibleForGrading, photoReadFailure, photoAwaitingOnlineReader, pdfReaderNeedsOnlineDownload } from './photoSubmissionGuard.js';
 import { plotSpecFor } from '../engine/plotSpec.js';
 import { buildInkOriginal } from '../ink/originalWork.js';
 import { attestedGrade, gradingReceiptMismatch, matchingGradeResponse, numericalGradeUnavailable, showCommittedMethodAwardNote } from './authoritativeGrade.js';
@@ -827,7 +827,8 @@ export default function QuestionCard({ question, why, reason, reasonTag = null, 
     try { result = await renderPdfPages(dataURL); } catch { /* reported below */ }
     if (stale()) return;
     const pages = result.pages || [];
-    setPdfPageCount(pages.length);
+    const coverage = pdfPageCoverage(result);
+    setPdfPageCount(coverage.total);
     if (!pages.length) {
       pendingPdf.current = null;
       setPhotoOCR({
@@ -841,10 +842,18 @@ export default function QuestionCard({ question, why, reason, reasonTag = null, 
       return;
     }
     setPhoto(pages[0].dataUrl);
-    // Pages beyond the ones read are never quietly dropped: say so, and the
-    // grading guard (photoEligibleForGrading) holds the receipt back.
-    if ((result.totalPages || 0) > pages.length) setPdfUnread({ unread: result.totalPages - pages.length, total: result.totalPages });
-    if (pages.length === 1) { decodePhoto(pages[0].dataUrl); return; }
+    // Do not downgrade a partially rendered multi-page PDF to a single photo.
+    // decodePhoto clears the PDF guard. It is legal only for a complete one-page
+    // source document, not a first-page preview of an incomplete document.
+    if (!coverage.complete) {
+      setPdfUnread({ unread: Math.max(0, coverage.total - coverage.rendered), total: coverage.total });
+      setPhotoLines(null); setPhotoNote(null); setPhotoAttested(null);
+      setPhotoOCR({ phase: 'failed', text: '', confidence: 0, engine: null,
+        error: pdfIncompleteWarning(language, coverage.rendered, coverage.total) });
+      setMarkWanted(false);
+      return;
+    }
+    if (coverage.singlePage) { decodePhoto(pages[0].dataUrl); return; }
     if (!cloudReadingEnabled(user)) {
       const block = readerBlock(user);
       setPhotoOCR({ phase: 'unavailable', text: '', confidence: 0, engine: null,
@@ -875,7 +884,8 @@ export default function QuestionCard({ question, why, reason, reasonTag = null, 
       engine = page1.engine || engine;
     }
     if (!texts.length) {
-      pendingPdf.current = null;
+      // Preserve the source, not just the first rendered page.
+      pendingPdf.current = dataURL;
       setPhotoOCR({
         phase: 'failed', text: '', confidence: 0, engine: null,
         error: tLater('verdict.pdfNothingRead')
@@ -889,7 +899,9 @@ export default function QuestionCard({ question, why, reason, reasonTag = null, 
       setPdfUnread({ unread, total: pages.length });
     }
     const joined = texts.join('\n');
-    pendingPdf.current = null;
+    // Keep the original multi-page document for retries. Re-reading its first
+    // preview as a photo would erase the receipt boundary.
+    pendingPdf.current = dataURL;
     showReading({ lines: readLines.length ? readLines : joined.split('\n').map(text => ({ text })) });
     setPhotoOCR({ phase: 'done', text: joined, confidence: worst, error: '', engine: engine || 'cloud-pdf' });
   }, [decodePhoto, readOnePage, showReading, t]);
@@ -2277,7 +2289,8 @@ export default function QuestionCard({ question, why, reason, reasonTag = null, 
   }, [writeMode, lineVerdicts, inkResult, t]);
   // Handwriting or a photo is marked on one press, as soon as there is ink or a photo (owner decision, 19 Nov 2026): the
   // reading happens silently, and a press made before it has finished waits for it under "Marking...".
-  const hasPageToMark = writeMode ? inkHasStrokes : mode === 'photo' ? (!!photo || heldPdf) : false;
+  const pdfGradeBlocked = mode === 'photo' && (pdfPageCount > 1 || !!pdfUnread);
+  const hasPageToMark = writeMode ? inkHasStrokes : mode === 'photo' ? ((!!photo || heldPdf) && !pdfGradeBlocked) : false;
   const canSubmit = isMcq ? mcqSel !== null
     : isWorking ? (writeMode ? inkHasStrokes : mode === 'photo' ? hasPageToMark : !!working.trim())
       : (writeMode || mode === 'photo') ? hasPageToMark : !!answer.trim();
@@ -2495,7 +2508,7 @@ export default function QuestionCard({ question, why, reason, reasonTag = null, 
   // until they have seen the reading.
   const awaitingReading = !resolved && !isMcq && (
     (writeMode && inkHasStrokes && !inkReadable && inkReaderState?.kind !== INK_READER_STATE.READING && !inkAccountBlocked && !inkBlockKey && inkReaderState?.kind !== INK_READER_STATE.READ_FAILED)
-    || (mode === 'photo' && !!photo && photoOCR.phase === 'idle'));
+    || (mode === 'photo' && (!!photo || heldPdf) && photoOCR.phase === 'idle'));
   // Why Submit is not available, said beside it — never a dead button.
   const autoReadOn = !resolved && autoReadEnabled();
   const touchDevice = (() => { try { return !!globalThis.matchMedia?.('(pointer: coarse)')?.matches; } catch { return false; } })();
@@ -2554,7 +2567,7 @@ export default function QuestionCard({ question, why, reason, reasonTag = null, 
       return;
     }
     if (photoInUse) { void submit(); return; }
-    if (photoOCR.phase === 'idle' && photo) {
+    if (photoOCR.phase === 'idle' && (photo || (heldPdf && pendingPdf.current))) {
       markFiredRef.current = false;
       setMarkWanted(true);
       if (pendingPdf.current) void decodePdf(pendingPdf.current); else void decodePhoto(photo);
@@ -2574,7 +2587,7 @@ export default function QuestionCard({ question, why, reason, reasonTag = null, 
       // A read that cannot happen (refused, failed, blocked) ends the wait: its own reason is on the page.
       if (inkAccountBlocked || inkBlockKey || [INK_READER_STATE.READ_FAILED, INK_READER_STATE.READER_UNAVAILABLE, INK_READER_STATE.NETWORK_ERROR, INK_READER_STATE.ACCOUNT_ACTION_REQUIRED].includes(inkReaderState?.kind)) setMarkWanted(false);
     } else if (mode === 'photo') {
-      if (photoInUse) { markFiredRef.current = true; setMarkWanted(false); void submit(); return; }
+      if (photoInUse) { markFiredRef.current = true; setMarkWanted(false); if (!pdfGradeBlocked) void submit(); return; }
       if (['failed', 'unavailable'].includes(photoOCR.phase)) setMarkWanted(false);
     } else setMarkWanted(false);
   });

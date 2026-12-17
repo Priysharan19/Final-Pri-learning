@@ -104,6 +104,16 @@ export function classifyPdfFailure(error) {
   return 'unreadable';
 }
 
+// A successful raster of page one does not establish that a document has
+// one page. Keep the document identity separate from the number of renders.
+export function pdfPageCoverage(result) {
+  const total = Number.isSafeInteger(result?.totalPages) && result.totalPages > 0 ? result.totalPages : 0;
+  const pages = Array.isArray(result?.pages) ? result.pages : [];
+  const seen = new Set(pages.filter(p => Number.isSafeInteger(p?.page) && p.page >= 1 && p.page <= total && /^data:image\/(jpeg|png);base64,.+/i.test(p.dataUrl || '')).map(p => p.page));
+  const complete = total > 0 && pages.length === total && seen.size === total && pages.every((page, i) => page.page === i + 1) && !result.reason;
+  return { total, rendered: seen.size, complete, singlePage: complete && total === 1 };
+}
+
 export async function renderPdfPages(dataUrl, {
   maxPages = MAX_PDF_PAGES,
   maxBytes = MAX_PHOTO_BYTES,

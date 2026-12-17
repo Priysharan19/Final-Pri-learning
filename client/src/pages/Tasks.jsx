@@ -11,7 +11,7 @@ import { readJSONFile } from '../lib/files.js';
 import { assignmentSections, defaultSectionKey, describeTaskTargets } from '../platform/assignmentTarget.js';
 import { useT } from '../i18n/index.js';
 import Working from '../instrument/Working.jsx';
-import { offeredChapters } from '../engine/curriculumAvailability.js';
+import { scopeFor } from '../instrument/chapters.js';
 import { difficultyLabel } from '../lib/difficultyText.js';
 
 export default function Tasks() {
@@ -32,15 +32,18 @@ export default function Tasks() {
   const section = sections.find(s => s.key === form.sectionKey) || sections[0];
   const soleChapter = form.chapters.length === 1 ? section?.chapters.find(ch => ch.id === form.chapters[0]) || sections.flatMap(s => s.chapters).find(ch => ch.id === form.chapters[0]) : null;
 
-  const mySubtopics = (() => {
-    if (!curriculum) return [];
-    if (user.year >= 11 && user.pathway === 'standard') {
-      return offeredChapters(curriculum.streams?.find(g => g.key === `standard-${user.year}`)?.subtopics);
-    }
-    const core = curriculum.years.find(y => y.year === user.year)?.subtopics || [];
-    const extra = (curriculum.streams || []).filter(g => g.year === user.year).flatMap(g => g.subtopics);
-    return offeredChapters([...core, ...extra]);
-  })();
+  // Same decorated, pathway-specific curriculum as Home and Map. Never offer
+  // another stream simply because it shares the current year.
+  const mySubtopics = india ? [] : (scopeFor(curriculum, user)?.subtopics || []);
+  const scopedIds = new Set(mySubtopics.map(s => s.id));
+  const selectionInScope = form.subtopics.length > 0 && form.subtopics.every(id => scopedIds.has(id));
+  const [submitting, setSubmitting] = useState(false);
+  const submitLock = useRef(false);
+  const [createError, setCreateError] = useState(false);
+  useEffect(() => {
+    setForm(f => ({ ...f, subtopics: [] }));
+    setCreateError(false);
+  }, [user?.id, user?.year, user?.pathway]);
 
   async function importPack(e) {
     const f = e.target.files?.[0];
@@ -57,19 +60,30 @@ export default function Tasks() {
   }
 
   async function create() {
+    if (submitLock.current || (!india && !selectionInScope) || (india && !form.chapters.length)) return;
+    submitLock.current = true;
+    setSubmitting(true);
+    setCreateError(false);
     const body = india
       ? {
           title: form.title || t('tasks.defaultName'), count: form.count,
           targets: form.chapters.map(id => ({ chapterId: id, dotpoint: soleChapter ? form.dotpoint : null, track: section?.track || user.indiaTrack || 'cbse', difficulty: form.difficulty }))
         }
       : { title: form.title || t('tasks.defaultName'), subtopics: form.subtopics, count: form.count };
-    await api.post('/tasks', body);
-    setCreating(false);
-    setForm(f => ({ ...f, title: '', subtopics: [], chapters: [], dotpoint: null, difficulty: null, count: 10 }));
-    load();
+    try {
+      await api.post('/tasks', body);
+      setCreating(false);
+      setForm(f => ({ ...f, title: '', subtopics: [], chapters: [], dotpoint: null, difficulty: null, count: 10 }));
+      load();
+    } catch {
+      setCreateError(true);
+    } finally {
+      submitLock.current = false;
+      setSubmitting(false);
+    }
   }
 
-  const canCreate = india ? form.chapters.length > 0 : form.subtopics.length > 0;
+  const canCreate = !submitting && (india ? form.chapters.length > 0 : selectionInScope);
   const dueText = ms => new Date(ms).toLocaleDateString(india ? 'en-IN' : 'en-AU', { day: 'numeric', month: 'short' });
 
   return (
@@ -143,7 +157,7 @@ export default function Tasks() {
               <div className="label" id="task-topics">{t('tasks.topicsSelected', { n: form.subtopics.length })}</div>
               <div className="pill-select" role="group" aria-labelledby="task-topics">
                 {mySubtopics.map(s => (
-                  <button key={s.id} className={`pill-opt ${form.subtopics.includes(s.id) ? 'on' : ''}`}
+                  <button key={s.id} data-task-topic={s.id} aria-pressed={form.subtopics.includes(s.id)} className={`pill-opt ${form.subtopics.includes(s.id) ? 'on' : ''}`}
                     onClick={() => setForm(f => ({ ...f, subtopics: f.subtopics.includes(s.id) ? f.subtopics.filter(x => x !== s.id) : [...f.subtopics, s.id] }))}>
                     {s.name}
                   </button>
@@ -156,7 +170,8 @@ export default function Tasks() {
             <input type="range" id="task-count" min="5" max="30" step="5" value={form.count} style={{ width: '100%', accentColor: 'var(--brand-1)' }}
               onChange={e => setForm(f => ({ ...f, count: Number(e.target.value) }))} />
           </div>
-          <button className="btn btn-primary" disabled={!canCreate} onClick={create}>{t('tasks.create')}</button>
+          {createError && <p role="alert" className="muted">{t('common.tryAgain')}</p>}
+          <button className="btn btn-primary" disabled={!canCreate} aria-busy={submitting} onClick={create}>{t('tasks.create')}</button>
         </div>
       )}
 

@@ -128,3 +128,13 @@ for (const key of Object.keys(CHAPTER_TEXT.en)) {
   assert.ok(CHAPTER_TEXT.en[key].trim() && CHAPTER_TEXT.hi[key].trim(), key);
   assert.deepEqual(CHAPTER_TEXT.en[key].match(/\{\w+\}/g), CHAPTER_TEXT.hi[key].match(/\{\w+\}/g), key);
 }
+
+// Every personal task selector consumes the already validated current-course
+// scope, and creation fails shut if a previously selected topic left it.
+assert.match(source('pages/Tasks.jsx'), /scopeFor\(curriculum, user\)\?\.subtopics/);
+assert.match(source('pages/Tasks.jsx'), /form\.subtopics\.every\(id => scopedIds\.has\(id\)\)/);
+assert.match(source('pages/Tasks.jsx'), /!india && !selectionInScope/);
+assert.match(source('pages/Tasks.jsx'), /aria-pressed=\{form\.subtopics\.includes\(s\.id\)\}/);
+assert.match(source('components/QuestionCard.jsx'), /if \(!coverage\.complete\) \{[\s\S]*?return;[\s\S]*?if \(coverage\.singlePage\) \{ decodePhoto/);
+assert.match(source('components/QuestionCard.jsx'), /const joined = texts\.join[^;]*;[\s\S]*?pendingPdf\.current = dataURL;/);
+console.log('COMPETITIVE PARITY FOUNDATION: PASS — task scope and complete-document grading wiring');

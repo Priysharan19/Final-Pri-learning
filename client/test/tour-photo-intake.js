@@ -25,6 +25,25 @@ const EVIDENCE = 'SYNTHETIC-READER EVIDENCE';
 const fixture = name => readFileSync(new URL(`./fixtures/heic/${name}`, import.meta.url));
 const b64 = buf => Buffer.from(buf).toString('base64');
 const PDF = Buffer.from('%PDF-1.4\n1 0 obj<</Type/Catalog/Pages 2 0 R>>endobj\n2 0 obj<</Type/Pages/Kids[3 0 R]/Count 1>>endobj\n3 0 obj<</Type/Page/Parent 2 0 R/MediaBox[0 0 595 842]>>endobj\ntrailer<</Root 1 0 R/Size 4>>\n%%EOF');
+// A valid PDF with one ordinary page and a second page too tall for the
+// bounded raster allocator. The first page contains visible text. No paid
+// service should be contacted merely because one raster succeeded.
+function incompletePdfFixture() {
+  const stream = 'BT /F1 24 Tf 60 700 Td (2 + 3 = 5) Tj ET';
+  const objects = [
+    '<< /Type /Catalog /Pages 2 0 R >>',
+    '<< /Type /Pages /Kids [3 0 R 4 0 R] /Count 2 >>',
+    '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Resources << /Font << /F1 5 0 R >> >> /Contents 6 0 R >>',
+    '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 100000] /Resources << /Font << /F1 5 0 R >> >> /Contents 6 0 R >>',
+    '<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>',
+    `<< /Length ${stream.length} >>\nstream\n${stream}\nendstream`
+  ];
+  let pdf = '%PDF-1.4\n'; const offsets = [0];
+  objects.forEach((obj, i) => { offsets.push(pdf.length); pdf += `${i + 1} 0 obj\n${obj}\nendobj\n`; });
+  const xref = pdf.length;
+  pdf += `xref\n0 ${offsets.length}\n0000000000 65535 f \n` + offsets.slice(1).map(n => `${String(n).padStart(10, '0')} 00000 n \n`).join('') + `trailer\n<< /Root 1 0 R /Size ${offsets.length} >>\nstartxref\n${xref}\n%%EOF\n`;
+  return Buffer.from(pdf, 'ascii');
+}
 const shownId = page => page.locator('.qpage[data-question-id]').first().getAttribute('data-question-id');
 
 /** Fire the drag events a browser fires for files dropped on `selector`; reports whether each was claimed. */
@@ -116,6 +135,17 @@ export const photoIntakeFlow = {
     const pdfState = await page.locator('[data-photo-answer]').getAttribute('data-photo-state');
     await check('a PDF dropped on the card is taken through the PDF door (held, rendered, or named — never silently ignored)',
       r.drop === true && ['attached', 'failed', 'reading', 'read'].includes(pdfState), pdfState);
+    // A partial PDF is not a valid single-page photo. Exercise actual PDF.js,
+    // the normal attach/Mark control, and the real practice request boundary.
+    const beforePartialReads = reader.requests.length;
+    const beforePartialMarks = (await online.practiceCalls(/\/v1\/practice\/[^/]+\/(recognize|submit)$/)).length;
+    await input.setInputFiles({ name: 'partial-scan.pdf', mimeType: 'application/pdf', buffer: incompletePdfFixture() });
+    await page.locator('[data-photo-pdf-cost]').waitFor({ state: 'visible', timeout: 15000 });
+    const partialPressed = await markWorking(page);
+    await page.locator('[data-photo-reading-problem]').waitFor({ state: 'visible', timeout: 30000 });
+    const partialMessage = await page.locator('[data-photo-reading-problem]').innerText();
+    await check('a partially rendered two-page PDF is explicitly refused, not silently marked from page one', partialPressed && /Only 1 of 2 PDF pages/.test(partialMessage) && /no grade has been recorded/.test(partialMessage) && await page.locator('.photo-thumb img').isVisible(), partialMessage);
+    await check('an incomplete PDF makes no provider, recognition or submission request and cannot be marked', reader.requests.length === beforePartialReads && (await online.practiceCalls(/\/v1\/practice\/[^/]+\/(recognize|submit)$/)).length === beforePartialMarks && await page.getByRole('button', { name: /^Mark my working/ }).first().isDisabled());
     await dropOn(page, '.editor-shell', [{ name: 'notes.zip', type: 'application/zip', b64: b64(Buffer.from('PK')) }]);
     await page.locator('[data-photo-failed]').waitFor({ state: 'visible', timeout: 15000 }).catch(() => {});
     const failed = (await page.locator('[data-photo-failed]').innerText().catch(() => '')).replace(/\s+/g, ' ');

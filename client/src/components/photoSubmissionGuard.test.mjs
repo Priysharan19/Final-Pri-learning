@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { canRetryPhotoReading, definitiveSubmissionRefusal, draftPersistenceWarning, photoSupportedFormats, photoAwaitingOnlineReader, pdfReaderNeedsOnlineDownload, pdfReceiptWarning, photoEligibleForGrading, photoReadFailure } from './photoSubmissionGuard.js';
+import { canRetryPhotoReading, definitiveSubmissionRefusal, draftPersistenceWarning, photoSupportedFormats, photoAwaitingOnlineReader, pdfReaderNeedsOnlineDownload, pdfReceiptWarning, pdfIncompleteWarning, photoEligibleForGrading, photoReadFailure } from './photoSubmissionGuard.js';
 
 const base = { mode: 'photo', photo: 'data:image/png;base64,AA==', ocrPhase: 'done', pdfPageCount: 0 };
 const cases = [
@@ -44,7 +44,7 @@ console.log('BILINGUAL PHOTO/RECOVERY DIAGNOSTICS: PASS 4/4');
 
 const privateFailure = await Promise.reject(new Error('private file bytes must not leak'))
   .catch(photoReadFailure);
-assert.deepEqual(privateFailure, { blocked: 'verdict.photoReadingServiceDown' });
+assert.deepEqual(privateFailure, { blocked: 'verdict.photoReadingServiceDown', block: { kind: 'unreachable', action: 'try-again', key: 'verdict.photoReadingServiceDown', inkKey: 'ink.waitingServiceDown', autoRetry: false, manualRetry: true, retryAt: null } });
 assert.ok(!JSON.stringify(privateFailure).includes('private file bytes'));
 assert.deepEqual(await Promise.resolve({ text: 'x + 1' }).catch(photoReadFailure), { text: 'x + 1' });
 assert.equal((await Promise.resolve({ allowance: true }).catch(photoReadFailure)).allowance, true);
@@ -64,3 +64,8 @@ assert.match(photoAwaitingOnlineReader('hi-IN'), /अभिभावक अन�
 assert.match(pdfReaderNeedsOnlineDownload('en-IN'), /online server/);
 assert.match(pdfReaderNeedsOnlineDownload('hi-IN'), /ऑनलाइन ही होती है/);
 console.log('ONLINE-ONLY PHOTO COPY: PASS 6/6');
+
+assert.match(pdfIncompleteWarning('en-AU', 1, 3), /Only 1 of 3 PDF pages/);
+assert.match(pdfIncompleteWarning('en-AU', 1, 3), /no grade has been recorded/);
+assert.match(pdfIncompleteWarning('hi-IN', 1, 3), /कोई अंक नहीं दिए गए/);
+console.log('INCOMPLETE PDF NOT A GRADE: PASS 3/3');

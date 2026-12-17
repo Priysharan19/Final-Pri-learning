@@ -213,6 +213,21 @@ try {
     check(`${label}: the old link lands on the entry's dot point list at the same dot point`, await select.count() === 1 && await select.inputValue() === String(lastOrdinal), await select.count() ? await select.inputValue() : 'no picker');
     check(`${label}: the practice page does not scroll sideways`, await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth) <= 0);
 
+    stage = `${label}: personal task course scope`;
+    await page.goto(`${platform.origin}/tasks`, { waitUntil: 'domcontentloaded' });
+    await page.getByRole('button', { name: /Set myself a task/i }).click();
+    const topics = page.locator('[data-task-topic]');
+    await topics.first().waitFor({ timeout: 30000 });
+    const ids = await topics.evaluateAll(els => els.map(el => el.dataset.taskTopic));
+    const ownIds = new Set(T.collapseList(T.scopeForYear(12, 'ext1').own).map(r => r.id));
+    check(`${label}: personal tasks only offer unique topics within Extension 1 course scope`, ids.length > 0 && ids.includes('me12-induction') && ids.every(id => ownIds.has(id)) && ids.length === new Set(ids).size, JSON.stringify(ids));
+    const inductionTask = topics.filter({ hasText: /induction/i }).first();
+    await inductionTask.click();
+    check(`${label}: selected task topic is accessible and creation enabled`, await inductionTask.getAttribute('aria-pressed') === 'true' && await page.getByRole('button', { name: 'Create task', exact: true }).isEnabled());
+    await inductionTask.click();
+    check(`${label}: clearing the selection disables task creation`, await inductionTask.getAttribute('aria-pressed') === 'false' && await page.getByRole('button', { name: 'Create task', exact: true }).isDisabled());
+    await shot(`entries-${label}-task-scope.png`);
+
     stage = `${label}: pages with seeded companion rows`;
     await pageChecks(label, '/paper-generator', rowsNamed('.pg-topics li'));
     await pageChecks(label, '/progress', async name => (await page.locator('body').innerText()).split('\n').filter(l => l.trim() === name).length);
