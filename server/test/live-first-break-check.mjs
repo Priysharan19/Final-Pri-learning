@@ -19,7 +19,6 @@ const Ptrue=['0.7+k+0.2=1','k=1-0.7-0.2','k=0.1','E(X)=1(0.7)+2(0.1)+3(0.2)','=0
 const report=(rows,ticks=[])=>({lines:rows.map((text,i)=>({text,status:ticks.includes(i)?'ok':'note'}))});
 const run=(q,rows,answer,gaps)=>MARKER_OPS.practice({q,answer,working:rows.join('\n'),workingGaps:gaps,evidenceIfWrong:true,policy:{methodMarks:false},displayFinalOnly:true},()=>{});
 function shown(r){return r.evidence.shownReport?adoptProved(r.evidence.stepReport,r.evidence.shownReport):r.evidence.stepReport;}
-function receipt(q,r,total){return {correct:r.result.correct,marks:practiceMarksEarned(q,r.result,r.evidence,total),partial:r.evidence.partial,board:r.evidence.board,stepReport:r.evidence.stepReport};}
 for(const [q,rows,ans,total,index,corrected,follow] of [[log,L,'(e^(-2),-2e^(-2))',2,1,"y' = ln(x) + 1",[2,3,4,5,6]],[prob,P,'1.9',1,2,'k = 0.1',[3,4,5]]]){
   const r=run(q,rows,ans);
   const d=shown(r);
