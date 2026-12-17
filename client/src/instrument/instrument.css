@@ -1682,9 +1682,11 @@ html.ui-instrument .in-index .in-plate .in-scope-summary { height: auto; }
 .in-au-home .review-queue-name > span:first-child { font-weight: 600; line-height: 1.4; }
 .in-au-home .review-queue-text { margin-block: 4px; }
 .in-au-home .in-review-toggle { min-height: 44px; padding: 6px 0; color: var(--in-tx); background: none; border: none; text-decoration: underline; text-underline-offset: 3px; cursor: pointer; font: 500 13px var(--in-ui); }
-.in-au-home .in-also-gen { max-width: none; justify-items: stretch; }
+.in-au-home .in-also-gen { max-width: none; min-width: 0; grid-template-columns: minmax(0, 1fr); justify-items: stretch; }
 .in-au-home .in-also-gen > button { justify-self: start; min-height: 44px; }
-.in-au-home .in-also-gen .genbar { width: 100%; }
+.in-au-home .in-also-gen .genbar { width: 100%; min-width: 0; }
+.in-au-home .in-also-gen :is(.genbar-chips, .genbar-empty) { min-width: 0; }
+.in-au-home .in-also-gen .chip { max-width: 100%; overflow-wrap: anywhere; }
 @media (max-width: 680px) {
   .in-au-home .in-study-details { grid-template-columns: minmax(0, 1fr); gap: 12px; }
   .in-au-home .in-study-details > .home-card { padding: 14px 16px; }
