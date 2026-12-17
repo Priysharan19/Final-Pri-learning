@@ -130,6 +130,15 @@ try {
   check('duplicate assignment disabled and incomplete mapping cannot confirm',await m2.locator('option[value="q12b-iii"]').evaluate(o=>o.disabled)&&await confirm.isDisabled());
   await m2.selectOption('q14b-ii');
   check('complete distinct mapping may confirm without reading',await confirm.isEnabled()&&wire.length===0);
+  await page.locator('[data-batch-draft="saved"]').waitFor({timeout:15000});
+  const beforeReload=wire.length;
+  // The app warns on leaving unfinished work. Accept the browser's reload
+  // confirmation here, as an authorised synthetic user.
+  page.once('dialog',d=>d.accept());
+  await page.reload({waitUntil:'domcontentloaded'});
+  await page.locator('[data-paper-batch]').waitFor({timeout:30000});
+  check('sealed draft restores both exact preview bytes and destination choices without reading',await a.getAttribute('src')===images[0]&&await b.getAttribute('src')===images[1]&&await m1.inputValue()==='q12b-iii'&&await m2.inputValue()==='q14b-ii'&&wire.length===beforeReload);
+  check('restored mapping requires explicit confirmation and paper submit remains disabled',await confirm.isEnabled()&&await page.locator('[data-paper-submit]').isDisabled());
   await confirm.click();
   check('confirmed mapping locks destinations and shows explicit read actions',await page.locator('[data-batch-map]').count()===0&&await page.locator('[data-batch-read]').count()===2&&wire.length===0);
   check('at 390px the preview workflow does not overflow',await page.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth));

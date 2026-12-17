@@ -31,6 +31,7 @@ import PaperNext from './PaperNext.jsx';
 import { failureKey, loadSitting, loadSolution, saveAnswers, submitSitting } from './paperApi.js';
 import './paper.css';
 import BatchWorking from './BatchWorking.jsx';
+import { readBatchDraft } from './batchDrafts.js';
 import { useKitText } from '../diagrams/kitText.js';
 const BATCH_ACTION = { en:{open:'Upload PDF or multiple photos',waiting:'Finish or close the batch before submitting.'}, hi:{open:'PDF या कई फ़ोटो लगाएँ',waiting:'जमा करने से पहले बैच पूरा करें या बंद करें।'} };
 
@@ -144,9 +145,11 @@ export default function PaperSitting() {
   // load / resume
   useEffect(() => {
     let live = true;
-    loadSitting(attemptId).then(r => {
-      if (!live) return;
+    loadSitting(attemptId).then(async r => {
       const a = r.attempt;
+      const recovered = a.state !== 'submitted' ? await readBatchDraft(attemptId).catch(()=>null) : null;
+      if (!live) return;
+      if(recovered) setBatch({destinations:leavesOf(a.paper).filter(l=>l.part.answerType!=='mcq'&&!answered(a.answers?.[l.part.id])).map(l=>({id:l.part.id,label:String(l.question.number)+l.label,keyed:l.part.checks==='pri'})), initial:recovered});
       setAttempt(a);
       setAnswers(a.answers || {});
       answersRef.current = a.answers || {};
@@ -257,7 +260,7 @@ export default function PaperSitting() {
       if(!await flush()) { setSubmitError({key:'paper.err.generic'});return; }
       // Snapshot destinations at open. The paper is locked while mapping, and
       // already answered parts are excluded from replacement.
-      setBatch(batchDestinations);
+      setBatch({destinations:batchDestinations,initial:null});
     } finally { setBatchOpening(false); }
   }
   const recordKept = useCallback((id,value) => {
@@ -341,7 +344,7 @@ export default function PaperSitting() {
         </section>
       )}
 
-      {!submitted && batch && <BatchWorking key={attemptId} attemptId={attemptId} destinations={batch} onKept={recordKept} onClose={()=>setBatch(null)}/>}
+      {!submitted && batch && <BatchWorking key={attemptId} attemptId={attemptId} destinations={batch.destinations} initial={batch.initial} onKept={recordKept} onClose={()=>setBatch(null)}/>}
       {paper.sections.map(section => (
         <section key={section.id} className="pp-section" aria-labelledby={`pp-s-${section.id}`}>
           <h2 id={`pp-s-${section.id}`} className="pp-h2">{section.title}</h2>

@@ -12,28 +12,38 @@ import { MathText } from '../lib/latex.jsx';
 import { answerToTex } from '../engine/answerTex.js';
 import { keepPart } from './paperApi.js';
 import { prepareBatch, validBatchMapping, MAX_BATCH_PAGES } from './batchPages.js';
+import { writeBatchDraft, clearBatchDraft } from './batchDrafts.js';
+import { inkDraftProfileId } from '../local/inkDrafts.js';
 
 const COPY = {
   en: {
     title:'Upload working in batches', lead:'Choose one PDF or up to {n} photos. Assign one page to each unanswered written part. Nothing is sent until you ask to read a page.',
-    choose:'Choose PDF or photos', opening:'Opening pages on this device…', page:'Page {n}', part:'Question {n}', select:'Choose a part', mapping:'{n} of {total} pages assigned', begin:'Confirm page mapping', cancel:'Close batch', close:'Return to paper', local:'Unkept pages are only on this screen. Keep each page before leaving.',
+    choose:'Choose PDF or photos', opening:'Opening pages on this device…', page:'Page {n}', part:'Question {n}', select:'Choose a part', mapping:'{n} of {total} pages assigned', begin:'Confirm page mapping', cancel:'Close batch', close:'Return to paper', local:'Unkept pages remain on this device only. Keep each page to save it with the paper.',
     limit:'Choose a non-empty PDF or at most three photos, within 40 MB total.', mixed:'Choose one PDF or photos, not both.', incomplete:'The whole PDF could not be opened within the three-page limit. No pages were sent. Split or replace the file.', unreadable:'The file could not be opened. Choose a clearer file.',
-    privacy:'Crop out names, faces and other private information before reading.', read:'Read this page', reading:'Reading page…', failed:'This page could not be read. No mark was recorded. Retry or return to the paper.', final:'Confirm the final answer', all:'Confirm the written answer', working:'Check the working', keep:'Keep this page', keeping:'Keeping…', kept:'Kept with its question', keepFailed:'Keeping could not be confirmed. Retry the same page. It has not been graded.', done:'All mapped pages kept. Return to the paper to review and submit.', discard:'Discard unkept pages and close', locked:'Mapping confirmed. Read and check each page before keeping it.', review:'Check the reading against the preview. Edit it if needed.', unavailable:'No unanswered written parts are available.'
+    privacy:'Crop out names, faces and other private information before reading.', read:'Read this page', reading:'Reading page…', failed:'This page could not be read. No mark was recorded. Retry or return to the paper.', final:'Confirm the final answer', all:'Confirm the written answer', working:'Check the working', keep:'Keep this page', keeping:'Keeping…', kept:'Kept with its question', keepFailed:'Keeping could not be confirmed. Retry the same page. It has not been graded.', done:'All mapped pages kept. Return to the paper to review and submit.', discard:'Discard unkept pages and close', locked:'Mapping confirmed. Read and check each page before keeping it.', review:'Check the reading against the preview. Edit it if needed.', unavailable:'No unanswered written parts are available.', saving:'Saving batch on this device…', saved:'Batch saved on this device.', saveFailed:'Batch could not be saved on this device. Keep the original file.', restored:'Recovered the batch on this device. Check the page mapping before proceeding.', readAgain:'Read again', closeFailed:'Could not clear the saved batch. Try again before leaving.'
   },
   hi: {
     title:'हल के पेज एक साथ लगाएँ', lead:'एक PDF या {n} फ़ोटो चुनें। हर पेज को एक अनुत्तरित लिखित भाग से जोड़ें। पढ़ने का अनुरोध करने तक कुछ नहीं भेजा जाएगा।',
-    choose:'PDF या फ़ोटो चुनें', opening:'इस डिवाइस पर पेज खुल रहे हैं…', page:'पेज {n}', part:'प्रश्न {n}', select:'भाग चुनें', mapping:'{total} में से {n} पेज जुड़े', begin:'पेजों की पुष्टि करें', cancel:'बंद करें', close:'पेपर पर लौटें', local:'असहेजे पेज केवल इस स्क्रीन पर हैं। जाने से पहले पेज सहेजें।',
+    choose:'PDF या फ़ोटो चुनें', opening:'इस डिवाइस पर पेज खुल रहे हैं…', page:'पेज {n}', part:'प्रश्न {n}', select:'भाग चुनें', mapping:'{total} में से {n} पेज जुड़े', begin:'पेजों की पुष्टि करें', cancel:'बंद करें', close:'पेपर पर लौटें', local:'असहेजे पेज केवल इस डिवाइस पर हैं। पेपर में सहेजने के लिए हर पेज रखें।',
     limit:'एक PDF या अधिकतम तीन फ़ोटो चुनें, कुल 40 MB तक।', mixed:'एक PDF या फ़ोटो चुनें, दोनों नहीं।', incomplete:'तीन पेज की सीमा में पूरी PDF नहीं खुली। कोई पेज नहीं भेजा गया। फ़ाइल बदलें।', unreadable:'फ़ाइल नहीं खुली। साफ़ फ़ाइल चुनें।',
-    privacy:'पढ़ने से पहले नाम, चेहरे और निजी जानकारी काट दें।', read:'इस पेज को पढ़ें', reading:'पेज पढ़ रहे हैं…', failed:'पेज पढ़ा नहीं जा सका। अंक दर्ज नहीं हुए। फिर कोशिश करें या पेपर पर लौटें।', final:'अंतिम उत्तर की पुष्टि करें', all:'लिखित उत्तर की पुष्टि करें', working:'हल की जाँच करें', keep:'पेज सहेजें', keeping:'सहेज रहे हैं…', kept:'प्रश्न के साथ सहेजा गया', keepFailed:'सहेजने की पुष्टि नहीं हुई। इसी पेज को फिर सहेजें। अंक नहीं दिए गए हैं।', done:'सभी जुड़े पेज सहेजे गए। जाँचने और जमा करने के लिए पेपर पर लौटें।', discard:'असहेजे पेज हटाकर बंद करें', locked:'पेजों की पुष्टि हुई। हर पेज पढ़कर जाँचें और सहेजें।', review:'तस्वीर देखकर पढ़े गए हल की जाँच करें और ज़रूरत हो तो सुधारें।', unavailable:'कोई अनुत्तरित लिखित भाग उपलब्ध नहीं है।'
+    privacy:'पढ़ने से पहले नाम, चेहरे और निजी जानकारी काट दें।', read:'इस पेज को पढ़ें', reading:'पेज पढ़ रहे हैं…', failed:'पेज पढ़ा नहीं जा सका। अंक दर्ज नहीं हुए। फिर कोशिश करें या पेपर पर लौटें।', final:'अंतिम उत्तर की पुष्टि करें', all:'लिखित उत्तर की पुष्टि करें', working:'हल की जाँच करें', keep:'पेज सहेजें', keeping:'सहेज रहे हैं…', kept:'प्रश्न के साथ सहेजा गया', keepFailed:'सहेजने की पुष्टि नहीं हुई। इसी पेज को फिर सहेजें। अंक नहीं दिए गए हैं।', done:'सभी जुड़े पेज सहेजे गए। जाँचने और जमा करने के लिए पेपर पर लौटें।', discard:'असहेजे पेज हटाकर बंद करें', locked:'पेजों की पुष्टि हुई। हर पेज पढ़कर जाँचें और सहेजें।', review:'तस्वीर देखकर पढ़े गए हल की जाँच करें और ज़रूरत हो तो सुधारें।', unavailable:'कोई अनुत्तरित लिखित भाग उपलब्ध नहीं है।', saving:'इस डिवाइस पर सहेज रहे हैं…', saved:'बैच इस डिवाइस पर सहेजा गया।', saveFailed:'बैच इस डिवाइस पर सहेजा नहीं जा सका। मूल फ़ाइल रखें।', restored:'बैच वापस मिला। पेजों की जाँच करें।', readAgain:'फिर पढ़ें', closeFailed:'बैच हटाया नहीं जा सका। जाने से पहले फिर कोशिश करें।'
   }
 };
-export default function BatchWorking({ attemptId, destinations, onKept, onClose }) {
+export default function BatchWorking({ attemptId, destinations, initial, onKept, onClose }) {
   const { user } = useApp();
   const tx = useKitText(COPY);
-  const [pages,setPages] = useState([]);
-  const [mapping,setMapping] = useState({});
+  const allowed=new Set(destinations.map(d=>d.id));
+  const [pages,setPages] = useState(initial?.pages || []);
+  const [mapping,setMapping] = useState(()=>Object.fromEntries(Object.entries(initial?.mapping||{}).filter(([,id])=>allowed.has(id))));
+  // A restored mapping must be explicitly re-confirmed, particularly if
+  // another device has answered a previously empty part in the meantime.
   const [confirmed,setConfirmed] = useState(false);
-  const [readings,setReadings] = useState({});
+  const [readings,setReadings] = useState(()=>Object.fromEntries(Object.entries(initial?.readings||{}).filter(([id])=>allowed.has(initial?.mapping?.[id]))));
+  const [draftStatus,setDraftStatus]=useState(initial?'saved':null);
+  const pid=useRef(inkDraftProfileId());
+  const writes=useRef(Promise.resolve());
+  const revision=useRef(0);
+  const closing=useRef(false);
   const [error,setError] = useState(null);
   const [busy,setBusy] = useState(null);
   const lock = useRef(false);
@@ -41,6 +51,33 @@ export default function BatchWorking({ attemptId, destinations, onKept, onClose 
   const controller = useRef(null);
   useEffect(() => { live.current = true; return () => { live.current = false; controller.current?.abort(); }; }, []);
   const allKept = pages.length > 0 && pages.every(p => readings[p.id]?.kept);
+  useEffect(()=>{
+    if(!pages.length||closing.current)return undefined;
+    const rev=++revision.current;
+    const snapshot={pages,mapping,readings,confirmed};
+    setDraftStatus('saving');
+    const save=()=>{
+      writes.current=writes.current.catch(()=>{}).then(async()=>{
+        if(closing.current||rev!==revision.current)return;
+        let ok=false;
+        try {ok=allKept?await clearBatchDraft(attemptId,pid.current):await writeBatchDraft(attemptId,pid.current,snapshot);}catch{}
+        if(live.current&&rev===revision.current)setDraftStatus(ok?(allKept?null:'saved'):'saveFailed');
+      });
+    };
+    const timer=setTimeout(save,250);
+    const hide=()=>save();
+    window.addEventListener('pagehide',hide);
+    return()=>{clearTimeout(timer);window.removeEventListener('pagehide',hide);};
+  },[attemptId,pages,mapping,readings,confirmed,allKept]);
+  async function close(){
+    if(!enter('closing'))return;
+    closing.current=true;revision.current++;
+    try{
+      await writes.current.catch(()=>{});
+      if((pages.length||initial)&&!await clearBatchDraft(attemptId,pid.current))throw new Error('clear');
+      if(live.current)onClose();
+    }catch{closing.current=false;setError('closeFailed');exit();}
+  }
   useEffect(() => {
     if (!pages.length || allKept) return undefined;
     const warn = e => { e.preventDefault(); e.returnValue = ''; };
@@ -54,8 +91,8 @@ export default function BatchWorking({ attemptId, destinations, onKept, onClose 
     const files = Array.from(e.target.files || []);
     e.target.value='';
     if (!files.length || !enter('opening')) return;
-    setPages([]);setMapping({});setReadings({});setConfirmed(false);setError(null);
-    try { const result=await prepareBatch(files); if(live.current) setPages(result); }
+    setError(null);
+    try { const result=await prepareBatch(files); if(live.current) {setPages(result);setMapping({});setReadings({});setConfirmed(false);} }
     catch(err) { if(live.current) setError(['limit','mixed','incomplete','unreadable'].includes(err?.code)?err.code:'unreadable'); }
     finally { exit(); }
   }
@@ -92,6 +129,8 @@ export default function BatchWorking({ attemptId, destinations, onKept, onClose 
   return <section className="pp-batch" aria-labelledby="pp-batch-heading" data-paper-batch>
     <h2 id="pp-batch-heading" className="pp-h2">{tx('title')}</h2>
     <p className="muted">{tx('lead',{n:MAX_BATCH_PAGES})}</p>
+    {initial && <p role="status">{tx('restored')}</p>}
+    {draftStatus && <p role="status" data-batch-draft={draftStatus}>{tx(draftStatus)}</p>}
     {!destinations.length && <p role="status">{tx('unavailable')}</p>}
     {!confirmed && <label className="pp-batch-file">{tx('choose')}<input type="file" multiple accept={PHOTO_OR_PDF_ACCEPT} disabled={!!busy||!destinations.length} data-batch-file onChange={choose}/></label>}
     {busy==='opening' && <p role="status">{tx('opening')}</p>}
@@ -103,7 +142,7 @@ export default function BatchWorking({ attemptId, destinations, onKept, onClose 
         const r=readings[p.id], dest=destinations.find(d=>d.id===mapping[p.id]);
         return <article key={p.id} className="pp-batch-page" data-batch-page={p.id}>
           <h3>{tx('page',{n:p.number})}</h3><img src={p.prepared.dataUrl} alt={tx('page',{n:p.number})}/>
-          {!confirmed?<label>{tx('select')}<select className="input" data-batch-map={p.id} value={mapping[p.id]||''} onChange={e=>setMapping(m=>({...m,[p.id]:e.target.value}))}><option value="">{tx('select')}</option>{destinations.map(d=><option key={d.id} value={d.id} disabled={pages.some(other=>other.id!==p.id && mapping[other.id]===d.id)}>{tx('part',{n:d.label})}</option>)}</select></label>:<>
+          {!confirmed?<label>{tx('select')}<select className="input" data-batch-map={p.id} value={mapping[p.id]||''} onChange={e=>{setMapping(m=>({...m,[p.id]:e.target.value}));setReadings(old=>{const next={...old};delete next[p.id];return next;});}}><option value="">{tx('select')}</option>{destinations.map(d=><option key={d.id} value={d.id} disabled={pages.some(other=>other.id!==p.id && mapping[other.id]===d.id)}>{tx('part',{n:d.label})}</option>)}</select></label>:<>
             <p><strong>{tx('part',{n:dest?.label})}</strong></p>
             {r?.kept?<p role="status" data-batch-kept>{tx('kept')}</p>:<>
               {!r?.reading && <button className="btn btn-ghost" type="button" disabled={!!busy} data-batch-read onClick={()=>read(p)}>{busy===p.id?tx('reading'):tx('read')}</button>}
@@ -112,6 +151,7 @@ export default function BatchWorking({ attemptId, destinations, onKept, onClose 
                 <p className="muted">{tx('review')}</p><ol className="pp-read-lines">{r.reading.map((line,i)=><li key={i}><MathText text={answerToTex(line)}/></li>)}</ol>
                 {dest?.keyed && <label>{tx('working')}<textarea className="input" rows={3} maxLength={12000} disabled={!!busy} value={r.working} onChange={e=>patch(p.id,{working:e.target.value})}/></label>}
                 <label>{tx(dest?.keyed?'final':'all')}<textarea className="input" data-batch-text rows={dest?.keyed?2:4} maxLength={12000} disabled={!!busy} value={r.text} onChange={e=>patch(p.id,{text:e.target.value})}/></label>
+                <button className="btn btn-ghost" type="button" disabled={!!busy} onClick={()=>read(p)}>{tx('readAgain')}</button>
                 <button className="btn btn-primary" type="button" disabled={!!busy||!r.text.trim()||r.text.length>12000||r.working.length>12000} data-batch-keep onClick={()=>keep(p)}>{r.keeping?tx('keeping'):tx('keep')}</button>
               </>}
             </>}
@@ -121,6 +161,6 @@ export default function BatchWorking({ attemptId, destinations, onKept, onClose 
       {!confirmed && <button type="button" className="btn btn-primary" data-batch-confirm disabled={!!busy||!validBatchMapping(pages,mapping,destinations)} onClick={()=>setConfirmed(true)}>{tx('begin')}</button>}
       {allKept && <p role="status">{tx('done')}</p>}
     </>}
-    <button type="button" className="btn btn-ghost" data-batch-close disabled={!!busy} onClick={onClose}>{allKept?tx('close'):pages.length?tx('discard'):tx('cancel')}</button>
+    <button type="button" className="btn btn-ghost" data-batch-close disabled={!!busy} onClick={close}>{allKept?tx('close'):pages.length?tx('discard'):tx('cancel')}</button>
   </section>;
 }
