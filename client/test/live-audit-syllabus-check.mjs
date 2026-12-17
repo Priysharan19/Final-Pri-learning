@@ -1,7 +1,7 @@
 // SYNTHETIC regression for the live 16 Dec 2026 audit. No student data, no service calls.
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { scopeFor, figureFor } from '../src/instrument/chapters.js';
+import { scopeFor, figureFor, chapterTopicActivity } from '../src/instrument/chapters.js';
 import { CURRICULUM, STREAM_CURRICULUM, streamSubtopics, scopeForYear, collapseList } from '../src/engine/curriculum.js';
 import { plannedMinutesPercent } from '../src/plan/copy.js';
 import { normalPdf } from '../src/diagrams/geometry.js';
@@ -83,8 +83,27 @@ for (const lang of ['en','hi']) {
 }
 assert.equal(source('plan/PlanPage.jsx').split('weekBudgetNote(').length, 2);
 assert.equal(source('pages/History.jsx').split('historyCopy.summary').length, 3);
-assert.ok(source('instrument/IndexPage.jsx').includes("if (!c.evidence.attempts) return t('inst.notStarted')"));
-assert.ok(source('instrument/MapPage.jsx').includes('return practised > 0 ?'));
+// Both surfaces must use the same established evidence floor. Four attempts
+// and even many receipt-only questions are started, not practised.
+const topics = { id: 'y12-sample', dotpoints: [
+  { id: 'nsw-a', attempts: 1, correct: 1 },
+  { id: 'nsw-b', attempts: 4, correct: 4 },
+  { id: 'nsw-c', attempts: 5, correct: 0 },
+  { id: 'nsw-d', attempts: 0 },
+  { id: 'nsw-e', attempts: 0 }
+] };
+assert.deepEqual(chapterTopicActivity(topics, { dotpoints: { 'nsw-d': { questions: 12 }, '4': { questions: 1 } } }), {
+  states: ['started', 'started', 'practised', 'started', 'empty'], total: 5, practised: 1, started: 3
+});
+assert.deepEqual(chapterTopicActivity({ id: 'cbse-sample', dotpoints: [{ id: 'cbse-sample#0', key: '0', attempts: 0 }, { id: 'cbse-sample#1', key: '1', attempts: 0 }] }, { dotpoints: { '1': { questions: 1 } } }).states, ['empty', 'started']);
+assert.deepEqual(chapterTopicActivity({ id: 'legacy', dotpoints: ['a', 'b'] }, { dotpoints: { '0': { questions: 1 } } }).states, ['started', 'empty']);
+assert.deepEqual(chapterTopicActivity({}, {}).states, []);
+assert.ok(source('instrument/IndexPage.jsx').includes('chapterTopicActivity(c.row, marks[c.row.id])'));
+assert.ok(source('instrument/MapPage.jsx').includes('chapterTopicActivity(node.row, node.marks)'));
+assert.ok(source('instrument/MapPage.jsx').includes("if (started) return t('inst.tickStarted'"));
+assert.ok(source('instrument/MapPage.jsx').includes("if (practised) return t('inst.mapMetaTopics'"));
+assert.ok(source('instrument/MapPage.jsx').includes('node.evidence.attempts || Number(node.marks?.questions)'));
+assert.ok(source('instrument/IndexPage.jsx').includes('100 * (practised + started)'));
 assert.ok(source('pages/NswNotes.jsx').includes("!done ? t('notes.loading') : failed ? null"));
 assert.ok(source('components/CloudAccountPanel.jsx').includes('saleAvailable !== null && sellsPremium(saleAvailable)'));
 assert.ok(source('pages/SettingsLegacy.jsx').includes('saleAvailable === true && sellsPremium(saleAvailable)'));

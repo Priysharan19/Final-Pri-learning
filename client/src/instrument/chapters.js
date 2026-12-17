@@ -4,9 +4,10 @@
 // assigned in syllabus order and repeated) and a figure for the Index scope.
 // The figure is chosen from the chapter's own name so it shows that chapter's
 // mathematics; a chapter the table does not recognise gets the plain function
-// plot. Nothing here reads or changes marks: it is identity only.
+// plot. The evidence helpers read supplied rows only; they never change marks.
 
 import { offeredChapters } from '../engine/curriculumAvailability.js';
+import { PROGRESS_THRESHOLDS, accuracyClaim } from '../engine/progressTruth.js';
 
 export const CHAPTER_COLOURS = ['--in-c2', '--in-c5', '--in-c1', '--in-c4', '--in-c3', '--in-c6', '--in-c7', '--in-c8'];
 
@@ -49,6 +50,27 @@ export function chapterEvidence(row, accuracyClaim, floor) {
   // implies a level the floor withholds.
   const mastery = claim.enough ? Math.max(0, Math.min(100, Number(row?.mastery || 0))) : 0;
   return { attempts, correct, accuracy: claim.enough ? claim.value : null, mastery };
+}
+
+/** Identical topic evidence for Index ticks, coverage and Map labels. Receipts
+ * prove a topic has started, not that it meets the learning-evidence floor.
+ * Only the India ordinal is an alternate receipt key; never attach a receipt
+ * to an unrelated NSW dot point by its position. */
+export function chapterTopicActivity(row, marks) {
+  const topics = Array.isArray(row?.dotpoints) ? row.dotpoints : [];
+  const seen = marks?.dotpoints || {};
+  const states = topics.map((dp, i) => {
+    const object = dp && typeof dp === 'object';
+    const ev = object ? chapterEvidence(dp, accuracyClaim, PROGRESS_THRESHOLDS.chapterAccuracy) : null;
+    if (ev && ev.accuracy != null && ev.attempts >= PROGRESS_THRESHOLDS.chapterPractised) return 'practised';
+    const id = object && dp.id != null ? String(dp.id) : null;
+    const ordinal = String(i);
+    const indiaOrdinal = object && dp.key != null && id === `${row.id}#${dp.key}` ? String(dp.key) : null;
+    const keys = id === null ? [ordinal] : indiaOrdinal === null ? [id] : [id, indiaOrdinal];
+    const receipt = keys.some(key => Number(seen[key]?.questions) > 0);
+    return (ev?.attempts || 0) > 0 || receipt ? 'started' : 'empty';
+  });
+  return { states, total: states.length, practised: states.filter(s => s === 'practised').length, started: states.filter(s => s === 'started').length };
 }
 
 /**

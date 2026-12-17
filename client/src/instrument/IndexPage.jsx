@@ -14,7 +14,7 @@ import TopicGenerator from '../home/TopicGenerator.jsx';
 import { actionOpenable } from '../home/recommendation.js';
 import { featureEnabled } from '../platform/features.js';
 import { useHomeDecision, usePlacement, actionCopy, PlacementCard, GoalCard } from '../pages/Home.jsx';
-import { chapterEvidence, colourFor, figureFor, practiceTrack, scopeFor } from './chapters.js';
+import { chapterEvidence, chapterTopicActivity, colourFor, figureFor, practiceTrack, scopeFor } from './chapters.js';
 import HomeAside, { NextMeta } from '../home/HomeVerified.jsx';
 import QuestionPicker from '../guest/QuestionPicker.jsx';
 import { EDITION } from '../platform/edition.js';
@@ -154,22 +154,9 @@ export default function IndexPage() {
   // calls practised (a count of answers, not a judgement of how well they went), "started" with any answer
   // (its own evidence, or a server-certified answer filed under it), else empty.
   // No new measure: only the existing floors, applied per dot point.
-  const dotStates = c => {
-    const dps = Array.isArray(c.row.dotpoints) ? c.row.dotpoints : [];
-    const seen = marks[c.row.id]?.dotpoints || {};
-    return dps.map((dp, i) => {
-      const ev = typeof dp === 'object' && dp ? chapterEvidence(dp, accuracyClaim, PROGRESS_THRESHOLDS.chapterAccuracy) : null;
-      const key = typeof dp === 'object' && dp?.id ? String(dp.id) : String(i);
-      if (ev && ev.accuracy != null && ev.attempts >= PROGRESS_THRESHOLDS.chapterPractised) return 'practised';
-      const any = (ev?.attempts || 0) > 0 || Number(seen[key]?.questions) > 0 || Number(seen[String(i)]?.questions) > 0;
-      return any ? 'started' : 'empty';
-    });
-  };
+  const activityOf = c => chapterTopicActivity(c.row, marks[c.row.id]);
   const chapterTicks = c => {
-    const st = dotStates(c);
-    const n = st.length;
-    const secure = st.filter(x => x === 'practised').length;
-    const building = st.filter(x => x === 'started').length;
+    const { states: st, total: n, practised: secure, started: building } = activityOf(c);
     // One tick per topic up to 8; beyond that, 8 ticks in proportion (a tick is
     // secure when most of its share is, building when any of it has started).
     const cells = n <= 8 ? st : Array.from({ length: 8 }, (_, k) => {
@@ -183,7 +170,6 @@ export default function IndexPage() {
     if (ticks.n) {
       if (ticks.secure) return t('inst.tickPractised', { s: ticks.secure, n: ticks.n });
       if (ticks.building) return t('inst.tickStarted', { b: ticks.building, n: ticks.n });
-      if (!c.evidence.attempts) return t('inst.notStarted');
     }
     const m = markOf(c.row.id);
     if (m) return `${m.earned}/${m.possible} ${t('inst.mapMarks')}`;
@@ -203,15 +189,9 @@ export default function IndexPage() {
   // (GET /marks/by-chapter dotpoints). A chapter with no dot point list has
   // nothing to cover against, so it says "—".
   const coveredOf = c => {
-    const dps = Array.isArray(c.row.dotpoints) ? c.row.dotpoints : [];
-    if (!dps.length) return t('inst.noneYet');
-    const seen = marks[c.row.id]?.dotpoints || {};
-    const n = dps.filter((dp, i) => {
-      const own = typeof dp === 'object' && dp ? chapterEvidence(dp, accuracyClaim, PROGRESS_THRESHOLDS.chapterAccuracy).attempts : 0;
-      const key = typeof dp === 'object' && dp?.id ? String(dp.id) : String(i);
-      return own > 0 || Number(seen[key]?.questions) > 0 || Number(seen[String(i)]?.questions) > 0;
-    }).length;
-    return `${Math.round((100 * n) / dps.length)}%`;
+    const { total, practised, started } = activityOf(c);
+    if (!total) return t('inst.noneYet');
+    return `${Math.round((100 * (practised + started)) / total)}%`;
   };
   // The resume card's ten segments: the last attempt's own marks, nothing more.
   const resumeMarks = recent && Number.isInteger(recent.marksPossible) && recent.marksPossible > 0 && !recent.repeat
