@@ -144,6 +144,11 @@ function PhotoArea({ part, attemptId, value, onChange, disabled, register }) {
   const [busy, setBusy] = useState(false);
   const [keepError, setKeepError] = useState(null);
   const pictureRef = useRef(null);
+  const [preview,setPreview]=useState(null);
+  const operation=useRef(false);
+  const live=useRef(true);
+  const abort=useRef(null);
+  useEffect(()=>{live.current=true;return()=>{live.current=false;abort.current?.abort();};},[]);
   const latest = useRef({ value, reading });
   latest.current = { value, reading };
   const keyed = part.checks === 'pri';
@@ -151,47 +156,60 @@ function PhotoArea({ part, attemptId, value, onChange, disabled, register }) {
   async function choose(e) {
     const file = e.target.files?.[0];
     e.target.value = '';
-    if (!file) return;
-    setStatus('reading'); setKeepError(null);
+    if (!file || operation.current || disabled) return;
+    operation.current=true;
+    setBusy(true);setStatus('reading');setKeepError(null);
+    abort.current=new AbortController();
     try {
-      const dataUrl = await new Promise((ok, no) => { const fr = new FileReader(); fr.onload = () => ok(fr.result); fr.onerror = no; fr.readAsDataURL(file); });
-      const { readPhotoWithCloud } = await import('../ink/cloudReader.js');
-      const { preparePhoto } = await import('../ink/photoRaster.js');
-      const out = await readPhotoWithCloud(dataUrl, { user });
-      // The picture that is kept is the one that was read: the same preparation of the same photo, which is deterministic, so the server's kept
-      // reading is found again by its picture at "Keep". (No context key is passed to the reader: it stays answer-blind by its public allowlist.)
-      const prepared = await preparePhoto(dataUrl);
-      const lines = (out?.transcription?.lines || []).map(l => (typeof l === 'string' ? l : l.text)).filter(Boolean);
-      if (!lines.length || !prepared?.dataUrl) { setStatus('failed'); return; }
-      pictureRef.current = prepared.dataUrl;
-      setReading({ lines, ready: true });
-      setStatus('read');
-      onChange({ mode: 'photo', text: keyed ? lines[lines.length - 1] : lines.join('\n'), ...(keyed && lines.length > 1 ? { working: lines.slice(0, -1).join('\n') } : {}), kept: false });
-    } catch { setStatus('failed'); }
+      const { intakeImageFile }=await import('../ink/photoIntake.js');
+      const { readPhotoWithCloud }=await import('../ink/cloudReader.js');
+      const { preparePhoto }=await import('../ink/photoRaster.js');
+      const { unreadablePage }=await import('../photo/transcript.js');
+      const intake=await intakeImageFile(file);
+      const prepared=await preparePhoto(intake.dataUrl);
+      if(!prepared?.dataUrl)throw new Error('unreadable');
+      if(!live.current)return;
+      // Read and keep the identical bounded raster. An unsuccessful
+      // replacement leaves the prior confirmed answer and picture intact.
+      const out=await readPhotoWithCloud(prepared.dataUrl,{user,signal:abort.current.signal,prepare:async src=>src===prepared.dataUrl?prepared:null});
+      if(!live.current)return;
+      if(out?.error||out?.reason||unreadablePage(out?.transcription))throw new Error('unreadable');
+      const lines=out.transcription.lines.map(l=>String(l.text||'').trim()).filter(Boolean);
+      if(!lines.length)throw new Error('empty');
+      pictureRef.current=prepared.dataUrl;setPreview(prepared.dataUrl);
+      setReading({lines,ready:true});setStatus('read');
+      onChange({ mode:'photo',text:keyed?lines.at(-1):lines.join('\n'),...(keyed&&lines.length>1?{working:lines.slice(0,-1).join('\n')}:{}) ,kept:false });
+    } catch { if(live.current)setStatus('failed'); }
+    finally { operation.current=false;if(live.current)setBusy(false); }
   }
 
   const keep = useCallback(async () => {
     const { value: v } = latest.current;
-    if (!pictureRef.current || !(v?.text || '').trim()) return false;
+    if (operation.current || !pictureRef.current || !(v?.text || '').trim()) return false;
+    operation.current=true;
+    const image=pictureRef.current;
     setBusy(true); setKeepError(null);
     try {
       const { buildImageOriginal } = await import('../ink/originalWork.js');
-      const original = await buildImageOriginal(pictureRef.current, { origin: 'photo', samePicture: true });
-      await keepPart(attemptId, part.id, { mode: 'photo', text: v.text, ...(v.working ? { working: v.working } : {}), image: pictureRef.current, original });
+      const original = await buildImageOriginal(image, { origin: 'photo', samePicture: true });
+      const reply=await keepPart(attemptId, part.id, { mode: 'photo', text: v.text, ...(v.working ? { working: v.working } : {}), image, original });
+      if(reply?.kept!==true||reply.original?.sha256!==original?.sha256)throw new Error('unconfirmed');
+      if(!live.current)return false;
       onChange({ ...v, mode: 'photo', kept: true, touched: true });
       return true;
-    } catch (error) { setKeepError(failureKey(error)); return false; } finally { setBusy(false); }
+    } catch (error) { setKeepError(failureKey(error)); return false; } finally { operation.current=false;if(live.current)setBusy(false); }
   }, [attemptId, part.id, onChange]);
   useEffect(() => { register?.(part.id, async () => (latest.current.value?.kept ? true : keep())); return () => register?.(part.id, null); }, [register, part.id, keep]);
 
   return (
     <div className="pp-photo">
       <label className="btn btn-ghost btn-sm pp-file">
-        <input type="file" accept="image/*" capture="environment" disabled={disabled} onChange={choose} data-paper-photo className="sr-only" />
+        <input type="file" accept="image/*" capture="environment" disabled={disabled||busy} onChange={choose} data-paper-photo className="sr-only" />
         {t('paper.photo.choose')}
       </label>
       <p className="muted" role="status">{status === 'reading' ? t('paper.photo.reading') : status === 'failed' ? t('paper.photo.failed') : t('paper.photo.help')}</p>
-      {reading && <Reading part={part} value={value} onChange={v => onChange({ ...v, touched: true, kept: false })} reading={reading} busy={busy} kept={value?.kept === true} keepError={keepError} onKeep={keep} disabled={disabled} />}
+      {preview && <img className="pp-photo-preview" src={preview} alt={t('paper.photo.choose')} />}
+      {reading && <Reading part={part} value={value} onChange={v => {if(!operation.current)onChange({ ...v, touched: true, kept: false });}} reading={reading} busy={busy} kept={value?.kept === true} keepError={keepError} onKeep={keep} disabled={disabled||busy} />}
     </div>
   );
 }

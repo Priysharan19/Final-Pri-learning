@@ -136,3 +136,5 @@
 .pp-batch-page { display:grid; align-content:start; gap:var(--space-3); min-width:0; border:1px solid var(--hairline); border-radius:var(--radius-sm); padding:var(--space-3); }
 .pp-batch-page img { width:100%; max-height:280px; object-fit:contain; background:white; border-radius:var(--radius-sm); }
 .pp-batch-page .pp-read-lines { overflow-wrap:anywhere; }
+
+.pp-photo-preview { display:block; max-width:100%; max-height:320px; object-fit:contain; border-radius:var(--radius-sm); margin-top:var(--space-3); background:white; }
