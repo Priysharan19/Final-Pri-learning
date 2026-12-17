@@ -162,6 +162,7 @@ try {
   await p2.locator('[data-batch-kept]').waitFor({timeout:30000});
   check('second original is bound to its different part; still no grade',wire.some(r=>r.path.endsWith('/q14b-ii/original')&&r.body.image===images[1])&&!wire.some(r=>r.path.endsWith('/submit')));
   await page.locator('[data-batch-close]').click();
+  await page.locator('[data-paper-batch]').waitFor({state:'detached',timeout:15000});
   await page.reload({waitUntil:'domcontentloaded'});
   await page.locator('[data-paper-sitting]').waitFor({timeout:30000});
   check('reload retains the typed answer and both kept photo parts',await page.locator('[data-paper-answer="q11a-iii"] [data-final-answer]').inputValue()==='162*sqrt(58)-1044'&&await page.locator('[data-paper-answer="q12b-iii"] [data-paper-mode="photo"]').getAttribute('aria-selected')==='true'&&await page.locator('[data-paper-answer="q14b-ii"] [data-paper-mode="photo"]').getAttribute('aria-selected')==='true');
