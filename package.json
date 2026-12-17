@@ -277,7 +277,7 @@
     "test:photo:intake": "node client/test/photo-intake-check.mjs && node client/test/photo-asked-quantity-check.mjs && node client/test/final-answer-conclusion-check.mjs",
     "test:predictor": "node client/test/mark-predictor-check.mjs && node client/test/forecast-parity-check.mjs",
     "preflight": "node tools/production-preflight.mjs",
-    "test:pdf": "node client/test/pdf-working-check.mjs && node client/test/ink-pdf-resource-check.mjs && node client/src/components/photoSubmissionGuard.test.mjs",
+    "test:pdf": "node client/test/pdf-working-check.mjs && node client/test/ink-pdf-resource-check.mjs && node client/src/components/photoSubmissionGuard.test.mjs && node client/test/paper-batch-check.mjs",
     "test:mcq:distinct": "node client/test/mcq-distinctness-check.mjs",
     "test:budget": "node client/test/install-budget-check.mjs",
     "test:interface:decisions": "node client/test/interface-decisions-check.mjs",

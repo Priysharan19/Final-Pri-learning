@@ -1093,6 +1093,8 @@ jobs:
             # Extension 1 practice papers (Prithagoras): the section shows for an Extension 1
             # Year 11-12 profile only; Paper 01 free, the rest Premium; real PDF downloads.
             node client/test/tour-ext1-papers.js 2>&1 | tee -a browser.log
+            # Complete local PDF/photo mapping, sealed draft reload and two bound originals.
+            node client/test/tour-paper-batch.js 2>&1 | tee -a browser.log
             # A Prithagoras NSW student's practice is issued and marked by the
             # server: the device names the profile's own course, never 'in'.
             node client/test/tour-nsw-practice-marked.js 2>&1 | tee -a browser.log
