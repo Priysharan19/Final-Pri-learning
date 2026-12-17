@@ -65,6 +65,7 @@ const cases=[
  ['fraction chain','y11-probability',4,8,'28/33',['(6/12)*(4/11)=(5/33)','1-(5/33)=(28/33)'],0,'break'],
  ['correct fraction chain','y11-probability',4,8,'28/33',['(5/12)*(4/11)=(5/33)','1-(5/33)=(28/33)'],0,'ok'],
  ["Leibniz derivative", "y11-diff", 3, 20, "13", ["((dy)/(dx))=5x+1", "13"], 0, "break"],
+ ["point-restricted Leibniz", "y11-diff", 3, 20, "13", ["x=3","dy/dx=4x+1+0.00000000001(x-3)","13"], 1, "note"],
  ["correct Leibniz derivative", "y11-diff", 3, 20, "13", ["((dy)/(dx))=4x+1", "13"], 0, "ok"],
  ["explicit operator", "y11-diff", 1, 4, "27", ["((d)/(dx))*(x^3)=4x^2", "27"], 0, "break"],
  ["correct explicit operator", "y11-diff", 1, 4, "27", ["((d)/(dx))*(x^3)=3x^2", "27"], 0, "ok"],

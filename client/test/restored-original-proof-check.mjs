@@ -21,12 +21,25 @@ assert.equal(originalProofForRestoredAttempt(row,'student-two'),null);
 assert.equal(originalProofForRestoredAttempt({ ...row, remoteEventId:'attempt-other' },'student-one'),null);
 assert.equal(originalProofForRestoredAttempt({ ...row, questionId:'question-other' },'student-one'),null);
 assert.equal(originalProofForRestoredAttempt({ ...row, restoredOriginalProof:undefined },'student-one'),null);
+const legacy = {...row,restoredOriginalProof:undefined};
+const cache = {...event(),id:'pri-cloud-remote-event-v1:student-one:attempt-q',eventId:'attempt-q',serverCursor:1};
+assert.deepEqual(originalProofForRestoredAttempt(legacy,'student-one',cache),{...proof,photoMarkers:[]});
+for(const invalid of [
+  {...cache,id:'pri-cloud-remote-event-v1:student-two:attempt-q'},
+  {...cache,eventId:'attempt-other'},
+  {...cache,entityId:'question-other'},
+  {...cache,deviceId:'client'},
+  {...cache,serverCursor:0},
+  {...cache,payload:{...cache.payload,original:undefined}},
+])assert.equal(originalProofForRestoredAttempt(legacy,'student-one',invalid),null);
+assert.equal(originalProofForRestoredAttempt(legacy,'student-two',cache),null);
+assert.equal(originalProofForRestoredAttempt(legacy,'student-one',null),null);
 assert.doesNotMatch(JSON.stringify(row.restoredOriginalProof),/NEVER SYNC/);
 const restore = readFileSync(new URL('../src/platform/cloudSyncRestore.js',import.meta.url),'utf8');
 assert.match(restore,/originalProofFromGradeEvent\(event\)/);
 assert.match(restore,/restoredOriginalProof: originalProof[\s\S]*answerGiven: ''/);
 const backend = readFileSync(new URL('../src/local/backend.js',import.meta.url),'utf8');
-assert.match(backend,/originalProofForRestoredAttempt\(a, p\.id\)/);
+assert.match(backend,/originalProofForRestoredAttempt\(a, p\.id, cached\.get\(/);
 const history = readFileSync(new URL('../src/pages/History.jsx',import.meta.url),'utf8');
 assert.match(history,/if \(item\?\.fromAnotherDevice && !item\.savedOriginal\) return;\s*detailGate\.current\?\.cancel\(\)/);
 assert.match(history,/item\?\.fromAnotherDevice[\s\S]*detail: \{ savedOriginal: item\.savedOriginal \}[\s\S]*return;[\s\S]*api.get\(\x60\/history\//);

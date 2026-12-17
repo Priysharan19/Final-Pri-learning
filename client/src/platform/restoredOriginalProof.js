@@ -2,6 +2,8 @@
 // grade events. Retain only that proof, never the original work or raw answer.
 // The History viewer still fetches the page via the account-authenticated
 // original endpoint and checks question/submission/attempt/id/kind + byte SHA.
+import { remoteEventPrefix } from './syncReplicaState.js';
+
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 const ID = /^[a-zA-Z0-9_-]{8,100}$/;
 const SHA = /^[0-9a-f]{64}$/;
@@ -20,8 +22,16 @@ export function originalProofFromGradeEvent(event) {
     questionId: p.questionId, submissionId: p.submissionId, attemptId: p.attemptId };
 }
 
-export function originalProofForRestoredAttempt(row, profileId) {
-  const proof = row?.restoredOriginalProof;
+export function originalProofForRestoredAttempt(row, profileId, cached = null) {
+  // Devices upgraded after sync may already hold the canonical event in
+  // their bounded, profile-scoped replica cache, but not its proof on the
+  // attempt. Re-use only an exact matching event; no network replay, no
+  // raw work, and no modification of attempts or progress.
+  const cachedProof = row && profileId && cached?.id === remoteEventPrefix(profileId)+row.remoteEventId &&
+    cached.eventId === row.remoteEventId && cached.entityId === row.questionId &&
+    Number.isSafeInteger(cached.serverCursor) && cached.serverCursor > 0
+      ? originalProofFromGradeEvent({ ...cached, id:cached.eventId }) : null;
+  const proof = row?.restoredOriginalProof ?? cachedProof;
   if (!row || !profileId || row.pid !== profileId || row.remoteDeviceId !== 'server-grader' ||
       !matches(ID,row.remoteEventId) || !matches(ID,row.questionId) ||
       proof?.attemptId !== row.remoteEventId || proof.questionId !== row.questionId ||

@@ -1,13 +1,14 @@
 // Pri Learning · step marks on the answer card: a scheme-paid reply always shows its criteria table and the author's label (24 Nov 2026 review).
 //
 // Builds the Prithagoras client, serves it from the real platform server with PRI_EDITION=prithagoras and PRI_METHOD_MARKS=on (the repository's real approved
-// list, no test hook), signs a Year 11 student up, and in Chromium proves, on a typed question the server stamped with the generic rule:
+// list, no approval hook), signs a Year 11 student up, and in Chromium proves, on a fixed-seed typed question the real server stamped with the generic rule:
 //   · before the answer, the working hint says steps Pri can check may earn marks (and not that method marks are "not given yet");
 //   · working with a correct method and a wrong last line, with a wrong final answer, is paid a step mark by the server;
 //   · the answer card draws the criteria table and the label "Pri practice marking, approved by the author (Priysharan Tripathi, tutor). Not an official
 //     NESA guideline.", whatever shape the working has, and the table adds up to the mark;
 //   · a Rush question (one try, final answer only) carries no stamp and the old sentence.
-// SYNTHETIC: generated questions, a scripted student. Not evidence about real students.
+// SYNTHETIC: generated questions, a scripted student. Not evidence about real students. The isolated test server alone accepts a fixed seed;
+// the real author approval, issue route, marker, receipt and client rendering are unchanged. This is not examiner certification.
 //
 // Usage: node client/test/tour-step-marks.mjs
 
@@ -24,12 +25,14 @@ import { markPage } from '../../tools/generic-steps-sweep.mjs';
 
 const CLIENT = join(dirname(fileURLToPath(import.meta.url)), '..');
 const EDITION = 'prithagoras';
-const MAX_SKIPS = 30;
-// A Year 10 chapter whose every cell the Prithagoras server issues
-// (server/platform/nswBanks.js), so the tour never depends on which chapter the
-// device draws. y10-compound is not banked yet: a student there still gets drafts.
-// owner decision, 19 Nov 2026: Prithagoras offers Years 11 and 12 only, so this walk is a Year 11 student on a Year 11 subtopic.
-const CHAPTER = 'y12-appdiff';
+// The previous random search in a Year 12 chapter, with a Year 11 profile, could repeatedly draw bank-only or
+// unsupported working forms. This exact Year 11 dot point is offered at D3 and seed 7 is a numeric question the
+// server really issues, with the current generic approval and two payable steps. No author-bank or approval override.
+const CHAPTER = 'y11-explog';
+const DOTPOINT_ORDINAL = 2;
+const DOTPOINT = 'y11-explog.3';
+const DIFFICULTY = 3;
+const SEED = 7;
 const LABEL = 'Pri practice marking, approved by the author (Priysharan Tripathi, tutor). Not an official NESA guideline.';
 
 let pass = 0;
@@ -63,17 +66,21 @@ try {
   const features = JSON.parse(readFileSync(join(dist, 'features.json'), 'utf8'));
   check('the build under test is the Prithagoras build', features.edition === EDITION, JSON.stringify(features.edition));
   stage = 'start the platform server';
-  platform = await startOnlinePlatform({ dist, env: { PRI_EDITION: EDITION, PRI_METHOD_MARKS: 'on' } });
+  platform = await startOnlinePlatform({ dist, env: { PRI_EDITION: EDITION, PRI_METHOD_MARKS: 'on', PRI_METHOD_MARKS_EXAMINER_RESULT: null }, allowSeededPractice: true });
   stage = 'launch the browser';
   browser = await chromium.launch();
   const ctx = await browser.newContext({ viewport: { width: 1180, height: 820 } });
   const page = await ctx.newPage();
   const online = platform.session(ctx, page);
-  // The scripted student asks for the harder form (difficulty 3, a multi-mark question): the card's own adaptive pick would start on one-mark questions, which no scheme pays.
+  // Pin only the exact named topic/dot point/level in this isolated test. All other requests (including Rush)
+  // retain ordinary server choice. No response, approval, score, or marking decision is intercepted.
   await page.route('**/v1/practice/issue', route => {
     const request = route.request(); let body = null;
     try { body = JSON.parse(request.postData() || 'null'); } catch { body = null; }
-    if (body && typeof body === 'object' && !body.prepared && (!body.mode || body.mode === 'practice')) return route.continue({ postData: JSON.stringify({ ...body, difficulty: 3 }) });
+    if (body && typeof body === 'object' && !body.prepared && body.mode === 'practice' &&
+      body.curriculum === 'nsw' && body.generator === CHAPTER && body.dotpoint === DOTPOINT && body.difficulty === DIFFICULTY) {
+      return route.continue({ postData: JSON.stringify({ ...body, seed: SEED }) });
+    }
     return route.continue();
   });
   stage = 'open the app';
@@ -82,8 +89,8 @@ try {
   stage = 'create the verified profile';
   await createVerifiedProfile(page, platform, { name: 'Step Marks Student', year: 11, fromPicker: await page.getByTestId('picker-create-account').count() > 0 });
   await switchSyllabus(page, platform, { course: 'nsw', year: 11 });
-  stage = 'open practice and find a question the server stamped with the rule';
-  await page.goto(`${platform.origin}/practice?subtopic=${CHAPTER}`, { waitUntil: 'domcontentloaded' });
+  stage = 'open the exact Year 11 practice fixture and verify the real issued stamp';
+  await page.goto(`${platform.origin}/practice?subtopic=${CHAPTER}&dotpoint=${DOTPOINT_ORDINAL}&difficulty=${DIFFICULTY}`, { waitUntil: 'domcontentloaded' });
   await page.waitForSelector('.qpage[data-question-id] .q-prompt', { timeout: 30000 });
   const answerBox = page.locator('.editor-body input.answer-input');
   const sealedNow = async () => {
@@ -93,25 +100,22 @@ try {
     const row = platform.h.db.prepare("SELECT response_json FROM idempotency_keys WHERE scope='practice-question' AND key=?").get(shown.serverQuestionId);
     return row ? JSON.parse(row.response_json) : null;
   };
-  let sealed = null;
-  for (let skips = 0; skips <= MAX_SKIPS; skips++) {
-    const typeTab = page.locator('.mode-tab').first();
-    if (await typeTab.count()) await typeTab.click();
-    await online.settled();
-    sealed = await sealedNow();
-    if (process.env.DBG) console.log('  skip', skips, 'd', sealed?.difficulty, 'mk', sealed?._marking, 'mode', sealed?._practiceMode, 'steps', sealed?.steps?.length, sealed?._methodScheme, sealed?.answerType, sealed?._generator, await answerBox.count(), await page.locator('[data-working-area]').count(), await page.locator('.mode-tab').count());
-    if (sealed && sealed._methodScheme === GENERIC_ID && await answerBox.count() === 1 && sealed.answerType !== 'mcq' && await page.locator('[data-working-area="open"]').count() === 1) {
-      const plan = genericPlan(sealed);
-      const ls = authoredLines(sealed).map(l => l.text);
-      // one the server will pay on this working: a correct method with a wrong last line
-      if (plan.keySteps.length >= 1 && ls.length >= 2 && markPage({ ...sealed, _methodScheme: GENERIC_ID }, ls.slice(0, -1).concat('x = 999991'), '999991').marks >= 1) break;
-    }
-    sealed = null;
-    const leaving = await page.locator('.qpage[data-question-id]').getAttribute('data-question-id');
-    await page.locator('.ctx-next').first().click();
-    await page.waitForFunction(id => { const el = document.querySelector('.qpage[data-question-id]'); return el && el.getAttribute('data-question-id') !== id && el.querySelector('.q-prompt'); }, leaving, { timeout: 30000 });
-  }
-  check('a typed question stamped with the generic rule was reached', !!sealed, 'none within the bounded search');
+  const typeTab = page.locator('.mode-tab').first();
+  if (await typeTab.count()) await typeTab.click();
+  await answerBox.waitFor({ state: 'visible', timeout: 15000 }).catch(() => {});
+  await online.settled();
+  let sealed = await sealedNow();
+  const linesForFixture = sealed ? authoredLines(sealed).map(l => l.text) : [];
+  const fixtureMark = sealed && linesForFixture.length >= 2
+    ? markPage(sealed, linesForFixture.slice(0, -1).concat('x = 999991'), '999991')
+    : null;
+  const reached = sealed?._methodScheme === GENERIC_ID && sealed?._generator === CHAPTER &&
+    sealed?.dotpoint === DOTPOINT && sealed?.dotpointExact === true && Number(sealed?.difficulty) === DIFFICULTY &&
+    Number(sealed?.seed) === SEED && sealed?.answerType === 'numeric' &&
+    await answerBox.count() === 1 && await page.locator('[data-working-area="open"]').count() === 1 &&
+    genericPlan(sealed).keySteps.length >= 1 && fixtureMark?.correct === false && fixtureMark?.marks === 2 && fixtureMark?.N === 3;
+  check('a typed question stamped with the generic rule was reached', reached, JSON.stringify({ generator: sealed?._generator, dotpoint: sealed?.dotpoint, difficulty: sealed?.difficulty, seed: sealed?.seed, scheme: sealed?._methodScheme, marks: fixtureMark?.marks, possible: fixtureMark?.N }));
+  if (!reached) sealed = null;
   if (sealed) {
     stage = 'before the answer';
     const hint = await page.locator('[data-working-area="open"] .muted').first().innerText();
@@ -132,7 +136,7 @@ try {
     const grades = await online.practiceCalls(/^\/v1\/practice\/[^/]+\/submit$/);
     const last = grades.at(-1)?.json;
     if (process.env.DBG) console.log('  SENT', JSON.stringify(grades.at(-1)?.body ?? grades.at(-1)?.postData ?? Object.keys(grades.at(-1) || {})).slice(0, 500), '\n  REPLY', JSON.stringify({ lines: last?.stepReport?.lines?.map(l => [l.text, l.status]), ms: last?.methodScheme, partial: last?.partial }).slice(0, 900), '\n  WORKING', JSON.stringify(wrongLast));
-    check('the server paid a step mark on a wrong final answer', last?.methodScheme?.paid === true && last.marksEarned >= 1 && last.marksEarned < last.marksPossible && last.correct === false, JSON.stringify({ paid: last?.methodScheme, earned: last?.marksEarned, possible: last?.marksPossible }));
+    check('the server paid a step mark on a wrong final answer', last?.methodScheme?.paid === true && last.methodScheme.typeId === GENERIC_ID && last.marksEarned === 2 && last.marksPossible === 3 && last.correct === false && last.resolved === true && last.authoritative === true, JSON.stringify({ paid: last?.methodScheme, earned: last?.marksEarned, possible: last?.marksPossible }));
     stage = 'the table';
     await page.waitForSelector('[data-mp-criteria]', { timeout: 15000 }).catch(() => {});
     check('the answer card draws the criteria table for the paid reply', await page.locator('[data-mp-criteria]').count() === 1);

@@ -179,11 +179,14 @@ function derivativeWitness(defs,text,above,prompt){
     d=ds[0];
   }else return null;
   if(!new RegExp('(?<![A-Za-z])'+v+'(?![A-Za-z])').test(sides[1]))return null;
-  if(above.some(t=>new RegExp('^\\s*(?:at|when|for|set|let)\\s+'+v+'\\s*=','i').test(t)))return null;
   let want=polyDerivative(d.p);
   if(order===2)want=polyDerivative(want);
   const got=polynomialText(sides[1],v);
   if(!got||polyEqual(got,want))return null;
+  // A preceding value/binding can make the line a point-restricted equality
+  // rather than a global derivative identity. Do not cross a statement whose
+  // scope is uncertain, including a bare x=3 or its TeX/assignment variants.
+  if(above.some(t=>scopeBoundary(t)||writesName(t,v)))return hold('The derivative may be evaluated under an earlier binding of '+v+'. Confirm whether this is an identity before judging it.');
   // The coefficient mismatch itself is exact, including a decimal that
   // binary64 would round to the expected coefficient.
   const term=(c,i)=>{
