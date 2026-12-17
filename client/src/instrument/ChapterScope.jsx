@@ -1,6 +1,8 @@
 import React, { useEffect, useRef } from 'react';
 import { MathText } from '../lib/latex.jsx';
 import { useT } from '../i18n/index.js';
+import { useKitText } from '../diagrams/kitText.js';
+import { CHAPTER_TEXT } from './chapterText.js';
 import { inductionCells, binomialWeights } from './chapters.js';
 
 // The Index scope: the chapter's mathematics drawn on a graduated instrument
@@ -51,14 +53,15 @@ const css = (el, name) => getComputedStyle(el).getPropertyValue(name).trim();
 // These are examples, not generated questions, a proof checker or marks.
 function StaticScope({ figure, topicCount }) {
   const t = useT();
+  const chapterText = useKitText(CHAPTER_TEXT);
   if (figure === 'overview') return (
     <div className="in-scope in-scope-summary" data-instrument-scope="overview">
       <strong>{t('inst.dotpoints')} · {topicCount}</strong>
-      <p>{t('inst.previewOverview')}</p>
+      <p>{chapterText('previewOverview')}</p>
     </div>
   );
   const induction = figure === 'induction';
-  const caption = t(induction ? 'inst.previewInduction' : 'inst.previewBinomial');
+  const caption = chapterText(induction ? 'previewInduction' : 'previewBinomial');
   return (
     <div className="in-scope in-scope-static" data-instrument-scope={figure} role="img" aria-label={caption}>
       {induction ? (

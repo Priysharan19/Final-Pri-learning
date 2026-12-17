@@ -1,3 +1,4 @@
+import { CHAPTER_TEXT } from '../src/instrument/chapterText.js';
 // SYNTHETIC regression for the live 16 Dec 2026 audit. No student data, no service calls.
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
@@ -121,3 +122,9 @@ assert.ok(source('components/CloudAccountPanel.jsx').includes('saleAvailable !==
 assert.ok(source('pages/SettingsLegacy.jsx').includes('saleAvailable === true && sellsPremium(saleAvailable)'));
 assert.ok(source('theme.css').includes('.mcq-opt .mcq-text { flex: 1 1 0%'));
 console.log('AU recovery, history, loading, progress and planner regressions passed');
+
+assert.deepEqual(Object.keys(CHAPTER_TEXT.en), Object.keys(CHAPTER_TEXT.hi));
+for (const key of Object.keys(CHAPTER_TEXT.en)) {
+  assert.ok(CHAPTER_TEXT.en[key].trim() && CHAPTER_TEXT.hi[key].trim(), key);
+  assert.deepEqual(CHAPTER_TEXT.en[key].match(/\{\w+\}/g), CHAPTER_TEXT.hi[key].match(/\{\w+\}/g), key);
+}

@@ -9,6 +9,8 @@ import { PROGRESS_THRESHOLDS, accuracyClaim } from '../engine/progressTruth.js';
 import { practiceHref } from '../lib/practiceLinks.js';
 import { dotpointAvailable } from '../engine/curriculumAvailability.js';
 import ChapterScope from './ChapterScope.jsx';
+import { useKitText } from '../diagrams/kitText.js';
+import { CHAPTER_TEXT } from './chapterText.js';
 import TermGloss from '../components/TermGloss.jsx';
 import Glyph from './Glyph.jsx';
 import TopicGenerator from '../home/TopicGenerator.jsx';
@@ -108,6 +110,7 @@ function NextAction({ action, copy, online, nav, lang }) {
 // carry across to a different chapter or profile.
 function ChapterTopics({ current, track }) {
   const t = useT();
+  const chapterText = useKitText(CHAPTER_TEXT);
   const [expanded, setExpanded] = useState(false);
   const topics = Array.isArray(current.row.dotpoints) ? current.row.dotpoints : [];
   if (!topics.length) return null;
@@ -117,7 +120,7 @@ function ChapterTopics({ current, track }) {
       <div className="in-topic-head">
         <h3 id="in-topics-title">{t('inst.dotpoints')} <small>{topics.length}</small></h3>
         {topics.length > preview && <button type="button" className="in-topic-toggle" aria-expanded={expanded} aria-controls="in-topic-list" data-topic-toggle onClick={() => setExpanded(value => !value)}>
-          {expanded ? t('inst.topicsFewer') : t('inst.topicsMore', { n: topics.length - preview })}
+          {expanded ? chapterText('topicsFewer') : chapterText('topicsMore', { n: topics.length - preview })}
         </button>}
       </div>
       <ul id="in-topic-list" className="in-exs" aria-labelledby="in-topics-title">
