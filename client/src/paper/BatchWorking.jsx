@@ -142,7 +142,7 @@ export default function BatchWorking({ attemptId, destinations, initial, onKept,
         const r=readings[p.id], dest=destinations.find(d=>d.id===mapping[p.id]);
         return <article key={p.id} className="pp-batch-page" data-batch-page={p.id}>
           <h3>{tx('page',{n:p.number})}</h3><img src={p.prepared.dataUrl} alt={tx('page',{n:p.number})}/>
-          {!confirmed?<label>{tx('select')}<select className="input" data-batch-map={p.id} value={mapping[p.id]||''} onChange={e=>{setMapping(m=>({...m,[p.id]:e.target.value}));setReadings(old=>{const next={...old};delete next[p.id];return next;});}}><option value="">{tx('select')}</option>{destinations.map(d=><option key={d.id} value={d.id} disabled={pages.some(other=>other.id!==p.id && mapping[other.id]===d.id)}>{tx('part',{n:d.label})}</option>)}</select></label>:<>
+          {!confirmed?<label>{tx('select')}<select className="input" data-batch-map={p.id} disabled={!!busy} value={mapping[p.id]||''} onChange={e=>{setMapping(m=>({...m,[p.id]:e.target.value}));setReadings(old=>{const next={...old};delete next[p.id];return next;});}}><option value="">{tx('select')}</option>{destinations.map(d=><option key={d.id} value={d.id} disabled={pages.some(other=>other.id!==p.id && mapping[other.id]===d.id)}>{tx('part',{n:d.label})}</option>)}</select></label>:<>
             <p><strong>{tx('part',{n:dest?.label})}</strong></p>
             {r?.kept?<p role="status" data-batch-kept>{tx('kept')}</p>:<>
               {!r?.reading && <button className="btn btn-ghost" type="button" disabled={!!busy} data-batch-read onClick={()=>read(p)}>{busy===p.id?tx('reading'):tx('read')}</button>}

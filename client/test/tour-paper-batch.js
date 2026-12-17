@@ -113,8 +113,9 @@ try {
   await file.setInputFiles([{name:'one.png',mimeType:'image/png',buffer:png(640,360)},{name:'two.png',mimeType:'image/png',buffer:png(600,380)}]);
   await page.waitForFunction(()=>document.querySelectorAll('[data-batch-page]').length===2);
   check('multiple photos use the same local-only page mapper',await page.locator('[data-batch-page] img').count()===2&&wire.length===0);
+  const oldPhoto=await page.locator('[data-batch-page="1"] img').getAttribute('src');
   await file.setInputFiles({name:'work.pdf',mimeType:'application/pdf',buffer:pdf()});
-  await page.waitForFunction(()=>document.querySelectorAll('[data-batch-page]').length===2);
+  await page.waitForFunction(old=>document.querySelectorAll('[data-batch-page]').length===2&&document.querySelector('[data-batch-page="1"] img')?.getAttribute('src')!==old&&!document.querySelector('[data-batch-map="1"]')?.disabled,oldPhoto);
   const p1=page.locator('[data-batch-page="1"]'), p2=page.locator('[data-batch-page="2"]');
   const a=p1.locator('img'), b=p2.locator('img');
   const images=[await a.getAttribute('src'),await b.getAttribute('src')];
@@ -129,6 +130,7 @@ try {
   await page.waitForFunction(()=>document.querySelector('[data-batch-map="2"] option[value="q12b-iii"]')?.disabled===true);
   check('duplicate assignment disabled and incomplete mapping cannot confirm',await m2.locator('option[value="q12b-iii"]').evaluate(o=>o.disabled)&&await confirm.isDisabled());
   await m2.selectOption('q14b-ii');
+  await page.waitForFunction(()=>document.querySelector('[data-batch-confirm]')?.disabled===false);
   check('complete distinct mapping may confirm without reading',await confirm.isEnabled()&&wire.length===0);
   await page.locator('[data-batch-draft="saved"]').waitFor({timeout:15000});
   const beforeReload=wire.length;
