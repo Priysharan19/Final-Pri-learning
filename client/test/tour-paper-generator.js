@@ -78,8 +78,8 @@ async function tour(edition) {
     page.on('response', r => { const u = new URL(r.url()); if (/^\/v1\/exams\/[^/]+\/finish$/.test(u.pathname)) writes.push(r.status()); });
     await page.goto(platform.origin, { waitUntil: 'domcontentloaded' });
     await page.waitForSelector('.auth-wrap, .shell', { timeout: 30000 });
-    await createVerifiedProfile(page, platform, { name: `${label} Paper Student`, year: 10, fromPicker: await page.getByTestId('picker-create-account').count() > 0 });
-    if (edition === 'prithagoras') await switchSyllabus(page, platform, { course: 'nsw', year: 9 });
+    await createVerifiedProfile(page, platform, { name: `${label} Paper Student`, year: edition === 'prithagoras' ? 11 : 10, fromPicker: await page.getByTestId('picker-create-account').count() > 0 });
+    if (edition === 'prithagoras') await switchSyllabus(page, platform, { course: 'nsw', year: 11 });
 
     await page.goto(`${platform.origin}/exams`, { waitUntil: 'domcontentloaded' });
     await page.waitForSelector('[data-paper-generator-entry]', { timeout: 30000 });
@@ -90,9 +90,32 @@ async function tour(edition) {
     check(`${label}: the screen has its heading`, await page.locator('h1').count() === 1);
     check(`${label}: nothing is chosen, so it says to choose a topic`, (await visibleText(page, '[data-gen-summary]')).includes(en['gen.chooseTopics']));
 
+    let arrived, release;
+    const observed = new Promise(resolve=>{arrived=resolve;});
+    const held = new Promise(resolve=>{release=resolve;});
+    const pattern='**/v1/exams/generator/check';
+    let intercepted=false;
+    await page.route(pattern,async route=>{
+      if(intercepted){await route.continue();return;}
+      intercepted=true;
+      const response=await route.fetch();
+      arrived();
+      await held;
+      await route.fulfill({response});
+    });
+    await page.locator('[data-topic]').first().check();
+    await Promise.race([observed,new Promise((_,reject)=>setTimeout(()=>reject(new Error('check did not arrive')),15000))]);
+    try {
+      check(label+': pending check disables generation and printing',await page.locator('[data-gen-start]').isDisabled()&&await page.locator('[data-gen-print]').isDisabled());
+      await page.getByRole('button',{name:en['gen.clear'],exact:true}).click();
+    } finally {release();}
+    await page.waitForTimeout(250);
+    check(label+': clearing topics invalidates the delayed server reply',await page.locator('[data-gen-fit="idle"]').count()===1&&await page.locator('[data-gen-start]').isDisabled());
+    await page.unroute(pattern);
+
     // Keyboard: Tab onto the first topic, Space chooses it.
     // (A printed paper carries text-only questions, so the NSW topics chosen here are ones without figures.)
-    const pick = edition === 'prithagoras' ? ['y9-indices-sci', 'y9-algebra'] : null;
+    const pick = edition === 'prithagoras' ? ['y11-explog', 'y11-polynomials'] : null;
     const first = pick ? page.locator(`[data-topic="${pick[0]}"]`) : page.locator('[data-topic]').first();
     await first.focus();
     await page.keyboard.press('Space');
