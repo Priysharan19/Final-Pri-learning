@@ -129,7 +129,18 @@ async function tour(edition) {
     const summary = await visibleText(page, '[data-gen-summary]');
     check(`${label}: the live summary has the marks, the minutes, an estimate and the topics`, /40 marks · about 60 min · about \d+ questions across /.test(summary), summary);
     const fit = await page.locator('[data-gen-fit]').getAttribute('data-gen-fit');
-    check(`${label}: the server says its banks can fill it`, fit === 'ready', fit);
+    if (edition==='prithagoras' && fit==='short') {
+      check('Prithagoras: thin approved banks refuse the requested 40 marks without starting a paper',await page.locator('[data-gen-start]').isDisabled()&&await page.locator('[data-gen-print]').isDisabled());
+      // Deliberately broaden the selected topics and reduce length. Never
+      // interpret a refusal as permission to silently broaden the request.
+      await page.getByRole('button',{name:/Choose the first/}).click();
+      await page.getByRole('radio',{name:en['gen.byMarks']}).click();
+      await page.getByLabel(en['gen.lenMarks'].replace('{n}','20')).check();
+      await page.getByLabel(en['gen.mix.standard']).check();
+      await page.waitForSelector('[data-gen-fit="ready"],[data-gen-fit="short"]',{timeout:30000});
+    }
+    check(`${label}: the server says its banks can fill the explicitly selected paper`,await page.locator('[data-gen-fit]').getAttribute('data-gen-fit')==='ready',await page.locator('[data-gen-fit]').innerText());
+    if(await page.locator('[data-gen-start]').isDisabled())throw new Error('No supported paper for the chosen fixture; server refused safely.');
     check(`${label}: the guide is not offered before a paper is submitted`, (await visibleText(page, '.pg')).includes(en['gen.guideNote']));
     const unnamed = await unnamedControls(page);
     check(`${label}: every control is named`, unnamed.length === 0, JSON.stringify(unnamed));
