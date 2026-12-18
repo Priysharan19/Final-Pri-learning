@@ -199,6 +199,23 @@ try {
   await page.locator('[data-paper-part="q12b-iii"] [data-paper-keep]').click();
   await page.waitForSelector('[data-paper-part="q12b-iii"] [data-paper-kept="yes"]', { timeout: 30000 });
   check('PHOTO: "Keep" stores the picture with the confirmed reading', true);
+  // A slow replacement locks the whole sitting's submit, the batch entry and
+  // this part's mode controls. A refused replacement must preserve the kept
+  // confirmed answer, rather than turn the photograph into a blank grade.
+  const photoPart=page.locator('[data-paper-part="q12b-iii"]');
+  const oldPreview=await photoPart.locator('.pp-photo-preview').getAttribute('src');
+  let releasePhoto;
+  platform.reader.gate=new Promise(resolve=>{releasePhoto=resolve;});
+  platform.reader.text='[unreadable]';platform.reader.confidence=.1;
+  await photoPart.locator('[data-paper-photo]').setInputFiles({name:'replacement.png',mimeType:'image/png',buffer:png(680,420)});
+  try {
+    await page.waitForFunction(()=>document.querySelector('[data-paper-submit]')?.disabled===true);
+    check('PHOTO: pending replacement disables submit, batch and mode changes',await page.locator('[data-paper-submit]').isDisabled()&&await page.locator('[data-batch-open]').isDisabled()&&await photoPart.locator('[data-paper-mode="typed"]').isDisabled());
+  } finally { releasePhoto(); platform.reader.gate=null; }
+  await page.waitForFunction(()=>document.querySelector('[data-paper-submit]')?.disabled===false,{},{timeout:30000});
+  check('PHOTO: unreadable replacement preserves kept original preview and confirmed answer',await photoPart.locator('.pp-photo-preview').getAttribute('src')===oldPreview&&await photoPart.locator('[data-paper-final]').inputValue()==='4*sqrt(3)+2*pi/3-8'&&await photoPart.locator('[data-paper-kept="yes"]').count()===1);
+  platform.reader.confidence=.6;
+
   platform.reader.text = '1/((2*m-1)*nCr(2*m-2,m-1))';
   await page.locator('[data-paper-part="q14b-ii"]').scrollIntoViewIfNeeded();
   await page.locator('[data-paper-part="q14b-ii"] [data-paper-mode="ink"]').click();
