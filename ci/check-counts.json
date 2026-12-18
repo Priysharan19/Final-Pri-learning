@@ -744,6 +744,7 @@
         {"has":"NSW PAPERS TOUR (G4): PASS — 24/24 checks"},
         {"has":"EXT1 PAPERS TOUR: PASS — 21/21 checks"},
         {"has":"PAPER BATCH TOUR: PASS 20/20","note":"Actual PDF renderer, encrypted draft reload, exact reader and original bytes, real marker with scripted reader."},
+        {"has":"PAPER SITTING TOUR: PASS — 49/49 checks","note":"Multipart writing, question navigator and unreadable replacement preservation, real server with synthetic reader."},
         {"has":"Placement · onboarding → diagnostic → evidence map"},
         {"has":"Phone · every destination reachable at 390px"},
         {"has":"iPhone portrait · safe areas, sticky bar, mode switch, write and photo space"},
