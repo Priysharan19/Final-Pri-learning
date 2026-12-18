@@ -70,6 +70,7 @@ import { PYQ_RECORDS } from '../../client/src/engine/pyq/pyqArchive.js';
 import { pyqPayload } from '../../client/src/engine/pyq/pyqSchema.js';
 import { JEE_BAND_IDS, jeeBandCatalog, jeeBandRecords } from '../../client/src/engine/pyq/jeeBands.js';
 import { OriginalRefused, keepOriginal, originalProof, parseOriginal } from './originalWork.js';
+import { durablePhotoAnnotationFor } from './photoAnnotation.js';
 import { figureHasExternalRef } from './figureRefs.js';
 import { activeArm, activeExperiments, experimentStamp } from './experiments.js';
 import { buildHelpPlan, causeFromWork, helpPlanBodyError, HELP_PLAN_ATTEMPTS, TUTOR_POLICY_EXPERIMENT, TUTOR_POLICY_VERSION, tutorPolicyServerEnabled } from './helpPlan.js';
@@ -1671,14 +1672,20 @@ export function createPracticeRouter(db, { transcribe = transcribeHandwriting, e
         if (!byWorking) workingLatex = readLines.filter(l => cleanLatex(l?.latex)).map(l => ({ text: String(l.text ?? ''), latex: cleanLatex(l.latex) }));
         reading = { text, needsConfirmation, corrected, reused: read.reused === true, recognizedAt: Date.now(),
           studentConfirmed: false, excludedLines: floored.excluded, lineStates,
-          readLines: readLines.map(l => ({ text: String(l?.text ?? ''), confidence: Number(l?.confidence), uncertain: l?.uncertain === true })), floor: floorOf };
+          readLines: readLines.map(l => ({ text: String(l?.text ?? ''), confidence: Number(l?.confidence), uncertain: l?.uncertain === true })),
+          annotationLines: readLines.map(l => ({ text: l?.text, box: l?.box, confidence: l?.confidence, uncertain: l?.uncertain })),
+          annotationSubmitted: (byWorking ? answerLines : stepsSent).filter((_,i) => !floored.excluded.includes(i)), floor: floorOf };
       }
 
       // ── 2. Mark ──────────────────────────────────────────────────────────
       // One round trip: the answer, and the working only when the reply could
       // use it (the answer is right, or a wrong answer resolves the question).
       const marked = await timePhase('marker', () => markerPool().run('practice', {
-        q: forecast.q, answer: markAnswer, working, ...(workingLatex?.length ? { workingLatex } : {}), ...(workingGaps?.length ? { workingGaps } : {}),
+        q: forecast.q, answer: markAnswer, working,
+        // An author-approved stamp can exist while its pay switch is OFF.
+        // Internal display eligibility only; nothing here sets or grants a mark.
+        displayFinalOnly: String(env?.PRI_EDITION ?? '').trim() === 'prithagoras' && String(env?.PRI_METHOD_MARKS ?? '').trim().toLowerCase() !== 'on',
+        ...(workingLatex?.length ? { workingLatex } : {}), ...(workingGaps?.length ? { workingGaps } : {}),
         evidenceIfWrong: evidenceForced || writtenWorking || forecast.spent || ONE_TRY_MODES.includes(forecast.q._practiceMode)
       }, { key: accountId }));
       // Refused before it ran: nothing marked, nothing spent, same key retries.
@@ -1934,12 +1941,18 @@ export function createPracticeRouter(db, { transcribe = transcribeHandwriting, e
             try { read = parent ? JSON.parse(parent.response_json).text ?? null : null; } catch { read = null; }
           } else read = typeof readingProof.text === 'string' ? readingProof.text : null;
         }
-        const kept = await keepOriginal(db, { accountId, edition, questionId: qid, submissionId, attemptId, parsed: original, now,
+        const annotation = resolved && original.kind === 'image' && reading ? durablePhotoAnnotationFor({
+          validatedOriginal:original, questionId:qid, submissionId, attemptId, report:response.stepReport,
+          readLines:reading.annotationLines, submittedLines:reading.annotationSubmitted, floor:reading.floor }) : null;
+        const kept = await keepOriginal(db, { accountId, edition, questionId: qid, submissionId, attemptId, parsed: original, annotation, now,
           reading: { read, confirmed: body.answer, corrected: reading ? reading.corrected : readingProof?.correctedByStudent === true,
             ...(reading ? { studentConfirmed: false, excludedLines: reading.excludedLines, readLines: reading.readLines } : {}),
             receipt: response.reading?.receipt || (typeof body.transcriptionReceipt === 'string' ? body.transcriptionReceipt : null) } });
         if (kept.saved) keptOriginal = kept.row;
         response.original = kept.saved ? { ...originalProof(kept.row), saved: true } : { sha256: original.sha256, saved: false, reason: kept.reason };
+        // Persisted with the original in the grade's transaction; only the
+        // inserted (or previously committed) projection reaches the receipt.
+        if (kept.saved && kept.annotation) response.original.annotation = kept.annotation;
       } else if (original) response.original = { sha256: original.sha256, saved: false, reason: 'not-an-attempt' };
       records.unshift(['practice-grade', idKey, JSON.stringify(response), hash]);
       if (resolved) records.push(['practice-completion', qid, JSON.stringify({ attemptId, submissionId }), hash]);

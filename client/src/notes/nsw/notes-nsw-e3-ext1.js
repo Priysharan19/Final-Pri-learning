@@ -116,7 +116,7 @@ export default {
       {
         title: 'Checking cases is not a proof',
         spec: { kind: 'sequenceExplorer', type: 'arithmetic', first: 1, step: 2, n: 4 },
-        note: 'The terms are the odd numbers $1,3,5,7,\\ldots$ and the partial sums are $1,4,9,16,\\ldots$ Raise $n$ and $S_n$ is always the perfect square $n^2$. Cases like these suggest the formula; only the inductive proof shows it holds for every $n$.'
+        note: 'With the initial first term $a=1$ and common difference $d=2$, the terms are the odd numbers $1,3,5,7,\\ldots$ and their partial sums are $1,4,9,16,\\ldots$ If you change either $a$ or $d$, the general sum is $S_n=\\frac{n}{2}(2a+(n-1)d)$; it need not be $n^2$. Reset to $a=1,d=2$ to explore the odd-number identity. Cases suggest a formula; only an inductive proof establishes it for every $n$.'
       }
     ]
   },

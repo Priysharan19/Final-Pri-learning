@@ -135,6 +135,39 @@ try {
     await page.waitForSelector('[data-testid="choose-topic"]', { timeout: 30000 });
     await online.settled();
     await skipTour();
+    // Home's compact chapter plate exposes every syllabus topic without
+    // sending a student to an unavailable practice target. Use the real
+    // merged registry and the issued forms, not the component's own logic.
+    stage = `${label}: chapter topics disclosure`;
+    check(`${label}: Home identifies the active NSW year and Extension 1 course`, /Year 12.*Mathematics Extension 1/i.test(await page.locator('[data-home-syllabus]').innerText()));
+    check(`${label}: the chapter section has a visible heading and accurate chapter count`, await page.locator('#in-chapters-title').isVisible() && Number(await page.locator('[data-home-chapter-count]').innerText()) === await page.locator('[data-chapter]').count());
+    await page.locator(`[data-chapter="${PAIR.base}"]`).click();
+    const scope = page.locator(label === 'desktop' ? '[data-instrument-plate] [data-instrument-scope]' : '[data-instrument-next] [data-instrument-scope]');
+    check(`${label}: ${NAME} has a relevant, named example, not a generic sine wave`, await scope.getAttribute('data-instrument-scope') === (label === 'desktop' ? 'induction' : 'binomial') && !!await scope.getAttribute('aria-label') && await scope.locator('canvas').count() === 0);
+    const diagramData = await scope.locator(label === 'desktop' ? '[data-proof-layer]' : '[data-binomial-weight]').evaluateAll((els, mode) => els.map(e => Number(e.getAttribute(mode))), label === 'desktop' ? 'data-proof-layer' : 'data-binomial-weight');
+    check(`${label}: the diagram uses the exact mathematical example`, label === 'desktop' ? diagramData.length === 16 && [1,2,3,4].every(n => diagramData.filter(k => k === n).length === 2*n-1) : JSON.stringify(diagramData) === JSON.stringify([1,6,15,20,15,6,1]), JSON.stringify(diagramData));
+    await shot(`entries-${label}-chapter-example.png`);
+    const topicSection = page.locator('[data-home-chapter-topics]');
+    const toggle = topicSection.locator('[data-topic-toggle]');
+    const expectedTopics = T.entryDotpoints(PAIR.base);
+    const list = topicSection.locator('[data-topic-ordinal]');
+    check(`${label}: compact preview shows four of ${expectedTopics.length} topics`, await list.count() === 4 && await toggle.getAttribute('aria-expanded') === 'false');
+    await toggle.focus();
+    await page.keyboard.press('Enter');
+    check(`${label}: keyboard expansion reveals all syllabus topics`, await list.count() === expectedTopics.length && await toggle.getAttribute('aria-expanded') === 'true');
+    const actualTopics = await list.evaluateAll(els => els.map(e => ({ ordinal: Number(e.dataset.topicOrdinal), text: e.querySelector('b')?.textContent, link: e.querySelector('a')?.getAttribute('href') || null, unavailable: !!e.querySelector('[data-topic-unavailable]'), clipped: getComputedStyle(e.querySelector('b')).overflow === 'hidden' })));
+    check(`${label}: full topic text is readable and only available topics link to their exact ordinal`, actualTopics.length === expectedTopics.length && actualTopics.every((r,i) => r.ordinal === i && r.text?.includes(expectedTopics[i].text) && !r.clipped && (offered(expectedTopics[i]) ? r.link && new URL(r.link, platform.origin).searchParams.get('subtopic') === PAIR.base && new URL(r.link, platform.origin).searchParams.get('dotpoint') === String(i) : !r.link && r.unavailable)), JSON.stringify(actualTopics).slice(0,500));
+    check(`${label}: unavailable topics are shown in words with no dead link`, actualTopics.some(r => r.unavailable) && await topicSection.locator('[data-topic-unavailable]').first().innerText().then(t => /no questions yet/i.test(t)));
+    check(`${label}: expanded chapter does not scroll sideways`, await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth));
+    await shot(`entries-${label}-home-topics.png`);
+    await page.keyboard.press('Enter');
+    check(`${label}: collapse restores preview and keyboard focus`, await list.count() === 4 && await toggle.getAttribute('aria-expanded') === 'false' && await toggle.evaluate(e => e === document.activeElement));
+    await toggle.click();
+    await page.locator('[data-chapter="y12-integration"]').click();
+    check(`${label}: a chapter without a suitable plot has an honest compact overview`, await scope.getAttribute('data-instrument-scope') === 'overview' && await scope.locator('canvas,svg').count() === 0 && /available practice/i.test(await scope.innerText()));
+    await page.locator(`[data-chapter="${PAIR.base}"]`).click();
+    check(`${label}: a chapter change resets expansion`, await list.count() === 4 && await toggle.getAttribute('aria-expanded') === 'false');
+    stage = `${label}: the chooser`;
     await page.getByTestId('choose-topic').click();
     await page.getByRole('tab', { name: /^course/i }).click();   // the chooser reopens where it was left
     const course = page.locator('.gen-opt', { hasText: /^Extension 1/ }).first();
@@ -180,12 +213,93 @@ try {
     check(`${label}: the old link lands on the entry's dot point list at the same dot point`, await select.count() === 1 && await select.inputValue() === String(lastOrdinal), await select.count() ? await select.inputValue() : 'no picker');
     check(`${label}: the practice page does not scroll sideways`, await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth) <= 0);
 
+    stage = `${label}: personal task course scope`;
+    await page.goto(`${platform.origin}/tasks`, { waitUntil: 'domcontentloaded' });
+    await page.getByRole('button', { name: /Set myself a task/i }).click();
+    const topics = page.locator('[data-task-topic]');
+    await topics.first().waitFor({ timeout: 30000 });
+    const ids = await topics.evaluateAll(els => els.map(el => el.dataset.taskTopic));
+    const ownIds = new Set(T.collapseList(T.scopeForYear(12, 'ext1').own).map(r => r.id));
+    check(`${label}: personal tasks only offer unique topics within Extension 1 course scope`, ids.length > 0 && ids.includes('me12-induction') && ids.every(id => ownIds.has(id)) && ids.length === new Set(ids).size, JSON.stringify(ids));
+    const inductionTask = topics.filter({ hasText: /induction/i }).first();
+    await inductionTask.click();
+    check(`${label}: selected task topic is accessible and creation enabled`, await inductionTask.getAttribute('aria-pressed') === 'true' && await page.getByRole('button', { name: 'Create task', exact: true }).isEnabled());
+    await inductionTask.click();
+    check(`${label}: clearing the selection disables task creation`, await inductionTask.getAttribute('aria-pressed') === 'false' && await page.getByRole('button', { name: 'Create task', exact: true }).isDisabled());
+    await shot(`entries-${label}-task-scope.png`);
+    if (label === 'desktop') {
+      // The storage layer seals task contents. Read only clear record IDs in
+      // this isolated fixture; verify its title and count through the real UI.
+      const taskIds = () => page.evaluate(async () => {
+        const db = await new Promise((res, rej) => { const r = indexedDB.open('pri-learning'); r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error); });
+        try { return await new Promise((res, rej) => { const r = db.transaction('tasks').objectStore('tasks').getAllKeys(); r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error); }); }
+        finally { db.close(); }
+      });
+      const before = await taskIds();
+      await page.locator('#task-title').fill('Parity scope fixture');
+      await inductionTask.click();
+      await page.getByRole('button', { name: 'Create task', exact: true }).click();
+      const taskRow = page.locator('.task-row', { hasText: 'Parity scope fixture' });
+      await taskRow.waitFor({ timeout: 15000 });
+      const newIds = (await taskIds()).filter(id => !before.includes(id));
+      await page.reload({ waitUntil: 'domcontentloaded' });
+      await taskRow.waitFor({ timeout: 15000 });
+      check('desktop: one personal task and its original ten-question count persist across reload', newIds.length === 1 && await taskRow.count() === 1 && /Personal.*0\/10 answered/.test((await taskRow.innerText()).replace(/\s+/g,' ')), JSON.stringify({newIds,text:await taskRow.innerText()}));
+      await taskRow.getByRole('button', { name: 'Continue', exact: true }).click();
+      await page.waitForSelector('.qpage[data-question-id] .q-prompt', { timeout: 30000 });
+      await online.settled();
+      const issuedTask = await online.issuedShown();
+      check('desktop: continuing the task preserves its ID and issues from the chosen induction topic', new URL(page.url()).searchParams.get('task') === newIds[0] && ['me12-induction','me12-induction-forms'].includes(issuedTask?.generator), JSON.stringify({url:page.url(),issued:issuedTask}));
+    }
+
+
     stage = `${label}: pages with seeded companion rows`;
     await pageChecks(label, '/paper-generator', rowsNamed('.pg-topics li'));
     await pageChecks(label, '/progress', async name => (await page.locator('body').innerText()).split('\n').filter(l => l.trim() === name).length);
     await pageChecks(label, '/plan', async name => page.locator('[data-plan-day]').evaluateAll((days, n) => Math.max(0, ...days.map(d => [...d.querySelectorAll('[data-plan-session]')].filter(s => s.innerText.includes(n)).length)), name));
-    await pageChecks(label, '/review', async name => (await page.locator('body').innerText()).split('\n').filter(l => l.trim() === name).length);
+    // A chapter filter and a saved attempt legitimately repeat the same name.
+    // Check uniqueness within each collection, not across the entire page.
+    await pageChecks(label, '/review', async name => page.locator('[data-history-chapter] option').evaluateAll((els, n) => els.filter(e => e.textContent.trim() === n).length, name));
+    for (const [i, { base }] of T.entryPairs().entries()) {
+      const name = SUBTOPIC_BY_ID[base].name;
+      const options = await page.locator('[data-history-chapter] option').evaluateAll((els, n) => els.filter(e => e.textContent.trim() === n).map(e => e.value), name);
+      const ids = await page.locator('#in-hist-ledger .hist-row').evaluateAll((els, n) => els.filter(e => e.querySelector('.hist-name')?.innerText.trim() === n).map(e => e.dataset.questionId), name);
+      const notebook = await page.locator('[data-notebook-topic]').evaluateAll((els, n) => els.filter(e => e.querySelector('.notebook-chapter')?.innerText.trim() === n).map(e => e.dataset.notebookTopic), name);
+      check(`${label} /review: ${name} has one canonical filter and retains its distinct restored attempt`, options.length === 1 && options[0] === base && ids.length === 1 && ids[0] === `seed-q-${i}`, JSON.stringify({ options, ids }));
+      check(`${label} /review: ${name} has no duplicate notebook topic`, notebook.length <= 1 && notebook.every(id => id === base), JSON.stringify(notebook));
+    }
   }
+  // Recreate the populated Home shown in the reported desktop screenshot.
+  // Only the review endpoint is a fixture; the rest is the real local platform.
+  stage = 'populated Home at split-window and phone widths';
+  const now = Date.now();
+  const fixtureRows = T.entryPairs().map(({base},i) => {
+    const dp = T.entryDotpoints(base).find(offered);
+    return {subtopic: dp.subtopic, dotpoint: dp.id, attempts: 3, correct: 2, lastAt: now - 28*86400000, recall: .4+i*.1, target: .9, dueAt: now-86400000, overdueDays: 1};
+  });
+  const reviewRoute = `${platform.origin}/v1/practice/review-queue`;
+  await page.route(reviewRoute, route => route.fulfill({json:{due:fixtureRows,upcoming:[],dueCount:fixtureRows.length,counted:fixtureRows.length,at:now,spaced:{today:[],todayCount:0}}}));
+  for (const width of [940, 375]) {
+    await page.setViewportSize({width,height:820});
+    await page.goto(platform.origin,{waitUntil:'domcontentloaded'});
+    await page.locator('[data-review-queue-card]').waitFor({timeout:30000});
+    await page.locator('[data-plan-card]').waitFor({timeout:30000});
+    await skipTour();
+    const queue = page.locator('[data-review-queue-card]');
+    const toggle = queue.locator('[data-review-expand]');
+    check(`${width}px: daily goal appears once near the main action`, await page.locator('[data-instrument-week]').count()===1 && await page.locator('.vp-home [data-instrument-week]').count()===1);
+    check(`${width}px: the compact review starts with two items and preserves the full due count`, await queue.locator('[data-review-dotpoint]').count()===2 && await toggle.getAttribute('aria-expanded')==='false' && (await queue.locator('h3').innerText()).includes(String(fixtureRows.length)));
+    check(`${width}px: plan and review fill the study workspace without sideways scrolling`, await page.evaluate(w=>{const box=document.querySelector('[data-home-study-details]').getBoundingClientRect();const p=document.querySelector('[data-plan-card]').getBoundingClientRect();const r=document.querySelector('[data-review-queue-card]').getBoundingClientRect();return document.documentElement.scrollWidth<=innerWidth && (w>680? Math.abs(p.top-r.top)<2 && p.left<r.left && Math.abs(p.width+r.width+16-box.width)<3 : Math.abs(p.width-box.width)<3 && Math.abs(r.width-box.width)<3 && p.bottom<=r.top);},width));
+    await queue.scrollIntoViewIfNeeded();
+    await shot(`entries-${width}-study-workspace.png`);
+    await toggle.focus(); await page.keyboard.press('Enter');
+    check(`${width}px: keyboard expansion preserves every review and its recorded history`, await queue.locator('[data-review-dotpoint]').count()===fixtureRows.length && await toggle.getAttribute('aria-expanded')==='true' && (await queue.innerText()).includes('2 of 3 right so far'));
+    await page.keyboard.press('Enter');
+    check(`${width}px: collapse returns to two items without losing keyboard focus`, await queue.locator('[data-review-dotpoint]').count()===2 && await toggle.evaluate(e=>e===document.activeElement));
+    check(`${width}px: detailed plan remains one click away`, await page.locator('[data-plan-open]').isVisible());
+    check(`${width}px: exact-topic generator uses the available workspace width`, await page.locator('[data-instrument-generator]').evaluate(el=>{const a=el.getBoundingClientRect();const b=el.querySelector('.genbar').getBoundingClientRect();return Math.abs(a.width-b.width)<3;}));
+  }
+  await page.unroute(reviewRoute);
 } catch (err) {
   failures.push(`the tour stopped at "${stage}": ${err.stack || err.message}`);
 } finally {

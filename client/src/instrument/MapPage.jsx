@@ -8,7 +8,7 @@ import { prerequisitesOf, mapStrandOf } from '../engine/prerequisites.js';
 import { nswPrerequisitesOf } from '../engine/prerequisites-nsw.js';
 import { IN_CHAPTER_BY_ID } from '../engine/curriculum-in.js';
 import { practiceHref } from '../lib/practiceLinks.js';
-import { chapterEvidence, colourFor, practiceTrack, scopeFor } from './chapters.js';
+import { chapterEvidence, chapterTopicActivity, colourFor, practiceTrack, scopeFor } from './chapters.js';
 import { layered, layersOf, MAP_W } from './mapLayout.js';
 import TermGloss from '../components/TermGloss.jsx';
 import Working from './Working.jsx';
@@ -178,10 +178,11 @@ export default function MapPage() {
     : scopeName ? t('inst.mapTitleScope', { scope: scopeName }) : t('inst.mapTitle');
   // A plain status line: never a bare number.
   const metaOf = node => {
-    if (node.evidence.attempts === 0) return t('inst.mapMetaNew');
-    const dps = Array.isArray(node.row.dotpoints) ? node.row.dotpoints : [];
-    const practised = dps.filter(d => Number(d.attempts) > 0).length;
-    return dps.length ? t('inst.mapMetaTopics', { n: practised, total: dps.length }) : t('inst.mapMetaAnswers', { count: node.evidence.attempts, n: node.evidence.attempts });
+    const { total, practised, started } = chapterTopicActivity(node.row, node.marks);
+    if (practised) return t('inst.mapMetaTopics', { n: practised, total });
+    if (started) return t('inst.tickStarted', { b: started, n: total });
+    const answers = node.evidence.attempts || Number(node.marks?.questions) || 0;
+    return answers > 0 ? t('inst.mapMetaAnswers', { count: answers, n: answers }) : t('inst.mapMetaNew');
   };
   const H = layout.height;
   // Only a chapter the student points at or focuses lights its links; at rest the map is even.

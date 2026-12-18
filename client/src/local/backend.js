@@ -2,6 +2,9 @@
 // Pri Learning · Local backend — the entire platform running on this device.
 // Implements every API the UI uses against IndexedDB. No network required.
 // ─────────────────────────────────────────────────────────────────────────────
+import { originalProofForRestoredAttempt } from '../platform/restoredOriginalProof.js';
+import { remoteEventPrefix } from '../platform/syncReplicaState.js';
+import { savedHistoryFeedback, savedHistoryOriginal } from './historyFeedback.js';
 import { derivedMetaOff } from '../engine/derivedMetaOff.js';
 import { angleUnitOfSuffix } from '../engine/units.js';
 import {
@@ -5270,17 +5273,27 @@ const routes = {
     // the chapter, difficulty, the verdict, the server-certified marks when
     // the server sent them, and when — newest restored attempt per question,
     // only for a question this device has no row of its own for. Nothing is
-    // invented: no prompt (it never arrived), no answer, no retry (there is no
-    // question to retry), no detail to open.
+    // invented: no prompt (it never arrived), no answer or retry. When the
+    // original server event named a kept original, it can be fetched with
+    // its own identity and checked digest. No paper content travels here.
     const local = new Set(allRows.map(r => r.id));
     const restoredByQ = {};
     for (const a of attempts) {
       if (!a.remoteEventId || !a.questionId || local.has(a.questionId)) continue;
       restoredByQ[a.questionId] = a;   // latest wins (answer order)
     }
-    for (const a of Object.values(restoredByQ)) {
+    // Read the bounded replica cache only for legacy restored attempts whose
+    // original proof has not been recorded. A missing/evicted event remains
+    // history without a preview; never reconstruct a proof from a verdict.
+    const restored = Object.values(restoredByQ);
+    const legacyIds = new Set(restored.filter(a => !a.restoredOriginalProof && a.remoteDeviceId === 'server-grader').map(a => remoteEventPrefix(p.id)+a.remoteEventId));
+    const cached = legacyIds.size
+      ? new Map((await all('device').catch(() => [])).filter(row => legacyIds.has(row.id)).map(row => [row.id, row]))
+      : new Map();
+    for (const a of restored) {
       const inChapter = indiaChapter(a.subtopic);
       const certified = Number.isInteger(a.marksEarned) && Number.isInteger(a.marksPossible);
+      const savedOriginal = originalProofForRestoredAttempt(a, p.id, cached.get(remoteEventPrefix(p.id)+a.remoteEventId));
       list.push({
         id: a.questionId, subtopic: inChapter ? inChapter.id : entryIdOf(a.subtopic),
         subtopicName: inChapter?.name || SUBTOPIC_BY_ID[a.subtopic]?.name || a.subtopic,
@@ -5288,7 +5301,8 @@ const routes = {
         multipart: false, prompt: '',
         difficulty: a.difficulty, mode: a.mode,
         correct: !!a.correct, answerGiven: '',
-        viaInk: !!a.viaInk, hasInk: false, hasPhoto: false, hasScribble: false,
+        viaInk: !!a.viaInk || savedOriginal?.kind === 'strokes', hasInk: savedOriginal?.kind === 'strokes', hasPhoto: savedOriginal?.kind === 'image', hasScribble: false,
+        ...(savedOriginal ? { savedOriginal } : {}),
         bookmarked: marked.has(a.questionId),
         needsLook: false,
         canRetry: false,
@@ -5462,6 +5476,10 @@ const routes = {
     const ink = await get('inks', params.id);
     return {
       question: sanitize(q, row),
+      // Text that was already disclosed with this resolved submission. No
+      // new judgement, solution disclosure, or reconstructed page geometry.
+      savedFeedback: savedHistoryFeedback(row),
+      savedOriginal: savedHistoryOriginal(row),
       solution: q.multipart
         // A server-marked paper's parts carry the solutions its result disclosed.
         ? row.examServer

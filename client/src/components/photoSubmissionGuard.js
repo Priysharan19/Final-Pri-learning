@@ -27,6 +27,12 @@ export function definitiveSubmissionRefusal(error) {
 // owner can move these P0 diagnostics into parity-checked keys. Neither branch
 // of this copy can claim a PDF has been fully verified when only page 1 was.
 const hindi = lang => String(lang || '').toLowerCase().startsWith('hi');
+// A raster failure is not a mathematical error and must not generate a mark.
+export function pdfIncompleteWarning(language, rendered, total) {
+  if (hindi(language)) return `PDF के ${total || '?'} में से ${rendered} पेज खुल पाए। पूरा दस्तावेज़ नहीं खुला; कोई अंक नहीं दिए गए। दूसरी फ़ाइल चुनें या एक पेज की फ़ोटो लगाएँ।`;
+  return `Only ${rendered} of ${total || 'an unknown number of'} PDF pages could be opened. The document is incomplete; no grade has been recorded. Choose another file or attach a single-page photo.`;
+}
+
 export function pdfReceiptWarning(language, pages) {
   return hindi(language)
     ? `इस PDF में ${pages} पेज हैं। आप पढ़े गए हल को देख सकते हैं, लेकिन अभी ऑनलाइन फ़ोटो-जाँच केवल एक तस्वीर की पुष्टि कर सकती है। जाँच के लिए एक पेज की फ़ोटो लगाएँ, या उत्तर जाँचकर टाइप करें।`

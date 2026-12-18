@@ -124,3 +124,34 @@
   .pp-back { min-height: var(--tap-min); display: flex; align-items: center; }
   .pp-back > a { display: inline-flex; align-items: center; min-height: var(--tap-min); }
 }
+
+/* Batch working: bounded local previews, a clear destination for each page,
+   and explicit reading/keeping controls. No fixed overlays on a small screen. */
+.pp-batch-open { margin-top: var(--space-4); white-space: normal; }
+.pp-batch { display:grid; gap:var(--space-3); padding:var(--space-4); border:1px solid var(--hairline-strong); border-radius:var(--radius); background:var(--surface-raised); }
+.pp-batch p, .pp-batch h2, .pp-batch h3 { margin:0; }
+.pp-batch-file, .pp-batch-page label { display:grid; gap:var(--space-2); min-width:0; font-size:var(--text-sm); }
+.pp-batch-file input, .pp-batch-page select, .pp-batch-page textarea { width:100%; min-width:0; max-width:100%; box-sizing:border-box; }
+.pp-batch-grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,200px),1fr)); gap:var(--space-3); }
+.pp-batch-page { display:grid; align-content:start; gap:var(--space-3); min-width:0; border:1px solid var(--hairline); border-radius:var(--radius-sm); padding:var(--space-3); }
+.pp-batch-page img { width:100%; max-height:280px; object-fit:contain; background:white; border-radius:var(--radius-sm); }
+.pp-batch-page .pp-read-lines { overflow-wrap:anywhere; }
+
+.pp-photo-preview { display:block; max-width:100%; max-height:320px; object-fit:contain; border-radius:var(--radius-sm); margin-top:var(--space-3); background:white; }
+
+/* A quiet, responsive overview of actual question-part completion. Text
+   counts work without colour. No motion unless the user permits it. */
+.pp-nav { display:grid; gap:var(--space-3); margin:var(--space-5) 0; padding:var(--space-4); border:1px solid var(--hairline); border-radius:var(--radius); background:var(--surface-raised); }
+.pp-nav-head { display:flex; gap:var(--space-2); align-items:baseline; flex-wrap:wrap; justify-content:space-between; }
+.pp-nav-head h2 { margin:0; }
+.pp-nav progress { width:100%; height:8px; accent-color:var(--accent); }
+.pp-nav-grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(48px,1fr)); gap:var(--space-2); }
+.pp-nav-tile { min-width:0; min-height:52px; display:grid; place-items:center; align-content:center; gap:2px; padding:4px; border:1px solid var(--control-border); background:var(--paper); color:var(--ink); border-radius:var(--radius-sm); cursor:pointer; font:inherit; }
+.pp-nav-tile small { font-size:var(--text-sm); color:var(--ink-2); overflow-wrap:anywhere; }
+.pp-nav-tile[data-nav-state="partial"] { border-color:var(--accent); }
+.pp-nav-tile[data-nav-state="complete"] { background:var(--accent-soft); border-color:var(--accent); }
+.pp-nav-tile:disabled { cursor:default; opacity:.6; }
+.pp-nav-tile:focus-visible,.pp-question h3:focus-visible,.pp-part:focus-visible { outline:2px solid var(--accent); outline-offset:3px; }
+.pp-nav-next { justify-self:start; }
+.pp-question h3,.pp-part { scroll-margin-top:88px; }
+@media(prefers-reduced-motion:no-preference){.pp-nav-tile{transition:background-color 120ms ease,border-color 120ms ease;}}

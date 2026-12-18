@@ -2,11 +2,11 @@ import React, { useState } from 'react';
 import { displayName, oneSessionPerTopic } from '../engine/curriculum.js';
 import { useNavigate } from 'react-router-dom';
 import { useApp } from '../App.jsx';
-import { useT } from '../i18n/index.js';
+import { useLanguage } from '../i18n/index.js';
 import { formatDate, formatWeekday } from '../lib/locale.js';
 import { usePlan } from './usePlan.js';
 import { PLAN_LIMITS } from './studyPlan.js';
-import { SESSION_TYPE_KEYS, reasonText, sessionHref } from './copy.js';
+import { weekBudgetNote, SESSION_TYPE_KEYS, reasonText, sessionHref } from './copy.js';
 import Icon from '../components/Icon.jsx';
 
 // The Plan page: every week of the plan as a list of days, each day's sessions
@@ -19,7 +19,7 @@ const WEEKDAYS = [0, 1, 2, 3, 4, 5, 6];
 
 export default function PlanPage() {
   const { user } = useApp();
-  const t = useT();
+  const { t, language } = useLanguage();
   const nav = useNavigate();
   const { plan, progress, settings, update, loading } = usePlan(user);
   const [week, setWeek] = useState(0);
@@ -43,6 +43,9 @@ export default function PlanPage() {
         </div>
       )}
 
+      {current && current.minutes !== settings.weeklyMinutes && (
+        <p className="muted" role="status">{weekBudgetNote(language, current.minutes, settings.weeklyMinutes, PLAN_LIMITS.minSession)}</p>
+      )}
       {plan && (
         <div role="tablist" aria-label={t('nav.plan')} className="row" style={{ gap: 6, flexWrap: 'wrap', marginBottom: 14 }}>
           {plan.weeks.map(w => (

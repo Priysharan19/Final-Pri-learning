@@ -936,7 +936,7 @@ export default function CloudAccountPanel() {
       {(() => {
         const note = nativeStoreKit && appleProducts.length
           ? t('cloud.appleAuthorityNote')
-          : sellsPremium(saleAvailable) ? pricingText(pricing, t) : '';
+          : saleAvailable !== null && sellsPremium(saleAvailable) ? pricingText(pricing, t) : '';
         return note ? <div className="muted" style={{ marginTop: 14, fontSize: 12.5 }}>{note}</div> : null;
       })()}
 

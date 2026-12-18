@@ -11,7 +11,9 @@
 //     until the Finger toggle is on; then fingers write again;
 //   · the shell reports stylusSeen live (device.facts);
 //   · rotation keeps the ink;
-//   · the shared recognizer reads the handwriting and the attempt is marked.
+//   · the server reads the handwriting on the student's explicit Mark press,
+//     and its scripted below-floor reading is not marked as mathematical work.
+// Automatic first-use consent is independently exercised in tour-auto-read.js.
 // Stroke metrics (events, samples, kept points, gaps, delivery latency) are
 // logged as SYNTHETIC / EMULATOR evidence. Injected input says nothing about
 // real finger, S Pen or USI quality — that stays a physical gate.
@@ -128,6 +130,21 @@ class InkInputTest {
         throw AssertionError("ink metrics were never answered in 30 s (each try: $seen)")
     }
 
+    /** The fixture's existing, read-only oracle — no answers are requested. */
+    private fun completedMarks(): Int {
+        val args = InstrumentationRegistry.getArguments()
+        val base = args.getString("priOracle", "")
+        val token = args.getString("priOracleToken", "")
+        assertTrue("the read-only grade oracle is configured", base.isNotEmpty() && token.isNotEmpty())
+        val conn = java.net.URL("$base/marked").openConnection() as java.net.HttpURLConnection
+        conn.connectTimeout = 10_000; conn.readTimeout = 10_000
+        conn.setRequestProperty("X-Pri-Oracle", token)
+        return try {
+            assertEquals("the fixture oracle answers /marked", 200, conn.responseCode)
+            JSONObject(conn.inputStream.bufferedReader().readText()).getJSONArray("completed").length()
+        } finally { conn.disconnect() }
+    }
+
     /** One stroke of real MotionEvents across the canvas at height fraction fy. */
     private fun stroke(s: ActivityScenario<MainActivity>, tool: Int, fy: Float, fx0: Float = 0.2f, fx1: Float = 0.6f, steps: Int = 24) {
         // After a toolbar mode change the canvas can reflow outside the actual
@@ -171,6 +188,13 @@ class InkInputTest {
                 y0 >= loc[1] && y1 < loc[1] + viewSize[1]
         } while (!fits && System.currentTimeMillis() < deadline)
         assertTrue("canvas input bounds exceed app WebView after reflow: x=$x0..$x1, y=$y0..$y1, window=${loc[0]},${loc[1]}+${viewSize[0]}x${viewSize[1]}; $layout", fits)
+        // A rectangle inside the native view is not sufficient: a consent
+        // scrim or another editor can cover it. Diagnose this before issuing
+        // the real MotionEvents, never replace them with DOM events.
+        val hit = eval(s, """(function(){var c=[].slice.call(document.querySelectorAll('.ink-canvas')).pop();
+            var r=c.getBoundingClientRect();var e=document.elementFromPoint(r.left+r.width*$fx0,r.top+r.height*$fy+4);
+            return e===c?true:{target:e?e.className:null,permission:!!document.querySelector('[data-reader-permission-sheet]')};})()""")
+        assertEquals("the actual stroke starts on the live, unobscured canvas: $hit", "true", hit)
         val stylus = tool == MotionEvent.TOOL_TYPE_STYLUS || tool == MotionEvent.TOOL_TYPE_ERASER
         val props = arrayOf(MotionEvent.PointerProperties().apply { id = 0; toolType = tool })
         val source = if (stylus) InputDevice.SOURCE_STYLUS or InputDevice.SOURCE_TOUCHSCREEN else InputDevice.SOURCE_TOUCHSCREEN
@@ -202,6 +226,29 @@ class InkInputTest {
             assumeTrue("the WebView is below the floor on this image", supported)
             // Account-first (#477): Home only once the gate has let the signed-in student in.
             waitFor(s, AccountFirst.HOME_OPEN, 90_000)
+            val marksBefore = completedMarks()
+            // This is the manual-read gesture scenario. The current product
+            // defaults to automatic reading (and first-use consent can cover
+            // the canvas after a pause). Use the real supported device
+            // preference, not a mock permission or disabled reader.
+            val wasManual = eval(s, "localStorage.getItem('pri.autoRead')==='off'") == "true"
+            assertEquals("manual reading preference is set for this gesture scenario", "true",
+                eval(s, "(function(){localStorage.setItem('pri.autoRead','off');return localStorage.getItem('pri.autoRead')==='off';})()"))
+            try {
+            // Observe actual server replies through the native bridge. The
+            // typed reading is now deliberately hidden before marking; do not
+            // force it onto the screen or intercept/change a request. Keep
+            // only the synthetic reader's evidence and the count of grades.
+            assertEquals("the native server-response observer is installed", "true", eval(s, """(function(){
+                window.__inkTestReads=[];window.__inkTestGrades=0;
+                window.__inkTestReply=function(e){try{var m=JSON.parse(e.data),r=m.result;
+                    if(!m.ok||!r||typeof r.body!=='string'||r.status<200||r.status>=300)return;
+                    var b=JSON.parse(r.body),t=b.transcription;
+                    if(t&&typeof t.text==='string')window.__inkTestReads.push({engine:t.engine,text:t.text,
+                        confidence:t.confidence,floor:t.confidenceFloor,needsConfirmation:t.needsConfirmation});
+                    if(b.authoritative===true&&(typeof b.attemptId==='string'||b.resolved===true))window.__inkTestGrades++;
+                }catch(_){}};
+                priBridge.addEventListener('message',window.__inkTestReply);return true;})()"""))
             // Exercise real app navigation, as the passing ShellJourneyTest
             // does. A synthetic popstate need not mount the React route.
             // Still require a genuine Practice question before any ink check.
@@ -279,8 +326,15 @@ class InkInputTest {
             m = metrics(s)
             assertTrue("after a pen, a finger touch is rejected (palm) and draws nothing",
                 m.getJSONObject("rejected").getInt("touchAfterPen") >= 1 && m.getJSONArray("strokes").length() == strokesBefore && inkPixels(s) == pixelsBefore)
-            eval(s, "[].slice.call(document.querySelectorAll('button.ink-tool')).find(function(b){return /Finger/.test(b.textContent)}).click()")
-            Thread.sleep(1000)
+            val fingerSwitch = """(function(){var c=[].slice.call(document.querySelectorAll('.ink-canvas-live')).pop();
+                var a=c&&c.closest('.ink-answer');return a&&a.querySelector('button.ink-tool[aria-label="Draw with a finger as well as a Pencil"]');})()"""
+            assertEquals("the live editor's Finger toggle is off after palm rejection", "true",
+                eval(s, "(function(){var b=$fingerSwitch;return !!b&&b.getAttribute('aria-pressed')==='false';})()"))
+            assertEquals("the active editor's Finger toggle can be pressed", "true",
+                eval(s, "(function(){var b=$fingerSwitch;if(!b||b.disabled)return false;b.click();return true;})()"))
+            waitFor(s, "(function(){var b=$fingerSwitch;return !!b&&b.getAttribute('aria-pressed')==='true';})()")
+            assertEquals("no consent sheet obscures the manual-write gesture", "false",
+                eval(s, "!!document.querySelector('[data-reader-permission-sheet]')"))
             val widthBefore = canvasWidth(s)
             val bandBefore = bandPixels(s, 0.7f, 0.9f)
             stroke(s, MotionEvent.TOOL_TYPE_FINGER, 0.8f)
@@ -316,42 +370,63 @@ class InkInputTest {
             val bandErased = bandPixels(s, 0.42f, 0.48f)
             assertTrue("the stylus eraser end removes that stroke ($bandErased px left, was $bandInked)", bandErased <= bandEmpty + 5)
 
-            // ── reading is the server's job (owner decision: server-only) ────
-            // Signed in against the fixture server (#477), started with its
-            // SYNTHETIC reader (scripts/synthetic-reader-server.mjs: the model
-            // hop is a scripted stand-in answering "7"), the strokes are read by
-            // the server and never on the device: the reading the card shows is
-            // the server's, labelled as such, and carries the stand-in's text.
-            // Read on request (#440): nothing is read until the student presses
-            // Read my answer — writing, erasing and rotating send nothing.
-            waitFor(s, "!!document.querySelector('[data-ink-read]')", 30_000)
+            // ── reading is the server's job (owner decision: server-only) ───
+            // Current UI: Mark my working reads silently, then marks only
+            // judgeable lines. The fixture's synthetic reader returns "7" at
+            // .6, below the real .82 floor. Its attempt must remain unmarked.
             Thread.sleep(2000)
-            assertEquals("nothing is read before the student presses Read my answer", "false",
-                eval(s, "!!document.querySelector('.ink-preview .ink-line[data-text]')"))
+            assertEquals("manual mode has made no server reading while writing, erasing or rotating", "0",
+                eval(s, "window.__inkTestReads.length"))
+            assertEquals("no reading preview or obsolete Read button appears before marking", "false",
+                eval(s, "!!document.querySelector('.ink-preview .ink-line[data-text], [data-ink-read]')"))
             // D17: the first read of a profile meets the one-time prompt naming
-            // OpenAI. Nothing is read while it is open; the student's accept is
-            // the go-ahead. (An install that already accepted is not asked.)
-            val acceptedBefore = eval(s, "(function(){try{var r=JSON.parse(localStorage.getItem('pri-reader-permission-v1')||'{}');return Object.keys(r).some(function(k){return r[k]&&r[k].choice==='accepted'&&r[k].version===1;});}catch(e){return false;}})()") == "true"
-            assertEquals("the press reaches the Read my answer button", "true",
-                eval(s, "(function(){var b=document.querySelector('[data-ink-read]');if(!b)return false;b.click();return true;})()"))
+            // OpenAI. No server reading arrives while it is open. An install
+            // that already accepted is not asked again.
+            val acceptedBefore = eval(s, "(function(){try{var r=JSON.parse(localStorage.getItem('pri-reader-permission-v1')||'{}');var pid=localStorage.getItem('pri-current-profile');var p=pid&&r['p:'+pid];return !!p&&p.choice==='accepted'&&p.version===2;}catch(e){return false;}})()") == "true"
+            val markButton = """(function(){var b=document.querySelector('button[data-tour="submit"]');return b&&!b.disabled&&/Mark my working/.test(b.textContent)?b:null;})()"""
+            waitFor(s, "!!$markButton")
+            assertEquals("the press reaches the real Mark my working button", "true",
+                eval(s, "(function(){var b=$markButton;if(!b)return false;b.click();return true;})()"))
             if (!acceptedBefore) {
-                val sheet = waitFor(s, "(function(){var d=document.querySelector('[data-reader-permission-sheet=\"ink\"]');return d?d.innerText:false;})()", 30_000)
+                val sheet = waitFor(s, """(function(){var d=document.querySelector('[data-reader-permission-sheet="ink"]');return d?d.innerText:false;})()""", 30_000)
                 assertTrue("the prompt before the first read names OpenAI: $sheet", sheet.contains("OpenAI"))
                 Thread.sleep(1500)
-                assertEquals("nothing is read while the permission prompt is open", "false",
-                    eval(s, "!!document.querySelector('.ink-preview .ink-line[data-text]')"))
+                assertEquals("no server reading arrives while the permission prompt is open", "0",
+                    eval(s, "window.__inkTestReads.length"))
+                assertEquals("nothing is marked while consent is outstanding", "0",
+                    eval(s, "window.__inkTestGrades"))
                 assertEquals("the student accepts the prompt", "true",
                     eval(s, "(function(){var b=document.querySelector('[data-reader-permission=\"accept\"]');if(!b)return false;b.click();return true;})()"))
             }
-            val read = waitFor(s, "(function(){var p=document.querySelector('.ink-preview');if(!p)return false;var n=p.querySelector('.ink-status');var l=p.querySelector('.ink-line[data-text]');return n&&l?(n.innerText.trim()+'|'+l.getAttribute('data-text')):false;})()", 30_000).trim('"')
-            assertTrue("the card shows a reading made on Pri's server: $read", read.startsWith("Read on the server"))
-            assertEquals("the reading is the server reader's (synthetic stand-in), not the device's: $read", "7", read.substringAfter('|'))
+            val response = JSONObject(waitFor(s, "window.__inkTestReads.length?window.__inkTestReads[0]:false", 30_000))
+            assertEquals("the server's synthetic reader supplied this actual response", "cloud-synthetic-reader", response.getString("engine"))
+            assertEquals("the reading is the server reader's (synthetic stand-in), not the device's", "7", response.getString("text"))
+            assertEquals("the stand-in's actual low confidence is unchanged", 0.6, response.getDouble("confidence"), 0.0001)
+            assertTrue("the reading is below the server floor and is not fit for marking",
+                response.getDouble("confidence") < response.getDouble("floor") && response.getBoolean("needsConfirmation"))
+            waitFor(s, "!!document.querySelector('[data-final-answer-unreadable=true], [data-working-unreadable]')", 30_000)
+            assertEquals("the typed reading remains hidden", "false",
+                eval(s, "!!document.querySelector('.ink-preview .ink-line[data-text], [data-mp-reading]')"))
+            assertEquals("this one Mark press produced exactly one server reading", "1",
+                eval(s, "window.__inkTestReads.length"))
+            assertEquals("the unreadable work produces no authoritative grade", "0",
+                eval(s, "window.__inkTestGrades"))
+            assertEquals("the fixture server's completed marks are unchanged", marksBefore, completedMarks())
+            assertEquals("the question is not resolved or shown as marked", "false",
+                eval(s, "!!document.querySelector('.qpage[data-phase=resolved], [data-marked-page], [data-q-marked], .editor-shell[data-marked=yes]')"))
             assertTrue("the ink is kept on the page", inkPixels(s) > 0)
 
             m = metrics(s)
             Log.i("PRITEST", "ink metrics (SYNTHETIC / EMULATOR): " + m.toString())
             val strokes: JSONArray = m.getJSONArray("strokes")
             for (i in 0 until strokes.length()) assertEquals("no stroke was cancelled", false, strokes.getJSONObject(i).getBoolean("cancelled"))
+            } finally {
+                // Restore the supported device preference and remove only our
+                // observer, including on failures. No consent is fabricated.
+                eval(s, "(function(){try{if(window.__inkTestReply)priBridge.removeEventListener('message',window.__inkTestReply);}catch(_){};" +
+                    (if (wasManual) "localStorage.setItem('pri.autoRead','off');" else "localStorage.removeItem('pri.autoRead');") +
+                    "delete window.__inkTestReply;delete window.__inkTestReads;delete window.__inkTestGrades;return true;})()")
+            }
         }
     }
 
