@@ -167,6 +167,12 @@ try {
   }
   check('keyboard: arrow keys choose within a multiple-choice question', await page.locator('[data-paper-choice="q5"] input:checked').count() === 1);
   check('every chosen option is marked as chosen', await page.locator('.pp-choice .pp-opt.is-on').count() === 9);
+  check('NAV: question tiles reflect actual answers, including untouched question ten',await page.locator('[data-nav-question="1"]').getAttribute('data-nav-state')==='complete'&&await page.locator('[data-nav-question="10"]').getAttribute('data-nav-state')==='empty');
+  await page.locator('[data-nav-next]').click();
+  check('NAV: first unanswered jump focuses the real unanswered part',await page.evaluate(()=>document.activeElement?.id==='pp-part-q10'));
+  await page.locator('[data-nav-question="2"]').click();
+  check('NAV: question tile focuses the actual question heading',await page.evaluate(()=>document.activeElement?.id==='pp-q-q2'));
+
   await page.locator('[data-paper-question="1"]').scrollIntoViewIfNeeded();
   await page.screenshot({ path: join(SHOTS, '03-section-1-390.png') });
 
@@ -244,6 +250,8 @@ try {
   check('resume: the typed final answer is back', (await page.locator('[data-paper-answer="q11a-iii"] [data-final-answer]').inputValue()) === '162*sqrt(58)-1044');
   check('resume: the written proof is back', (await page.locator('[data-paper-part="q11b-i"] [data-paper-ruled]').inputValue()).startsWith('Base case n=1'));
   check('resume: the clock stays switched off', await page.locator('[data-paper-timer]').count() === 0);
+  check('NAV: progress and status survive reload without new marks',await page.locator('[data-nav-question="11"]').getAttribute('data-nav-state')==='partial'&&await page.locator('[data-nav-question="10"]').getAttribute('data-nav-state')==='empty');
+
 
   // ── Nothing secret reached the page before Submit ───────────────────────────
   const before = seen.filter(r => r.method !== 'POST' || !/\/submit$/.test(r.url));
@@ -269,6 +277,8 @@ try {
   // ── The result ──────────────────────────────────────────────────────────────
   const totals = (await page.locator('[data-paper-totals]').innerText()).trim();
   check('the honest totals line', totals === 'Marked by Pri: 11 of 20 marks available to automatic marking; 50 marks are self-checked.', totals);
+  check('NAV: after submission the tile shows only authoritative marked points',await page.locator('[data-nav-question="1"]').innerText().then(x=>x.includes('0/1'))&&await page.locator('[data-nav-question="2"]').innerText().then(x=>x.includes('1/1')));
+
   check('a wrong option is called wrong and a right one right', await page.locator('[data-paper-part="q1"] [data-paper-verdict="incorrect"]').count() === 1 && await page.locator('[data-paper-part="q2"] [data-paper-verdict="correct"]').count() === 1);
   check('the blank question says no answer', await page.locator('[data-paper-part="q10"] [data-paper-verdict="unanswered"]').count() === 1);
   check('a right final answer is marked right, by Pri, for the 1 mark it carries', (await page.locator('[data-paper-part="q11a-iii"] [data-paper-verdict]').innerText()).includes('Final answer right') && (await page.locator('[data-paper-part="q11a-iii"] .pp-verdict').innerText()).includes('1 of 1 marked by Pri'));
