@@ -124,6 +124,12 @@ export default function PaperSitting() {
   const [batch,setBatch] = useState(null);
   const [batchOpening,setBatchOpening] = useState(false);
   const submitLock = useRef(false);
+  const activePhotoOps = useRef(new Set());
+  const [photoBusy,setPhotoBusy] = useState(false);
+  const photoOperation = useCallback((id,on) => {
+    if(on) activePhotoOps.current.add(id); else activePhotoOps.current.delete(id);
+    setPhotoBusy(activePhotoOps.current.size > 0);
+  },[]);
   const [attempt, setAttempt] = useState(null);
   const [loadError, setLoadError] = useState(null);
   const [answers, setAnswers] = useState({});
@@ -198,13 +204,15 @@ export default function PaperSitting() {
       }
       dirty.current = new Set();
       setSave('saving');
+      const timer=timerRef.current;
+      timerRef.current=null;
       try {
-        await saveAnswers(attemptId, { answers: payload, ms: Math.round(elapsedRef.current), ...(timerRef.current ? { timer: timerRef.current } : {}) });
-        timerRef.current = null;
-        setSave(dirty.current.size ? 'pending' : 'saved');
+        await saveAnswers(attemptId, { answers: payload, ms: Math.round(elapsedRef.current), ...(timer ? { timer } : {}) });
+        setSave(dirty.current.size || timerRef.current!==null ? 'pending' : 'saved');
         return true;
       } catch (e) {
         for (const id of ids) dirty.current.add(id);
+        if(timerRef.current===null)timerRef.current=timer;
         setSave(e?.code === 'PAPER_ATTEMPT_SUBMITTED' ? 'saved' : 'failed');
         return false;
       }
@@ -253,7 +261,7 @@ export default function PaperSitting() {
 
   const batchDestinations = leaves.filter(l => l.part.answerType !== 'mcq' && !answered(answers[l.part.id])).map(l => ({id:l.part.id,label:String(l.question.number)+l.label,keyed:l.part.checks==='pri'}));
   async function openBatch() {
-    if(batch || batchOpening || submitting || !batchDestinations.length) return;
+    if(batch || batchOpening || submitting || activePhotoOps.current.size || !batchDestinations.length) return;
     setBatchOpening(true);setSubmitError(null);
     clearTimeout(saveTimer.current);
     try {
@@ -275,7 +283,7 @@ export default function PaperSitting() {
   // Submit all
   const empty = useMemo(() => leaves.filter(l => !answered(answers[l.part.id])), [leaves, answers]);
   async function doSubmit() {
-    if (submitLock.current || batch || batchOpening) return;
+    if (submitLock.current || batch || batchOpening || activePhotoOps.current.size) return;
     submitLock.current = true;
     setSubmitting(true); setSubmitError(null); setConfirming(false);
     try {
@@ -331,7 +339,7 @@ export default function PaperSitting() {
         <p className="muted">{t('paper.meta', { marks: paper.totalMarks, time: paper.workingTime })}</p>
         {!submitted && <PaperTimer on={timerOn} onToggle={toggleTimer} elapsedMs={elapsed} readingMs={readingMs} workingMs={workingMs} />}
         {!submitted && <p className="muted pp-howto">{t(single ? 'paper.howtoQuestion' : 'paper.howto')}</p>}
-        {!submitted && !batch && batchDestinations.length > 0 && <button type="button" className="btn btn-ghost pp-batch-open" data-batch-open disabled={submitting||batchOpening} onClick={openBatch}>{batchText('open')}</button>}
+        {!submitted && !batch && batchDestinations.length > 0 && <button type="button" className="btn btn-ghost pp-batch-open" data-batch-open disabled={submitting||batchOpening||photoBusy} onClick={openBatch}>{batchText('open')}</button>}
       </header>
 
       {submitted && (
@@ -353,7 +361,7 @@ export default function PaperSitting() {
             <article key={q.id} className="pp-question" aria-labelledby={`pp-q-${q.id}`} data-paper-question={q.number}>
               <h3 id={`pp-q-${q.id}`} className="pp-h3">{t('paper.question', { n: q.number })}<span className="pp-marks"> {marksWord(t, q.marks)}</span></h3>
               {q.stem.length > 0 && <div className="pp-stem"><Blocks blocks={q.stem} attemptId={attemptId} /></div>}
-              <Parts parts={q.parts} depth={0} attemptId={attemptId} answers={answers} change={change} register={register} disabled={submitted || submitting || !!batch || batchOpening}
+              <Parts parts={q.parts} depth={0} attemptId={attemptId} answers={answers} change={change} register={register} photoOperation={photoOperation} disabled={submitted || submitting || !!batch || batchOpening}
                 result={result} solutions={solutions} ask={ask} />
             </article>
           ))}
@@ -365,7 +373,7 @@ export default function PaperSitting() {
           <p className="pp-bar-status" role="status" aria-live="polite" data-paper-save={save}>
             {t('paper.bar.progress', { done: doneCount, total: leaves.length })} · {t(SAVE_KEY[save])}{batch ? ' · '+batchText('waiting') : ''}
           </p>
-          <button type="button" className="btn btn-primary" onClick={() => (empty.length ? setConfirming(true) : doSubmit())} disabled={submitting || !!batch || batchOpening} data-paper-submit>
+          <button type="button" className="btn btn-primary" onClick={() => (empty.length ? setConfirming(true) : doSubmit())} disabled={submitting || !!batch || batchOpening || photoBusy} data-paper-submit>
             {submitting ? t('paper.submitting') : t('paper.submit')}
           </button>
         </div>
@@ -376,7 +384,7 @@ export default function PaperSitting() {
           <h2 id="pp-confirm-h" className="pp-h3">{t('paper.confirm.title', { n: empty.length })}</h2>
           <p className="muted pp-empty-list">{empty.slice(0, 40).map(l => `Q${l.question.number}${l.label}`).join(', ')}{empty.length > 40 ? '…' : ''}</p>
           <div className="pp-confirm-row">
-            <button type="button" className="btn btn-primary" onClick={doSubmit} data-paper-confirm-submit>{t('paper.confirm.submit')}</button>
+            <button type="button" className="btn btn-primary" onClick={doSubmit} disabled={photoBusy||submitting} data-paper-confirm-submit>{t('paper.confirm.submit')}</button>
             <button type="button" className="btn btn-ghost" onClick={() => setConfirming(false)}>{t('paper.confirm.keepWorking')}</button>
           </div>
         </div>
@@ -387,7 +395,7 @@ export default function PaperSitting() {
   );
 }
 
-function Parts({ parts, depth, attemptId, answers, change, register, disabled, result, solutions, ask }) {
+function Parts({ parts, depth, attemptId, answers, change, register, photoOperation, disabled, result, solutions, ask }) {
   const t = useT();
   return (
     <div className={`pp-parts depth-${depth}`}>
@@ -401,13 +409,13 @@ function Parts({ parts, depth, attemptId, answers, change, register, disabled, r
               {part.marks != null && <span className="pp-marks pp-part-marks">{marksWord(t, part.marks)}</span>}
             </div>
             {part.parts
-              ? <Parts parts={part.parts} depth={depth + 1} attemptId={attemptId} answers={answers} change={change} register={register} disabled={disabled} result={result} solutions={solutions} ask={ask} />
+              ? <Parts parts={part.parts} depth={depth + 1} attemptId={attemptId} answers={answers} change={change} register={register} photoOperation={photoOperation} disabled={disabled} result={result} solutions={solutions} ask={ask} />
               : (
                 <>
                   {!result && part.checks && part.answerType !== 'mcq' && <p className="muted pp-checks" data-paper-checks={part.checks}>{t(part.checks === 'pri' ? 'paper.checks.pri' : 'paper.checks.self', { n: part.autoMarks, marks: part.marks })}</p>}
                   {part.answerType === 'mcq'
                     ? <PaperChoice part={part} attemptId={attemptId} value={answers[part.id]} onChange={next => change(part.id, next)} disabled={disabled} />
-                    : !result && <PaperAnswer part={part} attemptId={attemptId} value={answers[part.id]} onChange={change} disabled={disabled} register={register} />}
+                    : !result && <PaperAnswer part={part} attemptId={attemptId} value={answers[part.id]} onChange={change} disabled={disabled} register={register} photoOperation={photoOperation} />}
                   {result && (
                     <>
                       <Verdict part={part} row={result.parts[part.id]} answer={answers[part.id]} />

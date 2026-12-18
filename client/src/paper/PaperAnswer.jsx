@@ -136,7 +136,7 @@ function WriteArea({ part, attemptId, value, onChange, disabled, register }) {
   );
 }
 
-function PhotoArea({ part, attemptId, value, onChange, disabled, register }) {
+function PhotoArea({ part, attemptId, value, onChange, disabled, register, onOperation }) {
   const t = useT();
   const { user } = useApp();
   const [reading, setReading] = useState(null);
@@ -148,7 +148,7 @@ function PhotoArea({ part, attemptId, value, onChange, disabled, register }) {
   const operation=useRef(false);
   const live=useRef(true);
   const abort=useRef(null);
-  useEffect(()=>{live.current=true;return()=>{live.current=false;abort.current?.abort();};},[]);
+  useEffect(()=>{live.current=true;return()=>{live.current=false;abort.current?.abort();onOperation(false);};},[onOperation]);
   const latest = useRef({ value, reading });
   latest.current = { value, reading };
   const keyed = part.checks === 'pri';
@@ -157,7 +157,7 @@ function PhotoArea({ part, attemptId, value, onChange, disabled, register }) {
     const file = e.target.files?.[0];
     e.target.value = '';
     if (!file || operation.current || disabled) return;
-    operation.current=true;
+    operation.current=true;onOperation(true);
     setBusy(true);setStatus('reading');setKeepError(null);
     abort.current=new AbortController();
     try {
@@ -180,13 +180,13 @@ function PhotoArea({ part, attemptId, value, onChange, disabled, register }) {
       setReading({lines,ready:true});setStatus('read');
       onChange({ mode:'photo',text:keyed?lines.at(-1):lines.join('\n'),...(keyed&&lines.length>1?{working:lines.slice(0,-1).join('\n')}:{}) ,kept:false });
     } catch { if(live.current)setStatus('failed'); }
-    finally { operation.current=false;if(live.current)setBusy(false); }
+    finally { operation.current=false;onOperation(false);if(live.current)setBusy(false); }
   }
 
   const keep = useCallback(async () => {
     const { value: v } = latest.current;
     if (operation.current || !pictureRef.current || !(v?.text || '').trim()) return false;
-    operation.current=true;
+    operation.current=true;onOperation(true);
     const image=pictureRef.current;
     setBusy(true); setKeepError(null);
     try {
@@ -197,8 +197,8 @@ function PhotoArea({ part, attemptId, value, onChange, disabled, register }) {
       if(!live.current)return false;
       onChange({ ...v, mode: 'photo', kept: true, touched: true });
       return true;
-    } catch (error) { setKeepError(failureKey(error)); return false; } finally { operation.current=false;if(live.current)setBusy(false); }
-  }, [attemptId, part.id, onChange]);
+    } catch (error) { setKeepError(failureKey(error)); return false; } finally { operation.current=false;onOperation(false);if(live.current)setBusy(false); }
+  }, [attemptId, part.id, onChange, onOperation]);
   useEffect(() => { register?.(part.id, async () => (latest.current.value?.kept ? true : keep())); return () => register?.(part.id, null); }, [register, part.id, keep]);
 
   return (
@@ -216,12 +216,14 @@ function PhotoArea({ part, attemptId, value, onChange, disabled, register }) {
 
 // ── One part ──────────────────────────────────────────────────────────────────
 
-export default function PaperAnswer({ part, attemptId, value, onChange, disabled, register }) {
+export default function PaperAnswer({ part, attemptId, value, onChange, disabled, register, photoOperation }) {
   const t = useT();
   const [mode, setMode] = useState(value?.mode && MODES.includes(value.mode) ? value.mode : 'typed');
   const id = useId();
   const keyed = part.checks === 'pri';
   const change = useCallback(next => onChange(part.id, next), [onChange, part.id]);
+  const [photoBusy,setPhotoBusy]=useState(false);
+  const onOperation=useCallback(on=>{setPhotoBusy(on);photoOperation?.(part.id,on);},[photoOperation,part.id]);
   const text = value?.text ?? '';
   const working = value?.working ?? '';
 
@@ -229,9 +231,9 @@ export default function PaperAnswer({ part, attemptId, value, onChange, disabled
     <div className="pp-answer" data-paper-answer={part.id}>
       <div role="tablist" aria-label={t('paper.mode.label')} className="pp-modes">
         {MODES.map(m => (
-          <button key={m} type="button" role="tab" id={`${id}-${m}`} aria-selected={mode === m} tabIndex={mode === m ? 0 : -1} disabled={disabled}
+          <button key={m} type="button" role="tab" id={`${id}-${m}`} aria-selected={mode === m} tabIndex={mode === m ? 0 : -1} disabled={disabled||photoBusy}
             className={`pp-mode${mode === m ? ' is-on' : ''}`} data-paper-mode={m} onClick={() => setMode(m)}
-            onKeyDown={e => { if (e.key === 'ArrowRight' || e.key === 'ArrowLeft') { e.preventDefault(); const i = MODES.indexOf(m); setMode(MODES[(i + (e.key === 'ArrowRight' ? 1 : MODES.length - 1)) % MODES.length]); } }}>
+            onKeyDown={e => { if (e.key === 'ArrowRight' || e.key === 'ArrowLeft') { e.preventDefault(); const i = MODES.indexOf(m); const next=MODES[(i + (e.key === 'ArrowRight' ? 1 : MODES.length - 1)) % MODES.length]; setMode(next); document.getElementById(id+'-'+next)?.focus(); } }}>
             {t(MODE_KEY[m])}
           </button>
         ))}
@@ -250,7 +252,7 @@ export default function PaperAnswer({ part, attemptId, value, onChange, disabled
             </>
           ))}
         {mode === 'ink' && <WriteArea part={part} attemptId={attemptId} value={value?.mode === 'ink' ? value : null} onChange={change} disabled={disabled} register={register} />}
-        {mode === 'photo' && <PhotoArea part={part} attemptId={attemptId} value={value?.mode === 'photo' ? value : null} onChange={change} disabled={disabled} register={register} />}
+        {mode === 'photo' && <PhotoArea part={part} attemptId={attemptId} value={value?.mode === 'photo' ? value : null} onChange={change} disabled={disabled} register={register} onOperation={onOperation} />}
       </div>
     </div>
   );
