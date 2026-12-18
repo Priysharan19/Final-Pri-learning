@@ -40,39 +40,48 @@ export default function PaperGenerator() {
   const [error, setError] = useState('');
   const [refusal, setRefusal] = useState(null);
   const attempt = useRef(0);
+  const actionLock = useRef(false);
+  const scope = JSON.stringify([user.id,user.course,optionsBody(user)]);
+  const [optionsScope,setOptionsScope] = useState(null);
 
   useEffect(() => {
     let live = true;
+    attempt.current++;
+    setOptions(null);setOptionsScope(null);setUnavailable(false);setTopics([]);setFit({state:'idle'});setRefusal(null);setError('');
     api.post('/exams/generator/options', optionsBody(user))
-      .then(r => { if (live) setOptions(r); })
+      .then(r => { if (live) {setOptions(r);setOptionsScope(scope);} })
       .catch(() => { if (live) setUnavailable(true); });
     return () => { live = false; };
-  }, [user.year, user.pathway, user.indiaTrack]);
+  }, [scope]);
 
   const marks = by === 'marks' ? length : Math.round(length / MINUTES_PER_MARK);
   const minutes = Math.round(marks * MINUTES_PER_MARK);
   const choice = useMemo(() => ({ year: user.year, topics, marks: by === 'marks' ? length : undefined, minutes: by === 'minutes' ? length : undefined, mix, weak }),
     [user.year, topics, by, length, mix, weak]);
 
-  // Whether the banks can fill the request, asked of the server shortly after the last change.
+  const request = generatedRequest(choice,user);
+  const requestKey = JSON.stringify([scope,request]);
+  const inScope = optionsScope===scope && topics.every(id=>options?.topics?.some(t=>t.id===id));
+  // Whether the banks can fill the exact current request, not an older selection.
   useEffect(() => {
-    if (!topics.length) { setFit({ state: 'idle' }); return undefined; }
     const mine = ++attempt.current;
-    setFit({ state: 'checking' });
+    let live = true;
+    if (!topics.length || !inScope) { setFit({ state: 'idle' }); return undefined; }
+    setFit({ state: 'checking',key:requestKey });setRefusal(null);
     const timer = setTimeout(async () => {
       try {
-        const r = await api.post('/exams/generator/check', { generated: generatedRequest(choice, user) });
-        if (mine === attempt.current) setFit({ state: 'ready', questions: r.questions, repeats: r.repeats || 0 });
+        const r = await api.post('/exams/generator/check', { generated: request });
+        if (live && mine === attempt.current) setFit({ state: 'ready',key:requestKey, questions: r.questions, repeats: r.repeats || 0 });
       } catch (err) {
-        if (mine !== attempt.current) return;
-        if (err?.code === 'PAPER_BANK_INSUFFICIENT') setFit({ state: 'short', nearest: err.nearest || null });
-        else if (err?.status === 402) setFit({ state: 'premium' });
+        if (!live || mine !== attempt.current) return;
+        if (err?.code === 'PAPER_BANK_INSUFFICIENT') setFit({ state: 'short',key:requestKey, nearest: err.nearest || null });
+        else if (err?.status === 402) setFit({ state: 'premium',key:requestKey });
         else if (checkRefusalCopy(checkRefusal(err), 'exam')) { setRefusal(checkRefusal(err)); setFit({ state: 'idle' }); }
-        else setFit({ state: 'unknown' });
+        else setFit({ state: 'unknown',key:requestKey });
       }
     }, 400);
-    return () => clearTimeout(timer);
-  }, [choice, user]);
+    return () => {live=false;clearTimeout(timer);};
+  }, [requestKey,inScope]);
 
   // A topic with extra question forms is ONE option; ticking it asks the server for every generator behind it.
   const entries = useMemo(() => groupOptionTopics(options?.topics), [options]);
@@ -86,10 +95,16 @@ export default function PaperGenerator() {
   }, [names, language, t]);
   const estimate = Math.max(1, Math.round(marks / AVG_MARKS[mix]));
 
-  const toggle = ids => setTopics(cur => (ids.every(id => cur.includes(id)) ? cur.filter(x => !ids.includes(x)) : [...new Set([...cur, ...ids])].slice(0, MAX_TOPICS)));
+  const toggle = ids => setTopics(cur => {
+    if(ids.every(id=>cur.includes(id)))return cur.filter(x=>!ids.includes(x));
+    const next=[...new Set([...cur,...ids])];
+    return next.length<=MAX_TOPICS?next:cur;
+  });
   const switchBy = next => { setBy(next); setLength(next === 'marks' ? 20 : 60); };
 
   async function start() {
+    if(actionLock.current || !inScope || !topics.length || (fit.key!==requestKey && !refusal) || (fit.state!=='ready' && fit.state!=='unknown' && !refusal))return;
+    actionLock.current=true;
     setBusy('start'); setError(''); setRefusal(null);
     try {
       const r = await api.post('/exams', { generated: generatedRequest(choice, user) });
@@ -98,18 +113,20 @@ export default function PaperGenerator() {
       const kind = checkRefusal(err);
       if (checkRefusalCopy(kind, 'exam')) setRefusal(kind);
       else if (err?.code === 'EXAM_OPEN_PAPER_LIMIT') setError(tLater('exams.openPaperLimit'));
-      else if (err?.code === 'PAPER_BANK_INSUFFICIENT') setFit({ state: 'short', nearest: err.nearest || null });
+      else if (err?.code === 'PAPER_BANK_INSUFFICIENT') setFit({ state: 'short',key:requestKey, nearest: err.nearest || null });
       else setError(err?.message || tLater('gen.failed'));
-    } finally { setBusy(''); }
+    } finally { actionLock.current=false;setBusy(''); }
   }
 
   async function print() {
+    if(actionLock.current || !ready)return;
+    actionLock.current=true;
     setBusy('print'); setError('');
     try {
       const r = await api.post('/exams/generator/pdf', { generated: generatedRequest(choice, user) });
       await saveBase64File(r.pdfBase64, r.filename || 'pri-practice-paper.pdf', 'application/pdf');
     } catch (err) { setError(err?.message || tLater('gen.failed')); }
-    finally { setBusy(''); }
+    finally { actionLock.current=false;setBusy(''); }
   }
 
   function applyNearest(n) {
@@ -117,11 +134,12 @@ export default function PaperGenerator() {
     if (n.mix) setMix(n.mix);
   }
 
-  const ready = topics.length > 0 && fit.state !== 'short' && fit.state !== 'premium';
+  const ready = inScope && topics.length > 0 && fit.key===requestKey && ['ready','unknown'].includes(fit.state);
+  const shownFit=fit.key===requestKey?fit.state:topics.length?'checking':'idle';
   if (unavailable) {
     return <section className="card" aria-labelledby="gen-title"><h1 className="card-title" id="gen-title">{t('gen.title')}</h1><p className="sub" role="status">{t('gen.unavailable')}</p></section>;
   }
-  if (!options) {
+  if (!options || optionsScope!==scope) {
     return <section className="card" aria-labelledby="gen-title"><h1 className="card-title" id="gen-title">{t('gen.title')}</h1><p className="muted" role="status"><Working pending={options === null} size={24} /><span>{t('gen.loading')}</span></p></section>;
   }
 
@@ -135,7 +153,7 @@ export default function PaperGenerator() {
 
       <div className="pg-body">
         <div className="pg-choices">
-          <fieldset className="pg-set">
+          <fieldset className="pg-set" disabled={!!busy}>
             <legend className="label">{t('gen.topics')}</legend>
             <p className="muted pg-help" id="gen-topics-help">{t('gen.topicsHelp', { n: MAX_TOPICS })}</p>
             <div className="pg-row">
@@ -148,7 +166,7 @@ export default function PaperGenerator() {
                 return (
                   <li key={x.id}>
                     <label className={`pg-check${on ? ' is-on' : ''}`}>
-                      <input type="checkbox" checked={on} onChange={() => toggle(x.ids)} disabled={!on && topics.length + x.ids.length > MAX_TOPICS} data-topic={x.id} />
+                      <input type="checkbox" checked={on} onChange={() => toggle(x.ids)} disabled={!on && new Set([...topics,...x.ids]).size > MAX_TOPICS} data-topic={x.id} />
                       <span>{x.name}</span>
                     </label>
                   </li>
@@ -157,7 +175,7 @@ export default function PaperGenerator() {
             </ul>
           </fieldset>
 
-          <fieldset className="pg-set">
+          <fieldset className="pg-set" disabled={!!busy}>
             <legend className="label">{t('gen.length')}</legend>
             <div className="pg-row" role="radiogroup" aria-label={t('gen.measure')}>
               {['marks', 'minutes'].map(k => (
@@ -174,7 +192,7 @@ export default function PaperGenerator() {
             </div>
           </fieldset>
 
-          <fieldset className="pg-set">
+          <fieldset className="pg-set" disabled={!!busy}>
             <legend className="label">{t('gen.mix')}</legend>
             <div className="pg-options">
               {MIXES.map(m => (
@@ -187,7 +205,7 @@ export default function PaperGenerator() {
           </fieldset>
 
           <label className={`pg-check pg-weak${weak ? ' is-on' : ''}`}>
-            <input type="checkbox" checked={weak} onChange={e => setWeak(e.target.checked)} />
+            <input type="checkbox" disabled={!!busy} checked={weak} onChange={e => setWeak(e.target.checked)} />
             <span>{t('gen.weak')}<small className="muted">{t('gen.weakHelp')}</small></span>
           </label>
         </div>
@@ -198,16 +216,16 @@ export default function PaperGenerator() {
               ? t('gen.summary', { marks, minutes, count: estimate, n: estimate, topics: list })
               : t('gen.chooseTopics')}
           </p>
-          <p className={`pg-fit pg-fit-${fit.state}`} role="status" data-gen-fit={fit.state}>
-            {fit.state === 'checking' && <><Working pending={fit.state === 'checking'} size={16} /><span>{t('gen.checking')}</span></>}
-            {fit.state === 'ready' && t('gen.ready')}
-            {fit.state === 'premium' && t('gen.premiumWeak')}
-            {fit.state === 'unknown' && t('gen.cannotCheck')}
-            {fit.state === 'short' && (fit.nearest
+          <p className={`pg-fit pg-fit-${shownFit}`} role="status" data-gen-fit={shownFit}>
+            {shownFit === 'checking' && <><Working pending={shownFit === 'checking'} size={16} /><span>{t('gen.checking')}</span></>}
+            {shownFit === 'ready' && t('gen.ready')}
+            {shownFit === 'premium' && t('gen.premiumWeak')}
+            {shownFit === 'unknown' && t('gen.cannotCheck')}
+            {shownFit === 'short' && (fit.nearest
               ? <>{t('gen.short')} <button type="button" className="btn btn-ghost btn-sm" onClick={() => applyNearest(fit.nearest)}>{t('gen.useNearest', { marks: fit.nearest.marks, mix: t(MIX_KEYS[fit.nearest.mix] || MIX_KEYS[mix]) })}</button></>
               : t('gen.shortNone'))}
           </p>
-          {fit.state === 'ready' && fit.repeats > 0 && <p className="muted">{t('gen.repeats', { count: fit.repeats, n: fit.repeats })}</p>}
+          {shownFit === 'ready' && fit.repeats > 0 && <p className="muted">{t('gen.repeats', { count: fit.repeats, n: fit.repeats })}</p>}
           <div className="pg-actions">
             <button type="submit" className="btn btn-primary" disabled={!ready || !!busy} data-gen-start>{busy === 'start' ? t('exams.building') : t('gen.start')}</button>
             <button type="button" className="btn btn-ghost" onClick={print} disabled={!ready || !!busy} data-gen-print>{busy === 'print' ? t('gen.printing') : t('gen.print')}</button>
