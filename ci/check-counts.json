@@ -572,7 +572,7 @@
       "pins": [
         {"has":"✓ guest-trial-check.mjs (177 checks)","note":"ADR-0003, the guest trial over real HTTP; 103 -> 177: worked steps after a wrong answer, one retry, one like it, parallel-guess races (re-derived by running)."},
         {"has":"✓ guest-steps-leak-check.mjs (3 checks)","note":"No worked step that states the answer is released while the retry is open, over every guest-issuable chapter and level of both editions, 20 seeds each (3 checks; added by the worked-steps flow)."},
-        {"has":"✓ guest-menu-issuable-check.mjs (3913 checks)","note":"3981 → 3913 (train 2, as printed by the workflow step: guest-menu-issuable-check.mjs tee -a guest-trial.log, run on the merged tree): task/one-topic-entry lists one entry per topic in the picker menus, so the picker lists fewer chapter-and-level entries (68 fewer checks); every remaining one is still issued. Before that: Everything the guest picker lists, in both editions, is a request the edition's server issues (3981, re-derived by running; it follows the number of listed chapter-and-level cells)."}
+        {"has":"✓ guest-menu-issuable-check.mjs (7386 checks)","note":"3913 → 7386 (recovery lane: guestTargets now advertises every distinct free same-cell generator; the check now asserts, for each cell of both editions, non-empty distinct targets, same difficulty, bank issuance and free non-archive status, so the count rises from one target per cell to all advertised targets. Count re-derived locally and from the CI platform-contracts log). Earlier: 3981 → 3913 (train 2, task/one-topic-entry lists one entry per topic in the picker menus, so 68 fewer chapter-and-level cells; every remaining one is still issued)."}
       ]
     },
     "platform/secret-shapes.log": {
