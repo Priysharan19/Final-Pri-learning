@@ -1,5 +1,6 @@
 // Zero-provider-cost replay of redacted QA transcriptions, 16 Dec 2026.
 // Fixtures reconstruct the prompts/keys from issue #1143; they are NOT live content IDs.
+import './expectation-feedback-check.mjs';
 import assert from 'node:assert/strict';
 import { exactPageFeedback } from '../../client/src/engine/exactPageFeedback.js';
 import { adoptProved } from '../../client/src/engine/provedLines.js';

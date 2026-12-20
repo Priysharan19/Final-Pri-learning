@@ -36,6 +36,7 @@ import { annotateMilestones } from '../../client/src/engine/milestones.js';
 import { solutionMatch, _internals as SOLUTION_INTERNALS } from '../../client/src/engine/solutionMatch.js';
 import { lineChains } from '../../client/src/engine/lineChains.js';
 import { provedLines, provedLinesBank, openNote, withLines } from '../../client/src/engine/provedLines.js';
+import { expectationFeedback } from '../../client/src/engine/expectationFeedback.js';
 import { exactPageFeedback } from '../../client/src/engine/exactPageFeedback.js';
 import { integrationLines } from '../../client/src/engine/integrationLines.js';
 import { pageClaimLines } from '../../client/src/engine/pageClaimLines.js';
@@ -636,6 +637,12 @@ export function stepEvidence(q, answer, steps, result, opts = null) {
       const safe = exactPageFeedback(q, base, steps, { latex: opts?.latex, gaps: opts?.gaps, displayFinalOnly: opts?.displayFinalOnly === true });
       if (safe && safe !== base) shownReport = withLines(safe, safe.lines);
     } catch { /* keep the existing report */ }
+  }
+  // Display only; exact affine expectation proofs never reach the paying report.
+  if (!(opts && (opts.proved === false || opts.solutionMatch === false))) {
+    const base = shownReport || report;
+    const verified = expectationFeedback(q, base, steps, opts || {});
+    if (verified !== base) shownReport = withLines(verified, verified.lines);
   }
   // A question of the author's bank whose own worked step disagrees with its own answer (bankFaults.js) is never crossed on the page: a cross is shown as a note. After every mark.
   return { stepReport: holdFaultCrosses(q, report), ...(shownReport ? { shownReport: holdFaultCrosses(q, shownReport) } : {}), ...(noLineReport ? { noLineReport } : {}), partial, ...(board ? { board } : {}), ...(markingReport ? { markingReport } : {}), ...(topicTicks !== undefined ? { topicTicks } : {}) };
