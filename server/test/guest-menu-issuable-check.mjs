@@ -11,7 +11,7 @@ import { checks } from './support/app-harness.mjs';
 import { bankPolicy, sealForEdition } from '../platform/editionBanks.js';
 import { premiumCapabilityForGenerator } from '../../client/src/engine/practiceAllowance.js';
 import { generateQuestion, loadAllBanks } from '../../client/src/engine/generators/index.js';
-import { coursesFor, chaptersFor, guestTarget, guestYears, settleChoice, PICKER_FORMS } from '../../client/src/guest/guestMenu.js';
+import { coursesFor, chaptersFor, guestTarget, guestTargets, guestYears, settleChoice, PICKER_FORMS } from '../../client/src/guest/guestMenu.js';
 
 await loadAllBanks();
 const c = checks();
@@ -31,6 +31,12 @@ for (const edition of ['priyabhata', 'prithagoras']) {
         for (const d of ch.levels) {
           cells++;
           const target = guestTarget(edition, { year, course: course.key, chapter: ch.id, difficulty: d }, () => 0);
+          const distinct = guestTargets(edition, {year,course:course.key,chapter:ch.id,difficulty:d},()=>0);
+          c.ok(distinct.length > 0 && new Set(distinct.map(x=>x.generator)).size === distinct.length, 'nonempty distinct targets');
+          for(const t of distinct) {
+            c.ok(t.difficulty === d && banks.issues(t.generator), 'same cell and edition');
+            c.ok(!premiumCapabilityForGenerator(t.generator) && !/^pyq-|^jee-(main|advanced)-/.test(t.generator), 'free non-archive retry');
+          }
           c.ok(target && target.difficulty === d, `${edition} ${ch.id} D${d} resolves`);
           c.ok(banks.issues(target.generator), `${edition} ${target.generator} is a bank this edition issues`);
           c.ok(!premiumCapabilityForGenerator(target.generator) && !/^pyq-|^jee-(main|advanced)-/.test(target.generator), `${target.generator} is free, non-archive content`);

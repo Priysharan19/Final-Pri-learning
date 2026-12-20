@@ -24,8 +24,8 @@ import { Wordmark } from '../components/BrandMark.jsx';
 import PageLink from '../components/PageLink.jsx';
 import { EDITION } from '../platform/edition.js';
 import { rememberedChoice, rememberChoice } from './QuestionPicker.jsx';
-import { coursesFor, chaptersFor, guestYears, guestTarget, settleChoice, PICKER_FORMS } from './guestMenu.js';
-import { startGuest, askGuest, answerGuest } from './guestTrial.js';
+import { coursesFor, chaptersFor, guestYears, guestTargets, settleChoice, PICKER_FORMS } from './guestMenu.js';
+import { startGuest, askGuestTargets, answerGuest } from './guestTrial.js';
 import { useWorked, WorkedSteps, WorkedControls, hasMore } from './WorkedHelp.jsx';
 import './guest.css';
 
@@ -155,16 +155,14 @@ export default function GuestPage() {
   const prompt = reason => { setWhy(reason); setChoosing(false); land.current = 'head'; setStage(s => { if (s !== 'signup') cameFrom.current = s === 'opening' ? 'choose' : s; return 'signup'; }); };
   const leavePrompt = () => { land.current = 'head'; setChoosing(true); setStage(cameFrom.current); };
 
-  const start = useCallback(async (picked, { arrival = false, like = null } = {}) => {
+  const start = useCallback(async (picked, { arrival = false, like = null, originalTarget = null } = {}) => {
     setProblem(null);
     if (picked.form === 'written') return prompt('written');
     if (flying.current) return;
     flying.current = true;
     setBusy(true);
     try {
-      const target = guestTarget(EDITION, picked);
-      if (!target) throw Object.assign(new Error('not offered'), { reason: 'none' });
-      const out = await askGuest({ generator: target.generator, difficulty: target.difficulty, curriculum: 'nsw', form: picked.form, like });
+      const out = await askGuestTargets(guestTargets(EDITION, picked), { curriculum: 'nsw', form: picked.form, like, originalTarget });
       setAsked(picked); setItem(out); setRemaining(out.remaining); if (out.limit) setLimit(out.limit);
       setLog(l => [...l.map(m => (m === 'open' ? 'skipped' : m)), 'open']);
       setAnswer(''); setOption(null); setVerdict(null); setHint(false); setChoosing(false);
@@ -252,7 +250,7 @@ export default function GuestPage() {
   };
 
   const next = () => (remaining === 0 ? prompt('limit') : start(asked));
-  const likeIt = () => (remaining === 0 ? prompt('limit') : start(asked, { like: item?.sealed }));
+  const likeIt = () => (remaining === 0 ? prompt('limit') : start(asked, { like: item?.sealed, originalTarget: item?.target }));
   const openChooser = () => { land.current = 'head'; setProblem(null); setChoosing(true); };
   const closeChooser = () => { land.current = !editable ? 'head' : (mcq ? 'head' : 'answer'); setProblem(null); setChoosing(false); };
 

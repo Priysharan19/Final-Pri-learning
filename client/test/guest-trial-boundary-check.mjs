@@ -15,6 +15,7 @@
 //     keeps asserting SIGN_IN_TO_CHECK), and the guest screen is not offered in
 //     a native shell;
 //   · the limits the ADR states are the limits the server code holds.
+import './guest-distinct-targets-check.mjs';
 import assert from 'node:assert/strict';
 import { readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
@@ -37,6 +38,10 @@ for (const f of files) {
   ok(!/indexedDB|sessionStorage|document\.cookie/.test(src), `${f}: no store but the picker's remembered choice`);
   const stores = [...src.matchAll(/localStorage\.(set|get|remove)Item\(([^)]*)\)/g)].map(m => m[2]);
   ok(stores.every(s => /STORE|`pri\.picker/.test(s)), `${f}: localStorage holds only the last picker choice (${stores.join(' ; ') || 'none'})`);
+}
+for (const page of ['GuestPage.jsx','GuestTry.jsx']) {
+  const source = read('client/src/guest/'+page);
+  ok(source.includes('askGuestTargets(guestTargets(EDITION,') && source.includes('originalTarget: item?.target'), page+': both fresh and similar requests use the distinct, ticket-bound helper');
 }
 const transport = read('client/src/platform/cloudTransport.js');
 const guestCalls = [...transport.matchAll(/guest(?:Start|Question|Steps|Answer):[^\n]*'(\/v1\/[a-z/]+)'/g)].map(m => m[1]);

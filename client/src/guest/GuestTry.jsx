@@ -22,8 +22,8 @@ import PageLink from '../components/PageLink.jsx';
 import { EDITION } from '../platform/edition.js';
 import QuestionPicker from './QuestionPicker.jsx';
 import GuestPage from './GuestPage.jsx';
-import { guestTarget } from './guestMenu.js';
-import { startGuest, askGuest, answerGuest } from './guestTrial.js';
+import { guestTargets } from './guestMenu.js';
+import { startGuest, askGuestTargets, answerGuest } from './guestTrial.js';
 import { useWorked, WorkedSteps, WorkedControls, hasMore } from './WorkedHelp.jsx';
 import './guest.css';
 
@@ -81,19 +81,12 @@ function PickerFirst() {
 
   const prompt = reason => { setWhy(reason); setStage('signup'); };
 
-  const start = useCallback(async (choice, { like = null } = {}) => {
+  const start = useCallback(async (choice, { like = null, originalTarget = null } = {}) => {
     setProblem(null);
     if (choice.form === 'written') return prompt('written');
     setAsked(choice); setStage('loading'); setBusy(true);
     try {
-      let out = null;
-      // An India chapter has several authored forms; one may have no question of the asked-for type.
-      for (let attempt = 0; attempt < 4 && !out; attempt++) {
-        const target = guestTarget(EDITION, choice);
-        if (!target) throw Object.assign(new Error('not offered'), { reason: 'none' });
-        try { out = await askGuest({ generator: target.generator, difficulty: target.difficulty, curriculum: CURRICULUM, form: choice.form, like }); }
-        catch (error) { if (error.reason !== 'none' || attempt === 3) throw error; }
-      }
+      const out = await askGuestTargets(guestTargets(EDITION, choice), { curriculum: CURRICULUM, form: choice.form, like, originalTarget });
       setItem(out); setRemaining(out.remaining); setAnswer(''); setOption(null); setVerdict(null); setHint(false); clearWorked(); setRetrying(false); setFirstAnswer(''); setStage('question');
     } catch (error) {
       const r = error.reason || 'offline';
@@ -138,7 +131,7 @@ function PickerFirst() {
   };
 
   const next = () => (remaining === 0 ? prompt('limit') : start(asked));
-  const likeIt = () => (remaining === 0 ? prompt('limit') : start(asked, { like: item?.sealed }));
+  const likeIt = () => (remaining === 0 ? prompt('limit') : start(asked, { like: item?.sealed, originalTarget: item?.target }));
   const q = item?.question;
   const offerLike = stage === 'verdict' && verdict && (!verdict.correct || verdict.assisted);
   const left = remaining ?? LIMIT;
