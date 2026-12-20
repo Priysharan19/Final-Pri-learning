@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { generateQuestion, loadAllBanks } from '../../client/src/engine/generators/index.js';
 import { expectationFeedback } from '../../client/src/engine/expectationFeedback.js';
 import { adoptProved } from '../../client/src/engine/provedLines.js';
 import { MARKER_OPS, stepEvidence, practiceMarksEarned } from '../platform/markerOps.js';
@@ -56,4 +57,11 @@ const r=notes(correct);r.lines[1].ambiguous=true;
 eq(expectationFeedback(question,r,working).lines.map(l=>l.status),['ok','note','note','note','note'],'ambiguity stops chain');
 const mismatch=notes(correct);mismatch.lines[0].text='E(X)=5';
 eq(expectationFeedback(question,mismatch,working),mismatch,'text binding');
+await loadAllBanks();
+const issuedStyle={...generateQuestion('y12-stats',1,2),_marking:'final-answer-only'};
+eq(issuedStyle.prompt,alias.prompt.replace('= 2','= 6').replace('2X + 25','4X + 7'),'actual generated prompt contract');
+const generated=MARKER_OPS.practice({q:issuedStyle,answer:'31',working:['E(X)=6','E(Y)=4E(X)+7','=4(6)+7','=24+7','=31'].join('\n'),policy:{methodMarks:false},displayFinalOnly:true},()=>{});
+eq(generated.result.correct,true,'generated question correct');
+eq(adoptProved(generated.evidence.stepReport,generated.evidence.shownReport).summary.checked,5,'generator shape all lines checked');
+eq(practiceMarksEarned(issuedStyle,generated.result,generated.evidence,1),1,'generated question score unchanged');
 console.log('EXPECTATION FEEDBACK: PASS — '+count+' checks; display only, no provider.');
