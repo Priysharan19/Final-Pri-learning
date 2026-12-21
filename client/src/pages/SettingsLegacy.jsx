@@ -395,7 +395,8 @@ export default function Settings() {
   const [textSize, setTextSize] = useState(() => readTextSize());   // a device setting, never sent to the server
   // Where Premium is not on sale (the edition has no provider, or its server says it is not selling) there is no
   // plan to show: the Plan section, with its plan wording and the line about what Premium adds, is not drawn.
-  const sells = sellsPremium(useSaleAvailable());
+  const saleAvailable = useSaleAvailable();
+  const sells = saleAvailable === true && sellsPremium(saleAvailable);
   const SECTIONS = sells ? SECTIONS_BASE : SECTIONS_BASE.filter(([k]) => k !== 'plan');
   const [activeRaw, setActive] = useState('plan');
   const active = SECTIONS.some(([k]) => k === activeRaw) ? activeRaw : SECTIONS[0][0];

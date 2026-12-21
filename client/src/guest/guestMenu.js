@@ -19,7 +19,9 @@
 // ─────────────────────────────────────────────────────────────────────────────
 import { indiaProductSections, indiaRequestableDifficulties, resolveIndiaTarget } from '../engine/indiaProduct.js';
 import { CURRICULUM, PATHWAYS, STREAM_CURRICULUM, streamSubtopics } from '../engine/curriculum.js';
-import { collapseList, entryIssuedLevels, resolveSide } from '../engine/curriculum.js';
+import { collapseList, entryIssuedLevels, resolveSide, sidesOf } from '../engine/curriculum.js';
+import { nswIssuedLevels } from '../engine/nswOffer.js';
+import { premiumCapabilityForGenerator } from '../engine/practiceAllowance.js';
 import { offeredYears, pathwayOffered, defaultOffering } from '../platform/edition.js';
 
 const YEARS = Object.freeze([7, 8, 9, 10, 11, 12]);
@@ -110,6 +112,25 @@ export function guestTarget(edition, { year, course, chapter, difficulty }, rand
   // A past-paper archive question is never part of the trial.
   if (!target || target.pyq || target.windowed === false || target.difficulty !== d) return null;
   return { generator: target.generator, difficulty: d, track: section.track };
+}
+
+/** Distinct authored targets within the exact advertised cell; no form availability claim.
+ * Keep the existing weighted first choice, then enumerate only eligible same-cell alternatives.
+ * The issuing route still selects and seals the actual question.
+ */
+export function guestTargets(edition, choice, random = Math.random) {
+  const {year, course, chapter, difficulty} = choice;
+  const y = Number(year), d = Number(difficulty);
+  const row = coursesFor(edition, y).some(c => c.key === course)
+    ? chaptersFor(edition, y, course).find(ch => ch.id === chapter) : null;
+  if (!row?.levels.includes(d)) return [];
+  const first = guestTarget(edition, choice, random);
+  const ids = isIndia(edition)
+    ? (indiaSection(y, course)?.chapters.find(ch => ch.id === chapter)?.covers || []).filter(c => c.diff?.includes(d)).map(c => c.gen)
+    : sidesOf(row.id).filter(id => nswIssuedLevels(id).includes(d));
+  const free = id => typeof id === 'string' && !premiumCapabilityForGenerator(id) && !/^pyq-|^jee-(main|advanced)-/.test(id);
+  const selected = [...new Set([first?.generator, ...ids].filter(id => ids.includes(id) && free(id)))];
+  return selected.map(generator => ({generator, difficulty:d, track:isIndia(edition) ? course : null}));
 }
 
 /** A saved or defaulted choice, brought back to something this edition offers (never throws). */

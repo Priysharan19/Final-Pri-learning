@@ -55,6 +55,40 @@ async function withSession(call) {
   }
 }
 
+/** Retry at most four distinct same-cell targets. A similar-question ticket
+ * must only be sent to its original generator and difficulty (server binding).
+ * A quota, network or account refusal must never trigger another request.
+ */
+export async function askGuestTargets(targets, {curriculum, form, like, originalTarget} = {}, request = askGuest) {
+  const none = () => Object.assign(new Error('not offered'), {reason:'none'});
+  const allowed = like ? targets.filter(t => t.generator === originalTarget?.generator && t.difficulty === originalTarget?.difficulty) : targets;
+  const seen = new Set();
+  let refusal = none();
+  for (const target of allowed) {
+    const key = target.generator + ':' + target.difficulty;
+    if (seen.has(key)) continue;
+    if (seen.size >= 4) break;
+    seen.add(key);
+    try {
+      const out = await request({generator:target.generator,difficulty:target.difficulty,curriculum,form,like});
+      return {...out,target};
+    } catch (error) {
+      if (error.reason !== 'none') throw error;
+      refusal = error;
+    }
+  }
+  throw refusal;
+}
+
+/** Only offer the alternative for the exact failed fresh picker selection.
+ * A bounded search is not proof of absence; switching form requires a new,
+ * explicit visitor action and never changes the curriculum cell. */
+export function alternateGuestChoice(current, failed) {
+  if (!current || !failed || !['typed', 'choice'].includes(current.form)) return null;
+  if (!['year', 'course', 'chapter', 'difficulty', 'form'].every(k => current[k] === failed[k])) return null;
+  return { ...current, form: current.form === 'typed' ? 'choice' : 'typed' };
+}
+
 /** One question: { question, sealed, remaining, limit } or throws { reason }. */
 export async function askGuest({ generator, difficulty, curriculum, form, like }) {
   try {

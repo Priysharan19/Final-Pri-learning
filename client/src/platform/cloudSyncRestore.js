@@ -24,6 +24,7 @@
 //     generic replica already carries are applied (practice, exam, Rush,
 //     Match). Shared class/assignment records never enter through here.
 
+import { originalProofFromGradeEvent } from './restoredOriginalProof.js';
 import { add, atomicBatch, byIndex, get, put } from '../local/idb.js';
 import { withMutationLock } from '../local/mutationLock.js';
 import { dayKey, timezoneOf } from '../lib/locale.js';
@@ -140,6 +141,7 @@ export function evidenceOwnerOf(profile, subtopic) {
 function attemptRowFrom(pid, event, at, profile = null) {
   const p = event.payload;
   const { hints, tutor, tries, help } = effectiveHelp(p);
+  const originalProof = originalProofFromGradeEvent(event);
   return {
     id: restoredRowId(pid, event.id),
     pid,
@@ -171,6 +173,9 @@ function attemptRowFrom(pid, event, at, profile = null) {
       (p.revealed !== true || p.marksEarned === 0)
       ? { marksEarned: p.marksEarned, marksPossible: p.marksPossible }
       : {}),
+    // Keep only the server's existing original identity/digest, never its
+    // bytes, reading, answer, feedback or annotation geometry.
+    ...(originalProof ? { restoredOriginalProof: originalProof } : {}),
     // The student's written answer never travels through the generic replica.
     answerGiven: '',
     ms: Math.max(0, num(p.ms, 0)),

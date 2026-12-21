@@ -33,6 +33,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { startOnlinePlatform } from './support/online-session.mjs';
+import { checkGuestFormatRecovery } from './support/guest-format-recovery.mjs';
 
 const CLIENT = join(dirname(fileURLToPath(import.meta.url)), '..');
 const SHOTS = process.env.PRI_GUEST_SHOTS || join(tmpdir(), 'pri-guest-shots');
@@ -163,6 +164,7 @@ for (const edition of editions) {
   const platform = await startOnlinePlatform({ dist, env: { PRI_EDITION: edition } });
   const browser = await chromium.launch();
   try {
+    await checkGuestFormatRecovery(browser, platform.origin, edition);
     // A visitor: a fresh context (its own cookie jar, so its own guest token) with its /v1 requests and issued questions logged.
     const visit = async () => {
       const ctx = await browser.newContext({ viewport: { width: 1180, height: 820 } });
@@ -289,7 +291,7 @@ for (const edition of editions) {
         await page.waitForFunction(n => document.querySelector(`[data-guest-question] [data-guest-check]`) && document.querySelector('[data-guest-number]')?.dataset.guestNumber === String(n) || document.querySelector('[data-guest-problem]'), i + 1, { timeout: 30000 });
         if (await page.locator('[data-guest-problem]').count() && !await page.locator('[data-guest-question]').count()) {
           // This chapter has no typed question at this level: the page says so plainly; take a multiple-choice one.
-          check(`${edition}: a missing kind is said plainly`, /no question of that kind/.test(await page.locator('[data-guest-problem]').innerText()));
+          check(`${edition}: a missing kind is said plainly`, /couldn’t find a question of that type/.test(await page.locator('[data-guest-problem]').innerText()));
           await page.locator('[data-pick-form="choice"]').check();
           await page.locator('[data-guest-begin]').click();
           await page.locator('[data-guest-question]').waitFor({ timeout: 30000 });
@@ -415,7 +417,7 @@ for (const edition of editions) {
         await page.locator('[data-guest-question], [data-guest-problem]').first().waitFor({ timeout: 30000 });
         if (await page.locator('[data-guest-problem]').count() && !await page.locator('[data-guest-question]').count()) {
           // This chapter has no typed question at this level: the picker says so plainly; take a multiple-choice one.
-          check(`${edition}: a missing kind is said plainly`, /no question of that kind/.test(await page.locator('[data-guest-problem]').innerText()));
+          check(`${edition}: a missing kind is said plainly`, /couldn’t find a question of that type/.test(await page.locator('[data-guest-problem]').innerText()));
           await page.locator('[data-picker-form="choice"]').check();
           await page.locator('[data-picker-start]').click();
           await page.locator('[data-guest-question]').waitFor({ timeout: 30000 });
@@ -488,7 +490,36 @@ for (const edition of editions) {
     await page.screenshot({ path: join(SHOTS, `${edition}-09-home-quick-start.png`) });
     await page.setViewportSize({ width: 390, height: 844 });
     await quick.scrollIntoViewIfNeeded();
-    check(`${edition}: 390px Home: no sideways scroll`, await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth));
+    // A keyboard focus traversal must not secretly change the selected chapter.
+    // The selected chapter has a contextual action after the list as well as
+    // the preview's action, with the same explicit question destination.
+    const chapterButtons = page.locator('.in-ch');
+    await chapterButtons.nth(1).focus();
+    await page.keyboard.press('Enter');
+    const selectedChapter = await chapterButtons.nth(1).getAttribute('data-chapter');
+    await page.keyboard.press('Shift+Tab');
+    const focusedSelection = await chapterButtons.nth(1).getAttribute('aria-pressed');
+    const previewHref = await page.locator('[data-instrument-practise]').getAttribute('href');
+    const contextualHref = await page.locator('[data-mobile-chapter-practise]').getAttribute('href');
+    const stableChapter = focusedSelection === 'true' && previewHref === contextualHref &&
+      new URL(previewHref, page.url()).searchParams.get('subtopic') === selectedChapter;
+    check(`${edition}: 390px Home: no sideways scroll, recommendation first and stable keyboard chapter selection`, stableChapter && await page.evaluate(() => {
+      const next = document.querySelector('[data-home-primary]');
+      const picker = document.querySelector('[data-instrument-quickstart]');
+      const chapter = document.querySelector('[data-instrument-next]');
+      const chapterAction = document.querySelector('[data-instrument-practise]');
+      const list = document.querySelector('.in-chs');
+      return !!(next && picker && chapter && chapterAction && list &&
+        chapter.getBoundingClientRect().width >= 280 &&
+        document.documentElement.scrollWidth <= document.documentElement.clientWidth &&
+        next.getBoundingClientRect().bottom <= picker.getBoundingClientRect().top &&
+        picker.getBoundingClientRect().bottom <= chapter.getBoundingClientRect().top &&
+        chapterAction.getBoundingClientRect().bottom <= list.getBoundingClientRect().top &&
+        [next, picker, chapter, chapterAction, list].every(el => {
+          const r = el.getBoundingClientRect();
+          return r.left >= 0 && r.right <= document.documentElement.clientWidth + 1;
+        }));
+    }));
     await page.screenshot({ path: join(SHOTS, `${edition}-10-home-quick-start-390.png`) });
     await page.setViewportSize({ width: 1180, height: 820 });
     const wantChapter = await quick.locator('[data-picker-topic]').inputValue();

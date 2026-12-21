@@ -24,8 +24,8 @@ import { Wordmark } from '../components/BrandMark.jsx';
 import PageLink from '../components/PageLink.jsx';
 import { EDITION } from '../platform/edition.js';
 import { rememberedChoice, rememberChoice } from './QuestionPicker.jsx';
-import { coursesFor, chaptersFor, guestYears, guestTarget, settleChoice, PICKER_FORMS } from './guestMenu.js';
-import { startGuest, askGuest, answerGuest } from './guestTrial.js';
+import { coursesFor, chaptersFor, guestYears, guestTargets, settleChoice, PICKER_FORMS } from './guestMenu.js';
+import { startGuest, askGuestTargets, answerGuest, alternateGuestChoice } from './guestTrial.js';
 import { useWorked, WorkedSteps, WorkedControls, hasMore } from './WorkedHelp.jsx';
 import './guest.css';
 
@@ -128,6 +128,7 @@ export default function GuestPage() {
   const [firstOption, setFirstOption] = useState(null);
   const { worked, asking, trouble, open: openWorked, close: closeWorked, more: moreWorked, clear: clearWorked } = useWorked();
   const [problem, setProblem] = useState(null);
+  const [failedChoice, setFailedChoice] = useState(null);
   const [hint, setHint] = useState(false);
   const [why, setWhy] = useState('limit');
   const [busy, setBusy] = useState(false);
@@ -146,6 +147,7 @@ export default function GuestPage() {
     return [...map.entries()];
   }, [chapters]);
   const levels = chapters.find(c => c.id === choice.chapter)?.levels || [];
+  const alternative = alternateGuestChoice(choice, failedChoice);
   const change = patch => setChoice(prev => settleChoice(EDITION, { ...prev, ...patch }, { defaultYear: DEFAULT_YEAR }));
 
   useEffect(() => { rememberChoice(EDITION, choice); }, [choice]);
@@ -155,16 +157,14 @@ export default function GuestPage() {
   const prompt = reason => { setWhy(reason); setChoosing(false); land.current = 'head'; setStage(s => { if (s !== 'signup') cameFrom.current = s === 'opening' ? 'choose' : s; return 'signup'; }); };
   const leavePrompt = () => { land.current = 'head'; setChoosing(true); setStage(cameFrom.current); };
 
-  const start = useCallback(async (picked, { arrival = false, like = null } = {}) => {
-    setProblem(null);
+  const start = useCallback(async (picked, { arrival = false, like = null, originalTarget = null } = {}) => {
+    setProblem(null); setFailedChoice(null);
     if (picked.form === 'written') return prompt('written');
     if (flying.current) return;
     flying.current = true;
     setBusy(true);
     try {
-      const target = guestTarget(EDITION, picked);
-      if (!target) throw Object.assign(new Error('not offered'), { reason: 'none' });
-      const out = await askGuest({ generator: target.generator, difficulty: target.difficulty, curriculum: 'nsw', form: picked.form, like });
+      const out = await askGuestTargets(guestTargets(EDITION, picked), { curriculum: 'nsw', form: picked.form, like, originalTarget });
       setAsked(picked); setItem(out); setRemaining(out.remaining); if (out.limit) setLimit(out.limit);
       setLog(l => [...l.map(m => (m === 'open' ? 'skipped' : m)), 'open']);
       setAnswer(''); setOption(null); setVerdict(null); setHint(false); setChoosing(false);
@@ -179,7 +179,7 @@ export default function GuestPage() {
       const r = error.reason || 'offline';
       // On arrival a refusal is never the first thing said: the chooser is, and it will say so when asked.
       if (!arrival && ['limit', 'address', 'busy', 'account'].includes(r)) prompt(r);
-      else { if (!arrival || r === 'none') setProblem(ERROR_KEY[r] || 'guest.offline'); setStage(s => (s === 'opening' ? 'choose' : s)); if (!arrival) setChoosing(true); }
+      else { if (r === 'none' && !like) setFailedChoice(picked); if (!arrival || r === 'none') setProblem(ERROR_KEY[r] || 'guest.offline'); setStage(s => (s === 'opening' ? 'choose' : s)); if (!arrival) setChoosing(true); }
     } finally { flying.current = false; setBusy(false); }
   }, [clearWorked]);
 
@@ -252,7 +252,7 @@ export default function GuestPage() {
   };
 
   const next = () => (remaining === 0 ? prompt('limit') : start(asked));
-  const likeIt = () => (remaining === 0 ? prompt('limit') : start(asked, { like: item?.sealed }));
+  const likeIt = () => (remaining === 0 ? prompt('limit') : start(asked, { like: item?.sealed, originalTarget: item?.target }));
   const openChooser = () => { land.current = 'head'; setProblem(null); setChoosing(true); };
   const closeChooser = () => { land.current = !editable ? 'head' : (mcq ? 'head' : 'answer'); setProblem(null); setChoosing(false); };
 
@@ -336,6 +336,8 @@ export default function GuestPage() {
                     options={PICKER_FORMS.map(f => ({ value: f, label: t(FORM_KEY[f]) }))} />
                   {open && <p className="gp-quiet" data-guest-change-note>{t('guest.changeNote', { n: limit })}</p>}
                   <div className="gp-actions">
+                    {alternative && <button type="button" className="btn btn-ghost" data-guest-alternative disabled={busy}
+                      onClick={() => { setChoice(alternative); start(alternative); }}>{t(alternative.form === 'typed' ? 'guest.tryTyped' : 'guest.tryChoice')}</button>}
                     <button type="submit" className="btn btn-primary" disabled={busy || !choice.chapter || choice.difficulty == null} data-guest-begin>{busy ? t('guest.loading') : t('guest.show')}</button>
                     {q && choosing && <button type="button" className="btn btn-ghost" data-guest-back onClick={closeChooser}>{t('guest.backToQuestion')}</button>}
                   </div>

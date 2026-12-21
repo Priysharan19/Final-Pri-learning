@@ -63,7 +63,7 @@ function styleText(t, p) {
 export default function HscPriorities({ user, courses, curriculum }) {
   const t = useT();
   const nav = useNavigate();
-  const [course, setCourse] = useState(courses[0]);
+  const [course, setCourse] = useState(() => user.pathway === 'ext1' && courses.includes('extension1') ? 'extension1' : courses[0]);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const result = useMemo(() => hscPriorities(course), [course]);

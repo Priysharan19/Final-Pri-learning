@@ -223,6 +223,14 @@ function auditPage() {
       const activeOk = !active || !!el.querySelector(`[id="${CSS.escape(active)}"][role="option"]`);
       return named && options.length > 0 && keyed && activeOk;
     }
+    // Native keyboard scrolling is an action, but only on a labelled,
+    // genuinely overflowing region. A static tabindex or role is not enough.
+    if (role === 'region' && el.getAttribute('tabindex') === '0') {
+      const ids = (el.getAttribute('aria-labelledby') || '').trim().split(/\s+/).filter(Boolean);
+      const named = !!(el.getAttribute('aria-label') || '').trim() || ids.some(id => !!document.getElementById(id)?.textContent?.trim());
+      const cs = getComputedStyle(el);
+      return named && /^(auto|scroll)$/.test(cs.overflowX) && el.scrollWidth > el.clientWidth + 1;
+    }
     if (el.matches(NATIVELY_FOCUSABLE)) return !(el.tagName === 'A' && !el.hasAttribute('href'));
     return el.isContentEditable;
   };
@@ -459,6 +467,9 @@ function plantBrokenControls() {
     <button id="st-symbol">✱</button>
     <div id="st-positive" tabindex="4">positive tabindex</div>
     <div id="st-inert" tabindex="0">focusable, does nothing</div>
+    <div id="st-static-region" role="region" aria-label="Static region" tabindex="0" style="width:100px;overflow-x:auto">static</div>
+    <div id="st-unnamed-scroll" role="region" tabindex="0" style="width:100px;overflow-x:auto"><div style="width:400px">unnamed scroll</div></div>
+    <div id="st-valid-scroll" role="region" aria-label="Scrollable example" tabindex="0" style="width:100px;overflow-x:auto"><div style="width:400px">named scroll</div></div>
     <input id="st-field" type="text" placeholder="unlabelled">
     <span id="st-colour" style="color: var(--bad)">7</span>
     <div id="st-click">clickable div</div>
@@ -575,17 +586,26 @@ async function goTo(page, base, path) {
 
 /**
  * Practice legitimately serves MCQ questions, which have no Type/Write/Photo
- * mode tabs. Accessibility coverage for handwriting must therefore select a
- * question that actually exposes those controls instead of assuming the first
- * random/local question is writable. The test still fails closed if the normal
- * Next-question path cannot reach one.
+ * mode tabs. A worked-solution-only or draft/legacy question can expose the
+ * same mode tabs but is deliberately not markable. This journey exercises the
+ * actual Mark-my-working action on a fresh, markable question, not a worked
+ * example or an older saved attempt. The bounded Next-question path must
+ * reach that state; it must never excuse a missing Mark control on it.
  */
 async function reachAnswerModeQuestion(page, base, { attempts = 20 } = {}) {
   await goTo(page, base, '/practice');
   await page.waitForSelector('.q-prompt', { timeout: 30000 });
 
   for (let i = 0; i <= attempts; i++) {
-    if (await page.locator('.mode-tab').count() >= 3) return;
+    const pageState = await page.locator('.qpage.ws').evaluate(el => ({
+      phase: el.dataset.phase,
+      hasWork: el.dataset.hasWork === 'true',
+      workedExample: !!el.querySelector('[data-worked-notice]'),
+      unmarkable: !!el.querySelector('[data-check-unmarkable]'),
+      tabs: el.querySelectorAll('.mode-tab').length
+    }));
+    if (pageState.tabs >= 3 && !pageState.workedExample && !pageState.unmarkable
+      && pageState.phase === 'answering' && !pageState.hasWork) return;
     if (i === attempts) break;
 
     const next = page.locator('.ctx-next').first();
@@ -595,7 +615,7 @@ async function reachAnswerModeQuestion(page, base, { attempts = 20 } = {}) {
     await wait(page, SETTLE);
   }
 
-  throw new Error('no Type/Write/Photo practice question reachable within the bounded search');
+  throw new Error('no fresh markable Type/Write/Photo practice question reachable within the bounded search');
 }
 
 // ── The suite ────────────────────────────────────────────────────────────────
@@ -896,9 +916,19 @@ async function run() {
       await wait(page, 700);
     });
 
-    // written on, so the reading panel and its tap-to-correct picker are real
+    // Real pointer strokes, not an injected answer or a DOM-only simulation.
     await step('practice · handwriting read back', '/practice', async () => {
-      const box = await page.locator('.ink-canvas-live').boundingBox();
+      const readButton = page.getByRole('button', { name: /^Mark my working/ }).first();
+      await readButton.waitFor({ state: 'visible', timeout: 20000 });
+      const canvas = page.locator('.ink-canvas-live');
+      await canvas.scrollIntoViewIfNeeded();
+      const box = await canvas.boundingBox();
+      if (!box || box.width < 170 || box.height < 115) throw new Error('handwriting canvas is not large enough for the two real pointer strokes');
+      const hit = await canvas.evaluate(el => {
+        const r = el.getBoundingClientRect();
+        return document.elementFromPoint(r.left + 70, r.top + 50) === el;
+      });
+      if (!hit) throw new Error('a different element covers the first handwriting stroke');
       const draw = async (points) => {
         await page.mouse.move(box.x + points[0][0], box.y + points[0][1]);
         await page.mouse.down();
@@ -909,8 +939,8 @@ async function run() {
       await draw([[70, 50], [70, 105], [120, 105]]);
       await draw([[150, 50], [150, 105]]);
       // Owner decision, 19 Nov 2026: one press of "Mark my working" reads (silently) and marks. The strokes alone send nothing.
-      const readButton = page.getByRole('button', { name: /^Mark my working/ }).first();
-      await readButton.waitFor({ state: 'visible', timeout: 20000 });
+      await page.waitForSelector('.qpage.ws[data-has-work="true"]', { timeout: 20000 });
+      if (!(await readButton.isEnabled())) throw new Error('Mark my working is disabled after actual strokes');
       refusals.mark = { button: await readButton.evaluate(b => ({ tag: b.tagName.toLowerCase(), name: (b.textContent || '').trim() })), readButton: await page.locator('[data-ink-read]').count(), readingList: await page.locator('.ink-line, [data-reading-list]').count() };
       await readButton.click();
       // Server-only reading (owner decision): with no reader in this harness
@@ -1206,6 +1236,34 @@ async function run() {
       // topic table is the page's content; the skeleton alone is not.
       await page.waitForSelector('.pg-table', { timeout: 20000 });
       await wait(page, 900);
+      // The real shared progress table must expose a keyboard scroll action
+      // exactly when needed, including after a viewport resize.
+      const full = page.viewportSize();
+      const tableRegion = page.locator('.pg-table-scroll');
+      const scrollStateMatches = () => {
+        const el = document.querySelector('.pg-table-scroll');
+        if (!el) return false;
+        const overflowing = el.scrollWidth > el.clientWidth + 1;
+        return overflowing
+          ? el.getAttribute('tabindex') === '0' && el.getAttribute('role') === 'region' && el.getAttribute('aria-labelledby') === 'pg-topics'
+          : el.getAttribute('tabindex') === null && el.getAttribute('role') === null;
+      };
+      await page.waitForFunction(scrollStateMatches, undefined, { timeout: 5000 });
+      try {
+        await page.setViewportSize({ width: 390, height: 844 });
+        await page.waitForFunction(() => {
+          const el = document.querySelector('.pg-table-scroll');
+          return el?.scrollWidth > el?.clientWidth + 1 && el.getAttribute('tabindex') === '0';
+        }, undefined, { timeout: 5000 });
+        await page.waitForFunction(scrollStateMatches, undefined, { timeout: 5000 });
+        await tableRegion.evaluate(el => { el.scrollLeft = 0; });
+        await tableRegion.focus();
+        await page.keyboard.press('ArrowRight');
+        await page.waitForFunction(() => document.querySelector('.pg-table-scroll').scrollLeft > 0, undefined, { timeout: 2000 });
+      } finally {
+        await page.setViewportSize(full);
+      }
+      await page.waitForFunction(scrollStateMatches, undefined, { timeout: 5000 });
     });
 
     // Both editions' Progress is the shared evidence page (progress/EvidenceProgress.jsx):
@@ -1569,13 +1627,19 @@ async function run() {
       await wait(page, 120);
       const { res, named } = await inspect();
       const caught = (list, id) => list.some(f => f.el.includes(`#${id}`));
+      // This is a real browser key action, not a role-only exemption.
+      const validScroll = page.locator('#st-valid-scroll');
+      await validScroll.focus();
+      await page.keyboard.press('ArrowRight');
+      await page.waitForFunction(() => document.getElementById('st-valid-scroll').scrollLeft > 0, undefined, { timeout: 2000 });
+
       selfTest = {
         headings: res.headings.length > 1,
         nameless: named.some(c => c.sig.includes('#st-nameless') && nameFault(c)?.includes('no accessible name')),
         title: named.some(c => c.sig.includes('#st-title') && nameFault(c)?.includes('title attribute alone')),
         symbol: named.some(c => c.sig.includes('#st-symbol') && nameFault(c)?.includes('a symbol is not a name')),
         positive: caught(res.positiveTabindex, 'st-positive'),
-        inert: caught(res.inertFocusable, 'st-inert'),
+        inert: caught(res.inertFocusable, 'st-inert') && caught(res.inertFocusable, 'st-static-region') && caught(res.inertFocusable, 'st-unnamed-scroll') && !caught(res.inertFocusable, 'st-valid-scroll'),
         field: caught(res.unnamedFields, 'st-field'),
         colour: caught(res.colourOnly, 'st-colour'),
         click: caught(res.unreachable, 'st-click'),

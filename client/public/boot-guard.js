@@ -115,6 +115,25 @@
   // The app's first render replaces everything inside #root, splash included.
   function mounted() { return !splash(); }
 
+  // A successful retry finishes this failure episode. Keep its diagnostic
+  // on the current document, but release the tab's retry budget only after
+  // the app actually commits a render (not merely when its module loads).
+  // Otherwise another navigation within the minute cannot recover, and
+  // even healthy navigations inherit the previous failure's diagnostics.
+  doc.addEventListener('DOMContentLoaded', function () {
+    if (!boot.retried) return;
+    var root = doc.getElementById('root');
+    if (!root) return;
+    function recovered() {
+      if (boot.phase !== 'render' || !mounted()) return false;
+      try { win.sessionStorage.removeItem(RETRY_KEY); } catch (e) { /* storage unavailable */ }
+      return true;
+    }
+    if (recovered()) return;
+    var observer = new MutationObserver(function () { if (recovered()) observer.disconnect(); });
+    observer.observe(root, { childList: true });
+  }, { once: true });
+
   function pathOf(url) {
     try { return new URL(url, win.location.href).pathname; } catch (e) { return ''; }
   }

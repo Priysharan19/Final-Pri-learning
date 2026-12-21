@@ -22,8 +22,8 @@ import PageLink from '../components/PageLink.jsx';
 import { EDITION } from '../platform/edition.js';
 import QuestionPicker from './QuestionPicker.jsx';
 import GuestPage from './GuestPage.jsx';
-import { guestTarget } from './guestMenu.js';
-import { startGuest, askGuest, answerGuest } from './guestTrial.js';
+import { guestTargets } from './guestMenu.js';
+import { startGuest, askGuestTargets, answerGuest } from './guestTrial.js';
 import { useWorked, WorkedSteps, WorkedControls, hasMore } from './WorkedHelp.jsx';
 import './guest.css';
 
@@ -64,6 +64,7 @@ function PickerFirst() {
   const [option, setOption] = useState(null);
   const [verdict, setVerdict] = useState(null);
   const [problem, setProblem] = useState(null);
+  const [failedChoice, setFailedChoice] = useState(null);
   const [hint, setHint] = useState(false);
   const [why, setWhy] = useState('limit');
   const [busy, setBusy] = useState(false);
@@ -81,24 +82,17 @@ function PickerFirst() {
 
   const prompt = reason => { setWhy(reason); setStage('signup'); };
 
-  const start = useCallback(async (choice, { like = null } = {}) => {
-    setProblem(null);
+  const start = useCallback(async (choice, { like = null, originalTarget = null } = {}) => {
+    setProblem(null); setFailedChoice(null);
     if (choice.form === 'written') return prompt('written');
     setAsked(choice); setStage('loading'); setBusy(true);
     try {
-      let out = null;
-      // An India chapter has several authored forms; one may have no question of the asked-for type.
-      for (let attempt = 0; attempt < 4 && !out; attempt++) {
-        const target = guestTarget(EDITION, choice);
-        if (!target) throw Object.assign(new Error('not offered'), { reason: 'none' });
-        try { out = await askGuest({ generator: target.generator, difficulty: target.difficulty, curriculum: CURRICULUM, form: choice.form, like }); }
-        catch (error) { if (error.reason !== 'none' || attempt === 3) throw error; }
-      }
+      const out = await askGuestTargets(guestTargets(EDITION, choice), { curriculum: CURRICULUM, form: choice.form, like, originalTarget });
       setItem(out); setRemaining(out.remaining); setAnswer(''); setOption(null); setVerdict(null); setHint(false); clearWorked(); setRetrying(false); setFirstAnswer(''); setStage('question');
     } catch (error) {
       const r = error.reason || 'offline';
       if (['limit', 'address', 'busy', 'account'].includes(r)) prompt(r);
-      else { setProblem(ERROR_KEY[r] || 'guest.offline'); setStage('pick'); }
+      else { if (r === 'none' && !like) setFailedChoice(choice); setProblem(ERROR_KEY[r] || 'guest.offline'); setStage('pick'); }
     } finally { setBusy(false); }
   }, [clearWorked]);
 
@@ -138,7 +132,7 @@ function PickerFirst() {
   };
 
   const next = () => (remaining === 0 ? prompt('limit') : start(asked));
-  const likeIt = () => (remaining === 0 ? prompt('limit') : start(asked, { like: item?.sealed }));
+  const likeIt = () => (remaining === 0 ? prompt('limit') : start(asked, { like: item?.sealed, originalTarget: item?.target }));
   const q = item?.question;
   const offerLike = stage === 'verdict' && verdict && (!verdict.correct || verdict.assisted);
   const left = remaining ?? LIMIT;
@@ -166,7 +160,7 @@ function PickerFirst() {
             <h1 id="gt-title">{t('guest.title')}</h1>
             <p className="gt-lede">{t('guest.lede', { n: LIMIT })}</p>
             {problem && <p className="gt-problem" role="alert" data-guest-problem>{t(problem)}</p>}
-            <QuestionPicker edition={EDITION} defaultYear={EDITION === 'priyabhata' ? 9 : 12} onStart={start} busy={busy} idPrefix="gt" />
+            <QuestionPicker edition={EDITION} defaultYear={EDITION === 'priyabhata' ? 9 : 12} onStart={start} busy={busy} idPrefix="gt" failedGuestChoice={failedChoice} />
             <p className="gt-left" role="status" data-guest-left>{t('guest.leftToday', { n: left, count: left })}</p>
             {stage === 'loading' && <p className="gt-quiet" role="status">{t('guest.loading')}</p>}
           </section>

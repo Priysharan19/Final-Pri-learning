@@ -7,7 +7,7 @@ Complete one form per examiner. Return the signed original as the README says; t
 ```text
 Jurisdiction:                    cbse
 Syllabus version(s):             cbse-mathematics-2026-27
-Dossier digest reviewed:         16a53a610ccc5f021052190684fa8d1b50c9d2de6f97b8b22464cd7f1fceef6c
+Dossier digest reviewed:         ebf4258fe0ea03b568f0677c7341a32b3ac9dabc4d2c02ea6eb3b86e518afa75
 Repository commit reviewed:      ________________________________________
 Examiner full name:              ________________________________________
 Qualification:                   ________________________________________
