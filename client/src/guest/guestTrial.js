@@ -80,6 +80,15 @@ export async function askGuestTargets(targets, {curriculum, form, like, original
   throw refusal;
 }
 
+/** Only offer the alternative for the exact failed fresh picker selection.
+ * A bounded search is not proof of absence; switching form requires a new,
+ * explicit visitor action and never changes the curriculum cell. */
+export function alternateGuestChoice(current, failed) {
+  if (!current || !failed || !['typed', 'choice'].includes(current.form)) return null;
+  if (!['year', 'course', 'chapter', 'difficulty', 'form'].every(k => current[k] === failed[k])) return null;
+  return { ...current, form: current.form === 'typed' ? 'choice' : 'typed' };
+}
+
 /** One question: { question, sealed, remaining, limit } or throws { reason }. */
 export async function askGuest({ generator, difficulty, curriculum, form, like }) {
   try {

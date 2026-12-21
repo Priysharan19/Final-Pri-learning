@@ -33,6 +33,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { startOnlinePlatform } from './support/online-session.mjs';
+import { checkGuestFormatRecovery } from './support/guest-format-recovery.mjs';
 
 const CLIENT = join(dirname(fileURLToPath(import.meta.url)), '..');
 const SHOTS = process.env.PRI_GUEST_SHOTS || join(tmpdir(), 'pri-guest-shots');
@@ -163,6 +164,7 @@ for (const edition of editions) {
   const platform = await startOnlinePlatform({ dist, env: { PRI_EDITION: edition } });
   const browser = await chromium.launch();
   try {
+    await checkGuestFormatRecovery(browser, platform.origin, edition);
     // A visitor: a fresh context (its own cookie jar, so its own guest token) with its /v1 requests and issued questions logged.
     const visit = async () => {
       const ctx = await browser.newContext({ viewport: { width: 1180, height: 820 } });
@@ -289,7 +291,7 @@ for (const edition of editions) {
         await page.waitForFunction(n => document.querySelector(`[data-guest-question] [data-guest-check]`) && document.querySelector('[data-guest-number]')?.dataset.guestNumber === String(n) || document.querySelector('[data-guest-problem]'), i + 1, { timeout: 30000 });
         if (await page.locator('[data-guest-problem]').count() && !await page.locator('[data-guest-question]').count()) {
           // This chapter has no typed question at this level: the page says so plainly; take a multiple-choice one.
-          check(`${edition}: a missing kind is said plainly`, /no question of that kind/.test(await page.locator('[data-guest-problem]').innerText()));
+          check(`${edition}: a missing kind is said plainly`, /couldn’t find a question of that type/.test(await page.locator('[data-guest-problem]').innerText()));
           await page.locator('[data-pick-form="choice"]').check();
           await page.locator('[data-guest-begin]').click();
           await page.locator('[data-guest-question]').waitFor({ timeout: 30000 });
@@ -415,7 +417,7 @@ for (const edition of editions) {
         await page.locator('[data-guest-question], [data-guest-problem]').first().waitFor({ timeout: 30000 });
         if (await page.locator('[data-guest-problem]').count() && !await page.locator('[data-guest-question]').count()) {
           // This chapter has no typed question at this level: the picker says so plainly; take a multiple-choice one.
-          check(`${edition}: a missing kind is said plainly`, /no question of that kind/.test(await page.locator('[data-guest-problem]').innerText()));
+          check(`${edition}: a missing kind is said plainly`, /couldn’t find a question of that type/.test(await page.locator('[data-guest-problem]').innerText()));
           await page.locator('[data-picker-form="choice"]').check();
           await page.locator('[data-picker-start]').click();
           await page.locator('[data-guest-question]').waitFor({ timeout: 30000 });

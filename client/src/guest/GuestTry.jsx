@@ -64,6 +64,7 @@ function PickerFirst() {
   const [option, setOption] = useState(null);
   const [verdict, setVerdict] = useState(null);
   const [problem, setProblem] = useState(null);
+  const [failedChoice, setFailedChoice] = useState(null);
   const [hint, setHint] = useState(false);
   const [why, setWhy] = useState('limit');
   const [busy, setBusy] = useState(false);
@@ -82,7 +83,7 @@ function PickerFirst() {
   const prompt = reason => { setWhy(reason); setStage('signup'); };
 
   const start = useCallback(async (choice, { like = null, originalTarget = null } = {}) => {
-    setProblem(null);
+    setProblem(null); setFailedChoice(null);
     if (choice.form === 'written') return prompt('written');
     setAsked(choice); setStage('loading'); setBusy(true);
     try {
@@ -91,7 +92,7 @@ function PickerFirst() {
     } catch (error) {
       const r = error.reason || 'offline';
       if (['limit', 'address', 'busy', 'account'].includes(r)) prompt(r);
-      else { setProblem(ERROR_KEY[r] || 'guest.offline'); setStage('pick'); }
+      else { if (r === 'none' && !like) setFailedChoice(choice); setProblem(ERROR_KEY[r] || 'guest.offline'); setStage('pick'); }
     } finally { setBusy(false); }
   }, [clearWorked]);
 
@@ -159,7 +160,7 @@ function PickerFirst() {
             <h1 id="gt-title">{t('guest.title')}</h1>
             <p className="gt-lede">{t('guest.lede', { n: LIMIT })}</p>
             {problem && <p className="gt-problem" role="alert" data-guest-problem>{t(problem)}</p>}
-            <QuestionPicker edition={EDITION} defaultYear={EDITION === 'priyabhata' ? 9 : 12} onStart={start} busy={busy} idPrefix="gt" />
+            <QuestionPicker edition={EDITION} defaultYear={EDITION === 'priyabhata' ? 9 : 12} onStart={start} busy={busy} idPrefix="gt" failedGuestChoice={failedChoice} />
             <p className="gt-left" role="status" data-guest-left>{t('guest.leftToday', { n: left, count: left })}</p>
             {stage === 'loading' && <p className="gt-quiet" role="status">{t('guest.loading')}</p>}
           </section>
