@@ -102,7 +102,7 @@ ok(fs.statSync(A.SUMMARY_FILE).size < 500 * 1024, 'the committed summary stays u
   ok(rec.status !== A.STATUS.full, `the planted question is not fully covered (it is ${rec.status}: ${A.causeOf(rec)})`);
   const v = A.compareToBaseline([rec], { ...baseline, ids: {} });
   ok(v.length === 1 && v[0].kind === 'new-uncovered' && v[0].id === rec.id && /first line at issue/.test(v[0].message), `a planted uncovered new question fails the gate with its id and line: ${JSON.stringify(v.map(x => x.message))}`);
-  ok(A.compareToBaseline([rec], { ...baseline, ids: { [rec.id]: `${A.SHORT[rec.status]}0` } }).length === 0, 'the same question passes when it is on the baseline (grandfathered)');
+  ok(A.compareToBaseline([rec], A.baselineOf([rec])).length === 0, 'the same question passes when its precise existing cause is on the baseline (grandfathered)');
 }
 // 2. the real records: a fully covered one, treated as new, passes; an uncovered one treated as new fails
 {
@@ -126,6 +126,15 @@ ok(fs.statSync(A.SUMMARY_FILE).size < 500 * 1024, 'the committed summary stays u
   ok(grew.length === 1 && grew[0].kind === 'baseline-grew' && grew[0].id === ids[0], 'a baseline addition fails the ratchet');
   ok(A.ratchetViolations(shrunk, baseline).length === 0, 'a baseline that shrank passes the ratchet');
   ok(A.ratchetViolations(baseline, baseline).length === 0, 'an unchanged baseline passes the ratchet');
+  // A previously unmarked correct line must never regress into a false
+  // cross, even when the unit remains in the same uncovered status.
+  const badId='planted:previously-uncovered';
+  const previous={...baseline,causes:['algebra equation','true line crossed'],ids:{[badId]:'u0'}};
+  const bad={id:badId,status:A.STATUS.uncovered,t:{ok:false,cause:'true line crossed'},w:{ok:true}};
+  ok(A.compareToBaseline([bad],previous).some(v=>v.kind==='new-true-cross'),'existing uncovered id may not start crossing true work');
+  const refreshed={...previous,ids:{[badId]:'u1'}};
+  ok(A.ratchetViolations(refreshed,previous).some(v=>v.kind==='new-true-cross'),'baseline refresh cannot conceal a new false cross');
+  ok(A.ratchetViolations(previous,refreshed).length===0,'removing a known false cross passes the ratchet');
 }
 // 4. the importer holds a new part that is not line-markable, packs one on the baseline, and says why
 {

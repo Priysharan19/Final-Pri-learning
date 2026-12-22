@@ -514,7 +514,8 @@ export default function PriExplainV5({ questionId, questionPrompt, questionFigur
                       {(current.lines || []).slice(0, revealedLines).map((_, lineIndex) => (
                         <div key={`${current.id}-${lineIndex}`} className={`pri-explain-line ${lineIndex === activeLine ? 'current' : ''}`}>
                           <span className="pri-explain-line-number" aria-hidden="true">{lineIndex + 1}</span>
-                          <MathText text={lineOf(current, lineIndex)} />
+                          {/* Keyed captions follow the interface language; verified solution lines retain the content language. */}
+                          <span lang={current.lineKeys?.[lineIndex] ? undefined : 'en'}><MathText text={lineOf(current, lineIndex)} /></span>
                         </div>
                       ))}
                       {!reduceMotion && revealedLines < lineCount && (

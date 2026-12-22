@@ -232,6 +232,17 @@ try {
       'and the harness diagnostics show it — a recovered boot is never reported as an ordinary one', JSON.stringify({ retried: seen.bootRetried, failed: seen.failedRequests }));
     const note = await bootRecovery(watch, page, '/exams');
     ok(typeof note === 'string' && note.includes('ONE AUTOMATIC RELOAD') && note.includes(ENTRY), 'bootRecovery() turns that into a note for the suite report', String(note).slice(0, 200));
+    await page.waitForFunction(() => !sessionStorage.getItem('pri-boot-retry'), undefined, { timeout: 5000 });
+    ok(await page.evaluate(() => !!window.__PRI_BOOT__.retried && !sessionStorage.getItem('pri-boot-retry')), 'a committed recovery retains current diagnostics but releases the next navigation retry budget');
+    await page.goto(server.origin + '/settings', { waitUntil: 'domcontentloaded' });
+    await page.waitForSelector(APP, { timeout: 15000 });
+    eq(await page.evaluate(() => window.__PRI_BOOT__.retried), null, 'a healthy subsequent navigation does not inherit the previous failure');
+    failures = 1;
+    const before = documents;
+    await page.goto(server.origin + '/practice', { waitUntil: 'domcontentloaded' });
+    await page.waitForSelector(APP, { timeout: 15000 });
+    const later = await page.evaluate(() => ({ retried: !!window.__PRI_BOOT__.retried, phase: window.__PRI_BOOT__.phase, notice: !!document.querySelector('[data-boot-failure]') }));
+    eq([documents - before, later], [2, { retried: true, phase: 'render', notice: false }], 'a second independent transient failure within the retry window gets exactly one recovery reload');
   });
 
   // ── 2c · every script fails, the guard included ───────────────────────────

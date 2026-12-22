@@ -90,9 +90,18 @@ export const flow = {
     await advance(page);
     await check('a strong password reaches the ready state', await page.locator('[data-onboarding-step="5"]').count() === 1);
     await page.getByRole('button', { name: 'Start learning' }).click();
-    await page.locator(GATE).waitFor({ timeout: 30000 });
+    const gate = page.locator(GATE);
+    await gate.waitFor({ timeout: 30000 });
+    // Mounting the gate is synchronous; its account decision is not. Prove
+    // the shell is absent at both observations, then assert the settled
+    // decision (never treat checking, retry or blocked as a successful sign-in prompt).
+    const lockedOnEntry = await page.locator('.shell, .home-greet').count() === 0;
+    await page.locator(`${GATE}:not([data-activation-status="checking"])`).waitFor({ timeout: 15000 }).catch(() => {});
+    const status = await gate.getAttribute('data-activation-status', { timeout: 5000 }).catch(() => null);
+    const lockedAfterDecision = await page.locator('.shell, .home-greet').count() === 0;
     await check('a device profile — password or not — is not an account: the gate asks for one before anything opens',
-      await page.locator('.shell, .home-greet').count() === 0 && await page.locator(GATE).getAttribute('data-activation-status') === 'signin');
+      lockedOnEntry && lockedAfterDecision && status === 'signin' && await gate.locator('[data-signin-card="inline"]').isVisible(),
+      JSON.stringify({ lockedOnEntry, lockedAfterDecision, status }));
     const graceEmail = freshEmail('grace');
     await signInOnCard(page.locator(`${GATE} [data-signin-card="inline"]`), platform, { email: graceEmail, age: 18 });
     await page.locator('.home-greet').waitFor({ timeout: 60000 });
