@@ -531,7 +531,7 @@ function pointFromLine(s, question) {
     text=text.slice(label[0].length).trim();
   }else{
     // Neutral labels explicitly naming the pair, without a semantic role.
-    text=text.replace(/^(?:the\s+)?(?:point|coordinates?)\s+(?:is|are|at)\b\s*[:=]?\s*/iu,'').trim();
+    text=text.replace(/^(?:the\s+)?(?:points?|coordinates?)\b(?:\s+(?:is|are|at)\b)?\s*[:=]?\s*/iu,'').trim();
   }
   if(readsAsAnswer(text,question))return {status:'proposed',answer:text};
   // "x = 1 or y = 0" offers alternatives, not the two coordinates of a point.

@@ -16,6 +16,8 @@ for (const [written, pair, prompt=point.prompt] of [
   ['Therefore the local minimum is (2, 5).', '(2, 5)'],
   ['Vertex: (4,-9)', '(4,-9)', 'Find the vertex.'],
   ['P = (2,3)', 'P = (2,3)'],
+  ['Point: (2, 3)', '(2, 3)', 'Find the coordinates of the point.'],
+  ['the coordinates are (2,3)', '(2,3)', 'Find the coordinates.'],
 ]) {
   const result = proposeFinalAnswer([...working, written], {...point,prompt});
   ok(result.status === 'proposed' && result.answer === pair && result.line === working.length, written);
@@ -39,6 +41,8 @@ for (const written of [
   'Minimum at (e^(-2,-3)',
   'Minimum not at (2,3)',
   'Minimum at (2,3) or (4,5)',
+  'Point: (2,3) or (4,5)',
+  'The coordinates are (2,3) or (4,5)',
 ]) {
   const result = proposeFinalAnswer([...working, written], point);
   ok(result.status === 'none' && result.best === null &&
